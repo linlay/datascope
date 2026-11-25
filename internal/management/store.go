@@ -46,6 +46,8 @@ type User struct {
 	Name        string `json:"name"`
 	Active      bool   `json:"active"`
 	SystemAdmin bool   `json:"system_admin"`
+	Source      string `json:"source"`
+	OIDCBound   bool   `json:"oidc_bound"`
 	AuthVersion int64  `json:"-"`
 }
 type Grant struct {
@@ -209,20 +211,22 @@ func (s *Store) Bootstrap(ctx context.Context, username, password string) error 
 }
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
-	e := row.Scan(&u.ID, &u.Username, &u.Name, &u.Active, &u.SystemAdmin, &u.AuthVersion)
+	e := row.Scan(&u.ID, &u.Username, &u.Name, &u.Active, &u.SystemAdmin, &u.AuthVersion, &u.Source, &u.OIDCBound)
 	return u, e
 }
 
-const userColumns = "ID_,USERNAME_,NAME_,ACTIVE_,SYSTEM_ADMIN_,AUTH_VERSION_"
+const selectUser = `SELECT ID_,USERNAME_,NAME_,ACTIVE_,SYSTEM_ADMIN_,AUTH_VERSION_,
+ CASE WHEN i.AUTO_CREATED_=1 THEN 'oidc' ELSE 'platform' END, i.USER_ID_ IS NOT NULL
+ FROM PLATFORM_USER u LEFT JOIN PLATFORM_OIDC_IDENTITY i ON i.USER_ID_=u.ID_`
 
 func (s *Store) User(ctx context.Context, id int64) (User, error) {
-	return scanUser(s.DB.QueryRowContext(ctx, "SELECT "+userColumns+" FROM PLATFORM_USER WHERE ID_=?", id))
+	return scanUser(s.DB.QueryRowContext(ctx, selectUser+" WHERE ID_=?", id))
 }
 func (s *Store) ByUsername(ctx context.Context, name string) (User, error) {
-	return scanUser(s.DB.QueryRowContext(ctx, "SELECT "+userColumns+" FROM PLATFORM_USER WHERE USERNAME_=?", name))
+	return scanUser(s.DB.QueryRowContext(ctx, selectUser+" WHERE USERNAME_=?", name))
 }
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, e := s.DB.QueryContext(ctx, "SELECT "+userColumns+" FROM PLATFORM_USER ORDER BY ID_")
+	rows, e := s.DB.QueryContext(ctx, selectUser+" ORDER BY ID_")
 	if e != nil {
 		return nil, e
 	}

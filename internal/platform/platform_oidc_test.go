@@ -55,7 +55,8 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]string{"error": "invalid_client", "error_description": "upstream-sensitive-detail"})
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]string{"id_token": sign(map[string]any{"iss": issuer, "aud": "console", "sub": "opaque-subject", "staffuserid": params.Get("account"), "nonce": params.Get("nonce")}, "RS256")})
+			account := params.Get("account")
+			json.NewEncoder(w).Encode(map[string]string{"id_token": sign(map[string]any{"iss": issuer, "aud": "console", "sub": "subject-" + account, "staffuserid": account, "name": "Employee " + account, "nonce": params.Get("nonce")}, "RS256")})
 		default:
 			http.NotFound(w, r)
 		}
@@ -140,7 +141,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	check(oidc, callback, 403)
 	var user management.User
 	must(t, json.Unmarshal(check(oidc, "/api/auth/me", 200), &user))
-	if user.ID != f.reader.ID || user.SystemAdmin {
+	if user.ID != f.reader.ID || user.SystemAdmin || user.Source != "platform" || !user.OIDCBound {
 		t.Fatal(user)
 	}
 	if status, _ := request(t, oidc, "POST", base+"/api/auth/logout", map[string]any{}); status != 200 {
@@ -153,6 +154,44 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	if body := string(check(oidc, begin("reject-client", true), 401)); !strings.Contains(body, "HTTP 401（invalid_client）") || strings.Contains(body, "upstream-sensitive-detail") {
 		t.Fatal("invalid or unsafe token exchange diagnostic", body)
 	}
+	check(oidc, begin("unprovisioned", true), 403)
+	check(oidc, "/api/auth/me", 401)
+
+	cfg.AutoCreateUsers = true
+	save()
+	check(oidc, begin("bad-nonce", false), 401)
+	check(oidc, begin("unprovisioned", true), 303)
+	var created management.User
+	must(t, json.Unmarshal(check(oidc, "/api/auth/me", 200), &created))
+	if !created.Active || created.SystemAdmin || created.Source != "oidc" || !created.OIDCBound || created.Username != "unprovisioned" || created.Name != "Employee unprovisioned" {
+		t.Fatal("unexpected provisioned user", created)
+	}
+	if _, err := f.m.Authenticate(f.ctx, created.Username, ""); err == nil {
+		t.Fatal("OIDC account accepted an empty password")
+	}
+	var databases []application.DatabaseView
+	must(t, json.Unmarshal(check(oidc, "/api/databases", 200), &databases))
+	if len(databases) != 0 || f.m.Can(f.ctx, created.ID, "", "users.manage") {
+		t.Fatal("new account inherited access")
+	}
+	out, err := f.app.Call(f.ctx, "list_users", application.Input{})
+	must(t, err)
+	users := out.([]management.User)
+	if len(users) != 3 || users[0].Source != "platform" || users[0].OIDCBound || users[1].Source != "platform" || !users[1].OIDCBound || users[2] != created {
+		t.Fatalf("user management returned unexpected accounts: %+v", users)
+	}
+	cfg.AutoCreateUsers = false
+	save()
+	check(oidc, begin("unprovisioned", true), 303)
+	var returning management.User
+	must(t, json.Unmarshal(check(oidc, "/api/auth/me", 200), &returning))
+	if returning.ID != created.ID {
+		t.Fatal("returning user lost their account")
+	}
+	check(oidc, begin("new-staff", true), 403)
+	must(t, f.m.DisableUser(f.ctx, created.ID))
+	cfg.AutoCreateUsers = true
+	save()
 	check(oidc, begin("unprovisioned", true), 403)
 	check(oidc, "/api/auth/me", 401)
 

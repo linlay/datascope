@@ -3,7 +3,10 @@ import { Alert, Button, Card, Form, Input, Spin, Typography } from 'antd';
 import { appURL, platformRequest } from './api';
 import { useI18n } from './ui/preferences';
 
-export interface PlatformUser { id: number; username: string; name: string; active: boolean; system_admin: boolean }
+export interface PlatformUser {
+  id: number; username: string; name: string; active: boolean; system_admin: boolean;
+  source: 'platform' | 'oidc'; oidc_bound: boolean;
+}
 interface LoginMethod { mode: string; name: string; type: string; oidc_enabled?: boolean }
 const AuthContext = createContext<{ user: PlatformUser; logout: () => void } | null>(null);
 export function useAuth() { return useContext(AuthContext)!; }

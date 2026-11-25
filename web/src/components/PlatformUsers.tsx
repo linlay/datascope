@@ -26,6 +26,11 @@ export function PlatformUsersDialog({open,onClose}:{open:boolean;onClose:()=>voi
     {title:'ID',dataIndex:'id'},
     {title:t("用户名"),dataIndex:'username'},
     {title:t("姓名"),dataIndex:'name'},
+    {title:t("账号来源"),dataIndex:'source',
+     filters:[{text:t("平台创建"),value:'platform'},{text:t("OIDC 自动创建"),value:'oidc'}],
+     onFilter:(value,u)=>u.source===value,
+     render:(_,u:PlatformUser)=>u.source==='oidc'?t("OIDC 自动创建"):t("平台创建")},
+    {title:t("OIDC 绑定"),render:(_,u:PlatformUser)=>u.oidc_bound?t("已绑定"):t("未绑定")},
     {title:t("状态"),render:(_,u:PlatformUser)=><Tag color={u.active?'green':'default'}>{u.active?t("正常"):t("已禁用")}</Tag>},
     {title:t("操作"),render:(_,u:PlatformUser)=><Space wrap>
      <Button onClick={()=>setPermissionUser(u)}>{t("数据库权限")}</Button>

@@ -225,6 +225,7 @@ export interface AuthPolicy {id:string;name:string;mode:'ACCOUNT'|'OAUTH'|'NONE'
 export interface PlatformOIDCConfig {
  revision: number;
  enabled: boolean;
+ auto_create_users: boolean;
  issuer?: string;
  client_id?: string;
  token_endpoint_auth_method?: '' | 'client_secret_basic' | 'client_secret_post';

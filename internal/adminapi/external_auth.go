@@ -7,6 +7,7 @@ import (
 	"datascope-server/internal/guard"
 	"datascope-server/internal/management"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -224,27 +225,40 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 	}
 	var a management.BusinessAccount
 	var accessToken string
+	var u management.User
 	code := r.URL.Query().Get("code")
 	if oidc {
 		if r.URL.Query().Has("error") {
 			http.Error(w, "OIDC 授权未完成，请返回登录页重试", 401)
 			return
 		}
-		a.Username, err = config.Exchange(r.Context(), flow.OIDC, code, flow.Verifier, flow.Redirect, flow.Nonce)
-		if err != nil {
-			slog.WarnContext(r.Context(), "OIDC 登录回调失败", "reason", err.Error())
+		identity, exchangeErr := config.Exchange(r.Context(), flow.OIDC, code, flow.Verifier, flow.Redirect, flow.Nonce)
+		if exchangeErr != nil {
+			slog.WarnContext(r.Context(), "OIDC 登录回调失败", "reason", exchangeErr.Error())
+			http.Error(w, exchangeErr.Error(), http.StatusUnauthorized)
+			return
+		}
+		u, err = m.ResolveOIDCUser(r.Context(), config, identity)
+		if errors.Is(err, management.ErrOIDCUsername) {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+		if err != nil && !errors.Is(err, management.ErrDenied) {
+			slog.ErrorContext(r.Context(), "读取或绑定 OIDC 平台账号失败", "error", err)
+			http.Error(w, "暂时无法读取或保存平台账号", http.StatusInternalServerError)
 			return
 		}
 	} else {
 		a, accessToken, err = current.ExchangeCode(r.Context(), flow.Database, code, flow.Verifier, flow.Redirect)
-	}
-	if err != nil {
-		http.Error(w, "企业认证失败", 401)
-		return
+		if err != nil {
+			http.Error(w, "企业认证失败", 401)
+			return
+		}
+		if flow.Database == "" {
+			u, err = m.PlatformIdentity(r.Context(), current, a)
+		}
 	}
 	if flow.Database == "" {
-		u, err := m.PlatformIdentity(r.Context(), current, a)
 		if err != nil {
 			http.Error(w, "企业身份尚未获得平台访问权限", 403)
 			return

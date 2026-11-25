@@ -18,11 +18,14 @@ import (
 
 const oidcSecretEnv = "DATASCOPE_AUTH_OIDC_CLIENT_SECRET"
 
+var ErrOIDCUsername = errors.New("OIDC ID Token 中缺少有效的平台用户名字段，请核对账号映射")
+
 // PlatformOIDCConfig adds an optional console login alongside the existing
 // platform policy. Client credentials stay in the admin-api environment.
 type PlatformOIDCConfig struct {
 	Revision        int    `json:"revision"`
 	Enabled         bool   `json:"enabled"`
+	AutoCreateUsers bool   `json:"auto_create_users"`
 	Issuer          string `json:"issuer,omitempty"`
 	ClientID        string `json:"client_id,omitempty"`
 	TokenAuthMethod string `json:"token_endpoint_auth_method,omitempty"`
@@ -53,7 +56,7 @@ func (s *Store) SavePlatformOIDC(ctx context.Context, cfg PlatformOIDCConfig) er
 	if err != nil {
 		return err
 	}
-	return s.Change(ctx, "oidc.save", "", map[string]any{"enabled": cfg.Enabled, "revision": cfg.Revision}, func(tx *sql.Tx) error {
+	return s.Change(ctx, "oidc.save", "", map[string]any{"enabled": cfg.Enabled, "auto_create_users": cfg.AutoCreateUsers, "revision": cfg.Revision}, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, "UPDATE PLATFORM_OIDC_SETTING SET CONFIG_JSON_=?, REVISION_=? WHERE ID_=1 AND REVISION_=?", string(raw), cfg.Revision, previous)
 		if err != nil {
 			return err
@@ -186,15 +189,18 @@ func (c PlatformOIDCConfig) Endpoints(ctx context.Context) (OIDCEndpoints, error
 	return ep, nil
 }
 
-// Exchange verifies the ID token and returns the single trusted claim used
-// for an exact local account lookup. Upstream tokens are never persisted.
-func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code, verifier, redirect, nonce string) (string, error) {
+type oidcIdentity struct {
+	issuer, subject, username, name string
+}
+
+// Exchange verifies the ID token before exposing claims for account binding.
+func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code, verifier, redirect, nonce string) (oidcIdentity, error) {
 	secret := os.Getenv(oidcSecretEnv)
 	if code == "" || nonce == "" {
-		return "", errors.New("OIDC 授权码或登录流程信息不完整，请重新发起登录")
+		return oidcIdentity{}, errors.New("OIDC 授权码或登录流程信息不完整，请重新发起登录")
 	}
 	if secret == "" {
-		return "", errors.New("管理 API 缺少 OIDC 客户端密钥")
+		return oidcIdentity{}, errors.New("管理 API 缺少 OIDC 客户端密钥")
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {redirect}}
 	basic := ep.authMethod == "client_secret_basic"
@@ -204,7 +210,7 @@ func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", errors.New("OIDC 令牌地址无效")
+		return oidcIdentity{}, errors.New("OIDC 令牌地址无效")
 	}
 	if basic {
 		req.SetBasicAuth(url.QueryEscape(c.ClientID), url.QueryEscape(secret))
@@ -215,50 +221,116 @@ func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code
 		Error   string `json:"error"`
 	}
 	if err := oidcJSON(req, &response); err != nil {
-		return "", fmt.Errorf("OIDC 授权码换取令牌失败：%w", err)
+		return oidcIdentity{}, fmt.Errorf("OIDC 授权码换取令牌失败：%w", err)
 	}
 	if response.Error != "" {
-		return "", fmt.Errorf("OIDC 授权码换取令牌失败：%w", oidcResponseError(http.StatusOK, response.Error))
+		return oidcIdentity{}, fmt.Errorf("OIDC 授权码换取令牌失败：%w", oidcResponseError(http.StatusOK, response.Error))
 	}
 	if response.IDToken == "" {
-		return "", errors.New("OIDC 令牌接口响应中缺少 id_token")
+		return oidcIdentity{}, errors.New("OIDC 令牌接口响应中缺少 id_token")
 	}
 	var pinned *oneIDKey
 	if c.PublicJWK != "" {
 		pinned, err = c.pinnedKey()
 		if err != nil {
-			return "", err
+			return oidcIdentity{}, err
 		}
 	}
 	claims, err := verifyIDToken(ctx, AuthProvider{Issuer: c.Issuer, Audience: c.ClientID, JWKSURL: ep.JWKSURL}, response.IDToken, pinned)
 	if err != nil {
 		if err == ErrDenied {
-			return "", errors.New("OIDC ID Token 格式或验签密钥无效")
+			return oidcIdentity{}, errors.New("OIDC ID Token 格式或验签密钥无效")
 		}
-		return "", fmt.Errorf("OIDC ID Token 校验失败：%w", err)
+		return oidcIdentity{}, fmt.Errorf("OIDC ID Token 校验失败：%w", err)
 	}
 	if _, exists := claims["nonce"]; !exists {
-		return "", errors.New("OIDC ID Token 缺少请求的 nonce")
+		return oidcIdentity{}, errors.New("OIDC ID Token 缺少请求的 nonce")
 	}
 	if claims["nonce"] != nonce {
-		return "", errors.New("OIDC ID Token 的 nonce 与本次登录不匹配")
+		return oidcIdentity{}, errors.New("OIDC ID Token 的 nonce 与本次登录不匹配")
 	}
 	if claims["iat"] == nil {
-		return "", errors.New("OIDC ID Token 缺少签发时间 iat")
+		return oidcIdentity{}, errors.New("OIDC ID Token 缺少签发时间 iat")
 	}
 	if azp, ok := claims["azp"]; ok && azp != c.ClientID {
-		return "", errors.New("OIDC ID Token 的 azp 与 Client ID 不匹配")
+		return oidcIdentity{}, errors.New("OIDC ID Token 的 azp 与 Client ID 不匹配")
 	}
 	sub, ok := claims["sub"].(string)
 	if !ok || sub == "" {
-		return "", errors.New("OIDC ID Token 的 sub 必须为非空字符串")
+		return oidcIdentity{}, errors.New("OIDC ID Token 的 sub 必须为非空字符串")
 	}
-	if c.UsernameClaim == "" {
-		return sub, nil
+	username := sub
+	if c.UsernameClaim != "" {
+		username = claimString(claims[c.UsernameClaim])
 	}
-	username := claimString(claims[c.UsernameClaim])
-	if username == "" {
-		return "", errors.New("OIDC ID Token 中缺少有效的平台用户名字段，请核对账号映射")
+	name, _ := claims["name"].(string)
+	return oidcIdentity{issuer: c.Issuer, subject: sub, username: username, name: strings.TrimSpace(name)}, nil
+}
+
+// ResolveOIDCUser binds a verified subject once. The immediate transaction
+// serializes first logins with account creation, disablement and policy changes.
+func (s *Store) ResolveOIDCUser(ctx context.Context, cfg PlatformOIDCConfig, identity oidcIdentity) (User, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
 	}
-	return username, nil
+	defer tx.Rollback()
+	var revision int
+	if err := tx.QueryRowContext(ctx, "SELECT REVISION_ FROM PLATFORM_OIDC_SETTING WHERE ID_=1").Scan(&revision); err != nil {
+		return User{}, err
+	}
+	if !cfg.Enabled || revision != cfg.Revision || identity.issuer != cfg.Issuer || identity.subject == "" {
+		return User{}, ErrDenied
+	}
+	u, err := scanUser(tx.QueryRowContext(ctx, selectUser+" WHERE i.ISSUER_=? AND i.SUBJECT_=?", identity.issuer, identity.subject))
+	if err == nil {
+		if !u.Active {
+			return User{}, ErrDenied
+		}
+		return u, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return User{}, err
+	}
+
+	if identity.username == "" || strings.TrimSpace(identity.username) != identity.username {
+		return User{}, ErrOIDCUsername
+	}
+	u, err = scanUser(tx.QueryRowContext(ctx, selectUser+" WHERE USERNAME_=?", identity.username))
+	created := errors.Is(err, sql.ErrNoRows)
+	switch {
+	case created:
+		if !cfg.AutoCreateUsers {
+			return User{}, ErrDenied
+		}
+		name := identity.name
+		if name == "" {
+			name = identity.username
+		}
+		// This is not a password hash. Password login requires an explicit reset.
+		result, err := tx.ExecContext(ctx, "INSERT INTO PLATFORM_USER(USERNAME_,NAME_,PASSWORD_HASH_) VALUES(?,?,'!')", identity.username, name)
+		if err != nil {
+			return User{}, err
+		}
+		u.ID, err = result.LastInsertId()
+		if err != nil {
+			return User{}, err
+		}
+	case err != nil:
+		return User{}, err
+	case !u.Active || u.OIDCBound:
+		return User{}, ErrDenied
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO PLATFORM_OIDC_IDENTITY(ISSUER_,SUBJECT_,USER_ID_,AUTO_CREATED_) VALUES(?,?,?,?)", identity.issuer, identity.subject, u.ID, created); err != nil {
+		return User{}, err
+	}
+	u, err = scanUser(tx.QueryRowContext(ctx, selectUser+" WHERE ID_=?", u.ID))
+	if err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, err
+	}
+	s.auditChange(ctx, s.Audit, "", "user.oidc.bind", map[string]any{"user_id": u.ID, "auto_created": created})
+	return u, nil
 }

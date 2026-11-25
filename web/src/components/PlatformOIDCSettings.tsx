@@ -46,7 +46,10 @@ export function PlatformOIDCSettings({ onClose }: { onClose: () => void }) {
       <Form.Item label={t('回调地址')} extra={t('在身份提供方登记此地址，并将 WEB_PUBLIC_URL 设为控制台公开地址。')}>
         <Typography.Text code copyable>{callback}</Typography.Text>
       </Form.Item>
-      <Form.Item label={t('平台用户名字段')} extra={t('默认使用 sub 匹配已启用的平台账号。使用网关的员工账号时可填写 staffuserid。')}>
+      <Form.Item label={t('首次 OIDC 登录自动创建用户')} extra={t('新用户以普通账号登录，数据库权限由管理员分配。关闭时仅允许已有账号登录。')}>
+        <Switch aria-label={t('首次 OIDC 登录自动创建用户')} checked={value.auto_create_users} onChange={auto_create_users => set({ auto_create_users })} />
+      </Form.Item>
+      <Form.Item label={t('平台用户名字段')} extra={t('首次登录用此字段匹配或创建账号。填写由身份提供方管理的唯一标识，例如 staffuserid，默认使用 sub。')}>
         <Input aria-label={t('平台用户名字段')} placeholder="sub" value={value.username_claim} onChange={e => set({ username_claim: e.target.value.trim() })} />
       </Form.Item>
       <details>
