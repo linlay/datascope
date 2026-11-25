@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -118,10 +119,11 @@ func (s *Server) authConfig() string {
 	return d.AuthenticationVersion()
 }
 func (s *Server) loginPath() string {
-	if s.cfg.AccountDatabase != "" {
-		return "/auth/databases/" + s.cfg.AccountDatabase + "/oauth/authorize"
-	}
-	return "/oauth/authorize"
+	// The issuer already includes both the public deployment prefix and, for
+	// database realms, /auth/databases/<id>. Internal request paths have had
+	// these prefixes stripped by the reverse proxy and realm router.
+	u, _ := url.Parse(s.cfg.Issuer)
+	return strings.TrimRight(u.EscapedPath(), "/") + "/oauth/authorize"
 }
 func (v *Verifier) businessToken(ctx context.Context, sub, identity, config string, version int64, scopes []string) (management.BusinessAccount, error) {
 	if v.Catalog == nil {

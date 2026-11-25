@@ -342,10 +342,10 @@ func loginCookieName(nonce string) string {
 
 var loginProblemPage = template.Must(template.New("loginProblem").Parse("<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>请重新打开授权页</title><body><h1>请重新打开授权页</h1><p>{{.Message}}</p>{{if .Retry}}<p><a href=\"{{.Retry}}\">重新打开授权页</a></p>{{end}}<p>也可以回到发起连接的客户端，重新发起账号授权。</p></body></html>"))
 
-func loginProblem(w http.ResponseWriter, r *http.Request, message string) {
+func (s *Server) loginProblem(w http.ResponseWriter, r *http.Request, message string) {
 	retry := ""
 	if r.URL.Query().Get("client_id") != "" {
-		retry = "/oauth/authorize?" + r.URL.Query().Encode()
+		retry = s.loginPath() + "?" + r.URL.Query().Encode()
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -435,13 +435,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		cookie, e = r.Cookie("oauth_login")
 	}
 	if e != nil || nonce == "" || subtle.ConstantTimeCompare([]byte(nonce), []byte(cookie.Value)) != 1 {
-		loginProblem(w, r, "授权页面的登录会话已失效，可能重复打开过授权页，或浏览器未保存 Cookie。请重新打开授权页后登录。")
+		s.loginProblem(w, r, "授权页面的登录会话已失效，可能重复打开过授权页，或浏览器未保存 Cookie。请重新打开授权页后登录。")
 		return
 	}
 	var pendingRaw string
 	var pending grant
 	if s.db.QueryRowContext(r.Context(), "SELECT DATA_ FROM OAUTH_GRANT WHERE ID_=? AND KIND_='login'", hash(nonce)).Scan(&pendingRaw) != nil || json.Unmarshal([]byte(pendingRaw), &pending) != nil || pending.Expires <= time.Now().Unix() || !s.authConfigMatches(pending) || !s.allowsResource(pending.Resource) {
-		loginProblem(w, r, "授权页面已失效，请重新发起授权。")
+		s.loginProblem(w, r, "授权页面已失效，请重新发起授权。")
 		return
 	}
 	emp := r.PostForm.Get("emp_no")
@@ -518,7 +518,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var raw string
 	var g grant
 	if tx.QueryRow("SELECT DATA_ FROM OAUTH_GRANT WHERE ID_=? AND KIND_='login'", hash(nonce)).Scan(&raw) != nil || json.Unmarshal([]byte(raw), &g) != nil || g.Expires <= time.Now().Unix() || !s.authConfigMatches(g) || !s.allowsResource(g.Resource) {
-		loginProblem(w, r, "授权页面已过期或已经提交过，请重新发起账号授权。")
+		s.loginProblem(w, r, "授权页面已过期或已经提交过，请重新发起账号授权。")
 		return
 	}
 	if !s.userResourceAllowed(r.Context(), u.ID, g.Resource) {

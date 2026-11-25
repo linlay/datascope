@@ -202,6 +202,46 @@ func challenge() string {
 	h := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(h[:])
 }
+
+func TestOAuthLoginBehindPathPrefix(t *testing.T) {
+	e := setup(t)
+	proxy := httptest.NewUnstartedServer(http.NotFoundHandler())
+	issuer := "http://" + proxy.Listener.Addr().String() + "/datascope"
+	as, err := oauth.New(oauth.Config{Issuer: issuer, Resource: e.resource, KeyPath: e.key, Password: "test-demo-password"}, e.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer as.Close()
+	proxy.Config.Handler = http.StripPrefix("/datascope", as.Handler(http.NotFoundHandler()))
+	proxy.Start()
+	defer proxy.Close()
+	id := register(t, &env{issuer: issuer})
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	q := url.Values{"client_id": {id}, "redirect_uri": {"http://127.0.0.1/callback"}, "response_type": {"code"}, "code_challenge_method": {"S256"}, "code_challenge": {challenge()}, "resource": {e.resource}}
+	endpoint := issuer + "/oauth/authorize"
+	status, headers, body := request(t, client, "GET", endpoint+"?"+q.Encode(), nil, "")
+	if status != 200 || !strings.Contains(string(body), `action="/datascope/oauth/authorize"`) {
+		t.Fatalf("prefixed login form: %d %s", status, body)
+	}
+	u, _ := url.Parse(endpoint)
+	cookies := jar.Cookies(u)
+	if len(cookies) != 1 || !strings.Contains(headers.Get("Set-Cookie"), "Path=/datascope/oauth/authorize;") {
+		t.Fatalf("login cookie lost deployment prefix: %v", headers)
+	}
+	status, headers, body = request(t, client, "POST", endpoint, url.Values{"nonce": {cookies[0].Value}, "emp_no": {"E0001"}, "password": {"test-demo-password"}}, "")
+	if status != 303 {
+		t.Fatalf("prefixed login failed: %d %s", status, body)
+	}
+	callback, _ := url.Parse(headers.Get("Location"))
+	if callback.Query().Get("code") == "" || callback.Query().Get("iss") != issuer {
+		t.Fatalf("invalid callback: %s", callback)
+	}
+	if len(jar.Cookies(u)) != 0 {
+		t.Fatal("login cookie was not cleared at the public path")
+	}
+}
+
 func exchange(t *testing.T, e *env, form url.Values, want int) map[string]any {
 	t.Helper()
 	status, headers, raw := request(t, http.DefaultClient, "POST", e.issuer+"/oauth/token", form, "")
