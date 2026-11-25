@@ -76,6 +76,23 @@ type oneIDKey struct {
 	E   string `json:"e"`
 }
 
+func (k oneIDKey) rsaKey() (*rsa.PublicKey, error) {
+	if k.Kty != "RSA" || k.Alg != "" && k.Alg != "RS256" || k.Use != "" && k.Use != "sig" {
+		return nil, ErrDenied
+	}
+	n, errN := base64.RawURLEncoding.DecodeString(k.N)
+	e, errE := base64.RawURLEncoding.DecodeString(k.E)
+	if errN != nil || errE != nil || len(n) < 256 || len(n) > 1024 || len(e) == 0 || len(e) > 4 {
+		return nil, ErrDenied
+	}
+	exponent := new(big.Int).SetBytes(e).Int64()
+	modulus := new(big.Int).SetBytes(n)
+	if modulus.BitLen() < 2048 || exponent < 3 || exponent > 2147483647 || exponent%2 == 0 {
+		return nil, ErrDenied
+	}
+	return &rsa.PublicKey{N: modulus, E: int(exponent)}, nil
+}
+
 // Public keys are administrator-pinned config, never loaded from token claims.
 // Accept SPKI and PKCS#1 RSA public keys; reject private keys and extra blocks.
 func parseOneIDPublicKey(raw string) (*rsa.PublicKey, error) {
@@ -158,7 +175,7 @@ func loadOneIDKeys(ctx context.Context, endpoint string) ([]oneIDKey, error) {
 	return set.Keys, nil
 }
 
-func verifyOneID(ctx context.Context, p AuthProvider, token string) (map[string]any, error) {
+func verifyIDToken(ctx context.Context, p AuthProvider, token string, pinned *oneIDKey) (map[string]any, error) {
 	if token == "" || len(token) > 65536 {
 		return nil, ErrDenied
 	}
@@ -184,10 +201,12 @@ func verifyOneID(ctx context.Context, p AuthProvider, token string) (map[string]
 	verified := false
 	// Exactly one configured trust source, with no fallback on verification failure.
 	hasJWKS, hasPEM := strings.TrimSpace(p.JWKSURL) != "", strings.TrimSpace(p.PublicKeyPEM) != ""
-	if hasJWKS == hasPEM {
+	if pinned != nil {
+		key, err := pinned.rsaKey()
+		verified = err == nil && pinned.Kid == h.Kid && rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) == nil
+	} else if hasJWKS == hasPEM {
 		return nil, ErrDenied
-	}
-	if hasPEM {
+	} else if hasPEM {
 		key, err := parseOneIDPublicKey(p.PublicKeyPEM)
 		if err != nil {
 			return nil, ErrDenied
@@ -199,20 +218,11 @@ func verifyOneID(ctx context.Context, p AuthProvider, token string) (map[string]
 			return nil, err
 		}
 		for _, k := range keys {
-			if k.Kty != "RSA" || k.Kid != h.Kid || k.Alg != "" && k.Alg != "RS256" || k.Use != "" && k.Use != "sig" {
+			if k.Kid != h.Kid {
 				continue
 			}
-			n, e1 := decode(k.N)
-			e, e2 := decode(k.E)
-			if e1 != nil || e2 != nil || len(n) < 256 || len(n) > 1024 || len(e) == 0 || len(e) > 4 {
-				continue
-			}
-			exponent := new(big.Int).SetBytes(e).Int64()
-			if exponent < 3 || exponent > 2147483647 || exponent%2 == 0 {
-				continue
-			}
-			key := &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(exponent)}
-			if key.N.BitLen() >= 2048 && rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) == nil {
+			key, err := k.rsaKey()
+			if err == nil && rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) == nil {
 				verified = true
 				break
 			}

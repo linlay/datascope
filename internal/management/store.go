@@ -311,21 +311,28 @@ func (s *Store) ResetPassword(ctx context.Context, id int64, password string) er
 }
 
 type session struct {
-	UserID   int64
-	Version  int64
-	Resource string
-	Expires  int64
-	Policy   string
+	UserID       int64
+	Version      int64
+	Resource     string
+	Expires      int64
+	Policy       string
+	OIDCRevision int
 }
 
 func (s *Store) NewSession(ctx context.Context, u User, resource string, duration time.Duration) (string, error) {
-	current, e := s.User(ctx, u.ID)
-	if e != nil || !current.Active || current.AuthVersion != u.AuthVersion {
-		return "", ErrDenied
-	}
 	p, e := s.ResolveAuth(ctx, "API", "platform")
 	if e != nil {
 		return "", e
+	}
+	return s.NewSessionForPolicy(ctx, u, resource, duration, p, 0)
+}
+
+// NewSessionForPolicy binds the session to the revision used at authentication, including when
+// the administrator changes that revision during an external token exchange.
+func (s *Store) NewSessionForPolicy(ctx context.Context, u User, resource string, duration time.Duration, p ResolvedAuth, oidcRevision int) (string, error) {
+	current, e := s.User(ctx, u.ID)
+	if e != nil || !current.Active || current.AuthVersion != u.AuthVersion {
+		return "", ErrDenied
 	}
 	token := audit.ID() + audit.ID()
 	s.mu.Lock()
@@ -338,7 +345,7 @@ func (s *Store) NewSession(ctx context.Context, u User, resource string, duratio
 		s.mu.Unlock()
 		return "", errors.New("会话数量已达到上限，请稍后重试")
 	}
-	s.sessions[tokenHash(token)] = session{u.ID, u.AuthVersion, resource, time.Now().Add(duration).Unix(), p.Fingerprint()}
+	s.sessions[tokenHash(token)] = session{UserID: u.ID, Version: u.AuthVersion, Resource: resource, Expires: time.Now().Add(duration).Unix(), Policy: p.Fingerprint(), OIDCRevision: oidcRevision}
 	s.mu.Unlock()
 	return token, nil
 }
@@ -355,6 +362,12 @@ func (s *Store) Session(ctx context.Context, token, resource string) (User, erro
 	p, e := s.ResolveAuth(ctx, "API", "platform")
 	if e != nil || p.Fingerprint() != r.Policy {
 		return User{}, ErrDenied
+	}
+	if r.OIDCRevision != 0 {
+		var revision int
+		if err := s.DB.QueryRowContext(ctx, "SELECT REVISION_ FROM PLATFORM_OIDC_SETTING WHERE ID_=1").Scan(&revision); err != nil || revision != r.OIDCRevision {
+			return User{}, ErrDenied
+		}
 	}
 	u, e := s.User(ctx, r.UserID)
 	if e != nil || !u.Active || u.AuthVersion != r.Version {

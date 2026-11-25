@@ -17,6 +17,9 @@ import (
 type externalFlow struct {
 	Policy                              management.ResolvedAuth
 	Database, Token, Verifier, Redirect string
+	Nonce                               string
+	OIDC                                management.OIDCEndpoints
+	OIDCRevision                        int
 	Expires                             time.Time
 }
 type externalIdentity struct {
@@ -58,124 +61,192 @@ func (s *externalAuth) withIdentity(r *http.Request) *http.Request {
 }
 func (s *externalAuth) handle(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
-	if path != "/api/auth/method" && path != "/api/auth/enterprise/start" && path != "/api/auth/enterprise/callback" && path != "/actions/auth/start" {
+	oidc := path == "/api/auth/oidc/start" || path == "/api/auth/oidc/callback"
+	if !oidc && path != "/api/auth/method" && path != "/api/auth/enterprise/start" && path != "/api/auth/enterprise/callback" && path != "/actions/auth/start" {
 		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	if r.Method != "GET" {
 		http.Error(w, "method not allowed", 405)
 		return true
 	}
 	m := s.app.Management
-	p, e := m.ResolveAuth(r.Context(), "API", "platform")
-	if e != nil {
-		platformError(w, e)
+	var config management.PlatformOIDCConfig
+	if oidc || path == "/api/auth/method" {
+		var err error
+		config, err = m.PlatformOIDC(r.Context())
+		if err != nil {
+			platformError(w, err)
+			return true
+		}
+	}
+	if oidc && !config.Enabled {
+		http.NotFound(w, r)
+		return true
+	}
+	if strings.HasSuffix(path, "/callback") {
+		s.callback(w, r, config, oidc)
+		return true
+	}
+	p, err := m.ResolveAuth(r.Context(), "API", "platform")
+	if err != nil {
+		platformError(w, err)
 		return true
 	}
 	if path == "/api/auth/method" {
-		writeJSON(w, 200, map[string]string{"mode": p.Policy.Mode, "name": p.Provider.Name, "type": p.Provider.Type})
-		return true
+		writeJSON(w, 200, map[string]any{"mode": p.Policy.Mode, "name": p.Provider.Name, "type": p.Provider.Type, "oidc_enabled": config.Enabled})
+	} else {
+		s.start(w, r, p, config, oidc)
 	}
-	if path != "/api/auth/enterprise/callback" {
-		database, token := "", ""
-		if path == "/actions/auth/start" {
-			token = r.URL.Query().Get("token")
-			rec, err := m.ActionToken(r.Context(), token)
-			if err != nil || rec.State != "pending" || rec.Expires <= time.Now().Unix() {
-				http.Error(w, "确认已失效", 400)
-				return true
-			}
-			database = rec.DatabaseID
-			p, e = m.ResolveAuth(r.Context(), "DATABASE", database)
+	return true
+}
+
+func (s *externalAuth) start(w http.ResponseWriter, r *http.Request, p management.ResolvedAuth, config management.PlatformOIDCConfig, oidc bool) {
+	m := s.app.Management
+	var err error
+	database, token := "", ""
+	if r.URL.Path == "/actions/auth/start" {
+		token = r.URL.Query().Get("token")
+		rec, tokenErr := m.ActionToken(r.Context(), token)
+		if tokenErr != nil || rec.State != "pending" || rec.Expires <= time.Now().Unix() {
+			http.Error(w, "确认已失效", 400)
+			return
 		}
-		if e != nil || p.Provider.Type != "ENTERPRISE_OAUTH" {
-			http.Error(w, "未配置企业 OAuth", 400)
-			return true
+		database = rec.DatabaseID
+		p, err = m.ResolveAuth(r.Context(), "DATABASE", database)
+	}
+	if err != nil || !oidc && p.Provider.Type != "ENTERPRISE_OAUTH" {
+		http.Error(w, "未配置企业 OAuth", 400)
+		return
+	}
+	// The public origin comes from server configuration, never forwarded headers.
+	base := strings.TrimSuffix(s.app.ManagementMCPURL, "/mcp/admin")
+	if database == "" && s.app.WebURL != "" {
+		base = strings.TrimRight(s.app.WebURL, "/")
+	}
+	baseURL, err := url.Parse(base)
+	if err != nil || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
+		http.Error(w, "需要配置有效的公开地址 WEB_PUBLIC_URL 或 OAUTH_ISSUER", 503)
+		return
+	}
+	redirect := base + "/api/auth/enterprise/callback"
+	authorize, clientID := p.Provider.AuthorizeURL, p.Provider.ClientID
+	flow := externalFlow{Policy: p, Database: database, Token: token}
+	if oidc {
+		flow.OIDC, err = config.Endpoints(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
 		}
-		// The public origin comes from server configuration, never forwarded headers.
-		base := strings.TrimSuffix(s.app.ManagementMCPURL, "/mcp/admin")
-		if base == "" {
-			http.Error(w, "需要配置 ADMIN_PUBLIC_URL", 503)
-			return true
+		authorize, clientID = flow.OIDC.AuthorizeURL, config.ClientID
+		redirect = base + "/api/auth/oidc/callback"
+		flow.Nonce = audit.ID()
+		flow.OIDCRevision = config.Revision
+	}
+	state, verifier := audit.ID()+audit.ID(), audit.ID()+audit.ID()
+	challenge := sha256.Sum256([]byte(verifier))
+	s.mu.Lock()
+	for k, v := range s.flows {
+		if time.Now().After(v.Expires) {
+			delete(s.flows, k)
 		}
-		if database == "" && s.app.WebURL != "" {
-			base = strings.TrimRight(s.app.WebURL, "/")
+	}
+	for k, v := range s.identities {
+		if time.Now().After(v.Expires) {
+			delete(s.identities, k)
 		}
-		redirect := base + "/api/auth/enterprise/callback"
-		state, verifier := audit.ID()+audit.ID(), audit.ID()+audit.ID()
-		challenge := sha256.Sum256([]byte(verifier))
-		s.mu.Lock()
-		for k, v := range s.flows {
-			if time.Now().After(v.Expires) {
-				delete(s.flows, k)
-			}
-		}
-		for k, v := range s.identities {
-			if time.Now().After(v.Expires) {
-				delete(s.identities, k)
-			}
-		}
-		if len(s.flows) >= 2048 {
-			s.mu.Unlock()
-			http.Error(w, "请稍后重试", 429)
-			return true
-		}
-		s.flows[state] = externalFlow{p, database, token, verifier, redirect, time.Now().Add(5 * time.Minute)}
+	}
+	if len(s.flows) >= 2048 {
 		s.mu.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: "enterprise_state_" + state[:16], Value: state, Path: "/api/auth/enterprise/callback", HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteLaxMode, MaxAge: 300})
-		u, _ := url.Parse(p.Provider.AuthorizeURL)
-		q := u.Query()
-		for k, v := range map[string]string{"response_type": "code", "client_id": p.Provider.ClientID, "redirect_uri": redirect, "state": state, "scope": "openid profile", "code_challenge": base64.RawURLEncoding.EncodeToString(challenge[:]), "code_challenge_method": "S256"} {
-			q.Set(k, v)
-		}
-		u.RawQuery = q.Encode()
-		http.Redirect(w, r, u.String(), 303)
-		return true
+		http.Error(w, "请稍后重试", 429)
+		return
 	}
+	flow.Verifier, flow.Redirect, flow.Expires = verifier, redirect, time.Now().Add(5*time.Minute)
+	s.flows[state] = flow
+	s.mu.Unlock()
+	callbackURL, _ := url.Parse(redirect)
+	http.SetCookie(w, &http.Cookie{Name: "enterprise_state_" + state[:16], Value: state, Path: callbackURL.EscapedPath(), HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteLaxMode, MaxAge: 300})
+	u, _ := url.Parse(authorize)
+	q := u.Query()
+	if oidc {
+		q.Set("nonce", flow.Nonce)
+	}
+	for k, v := range map[string]string{"response_type": "code", "client_id": clientID, "redirect_uri": redirect, "state": state, "scope": "openid profile", "code_challenge": base64.RawURLEncoding.EncodeToString(challenge[:]), "code_challenge_method": "S256"} {
+		q.Set(k, v)
+	}
+	u.RawQuery = q.Encode()
+	http.Redirect(w, r, u.String(), 303)
+}
+
+func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config management.PlatformOIDCConfig, oidc bool) {
+	m := s.app.Management
 	state := r.URL.Query().Get("state")
 	if len(state) != 64 {
 		http.Error(w, "认证会话失效", 403)
-		return true
+		return
 	}
 	cookie, err := r.Cookie("enterprise_state_" + state[:16])
 	if err != nil || cookie.Value != state {
 		http.Error(w, "认证会话失效", 403)
-		return true
+		return
 	}
 	s.mu.Lock()
 	flow, ok := s.flows[state]
-	delete(s.flows, state)
+	ok = ok && oidc == (flow.Nonce != "")
+	if ok {
+		delete(s.flows, state)
+	}
 	s.mu.Unlock()
+	if !ok || time.Now().After(flow.Expires) {
+		http.Error(w, "认证会话失效", 403)
+		return
+	}
+	callbackURL, _ := url.Parse(flow.Redirect)
+	http.SetCookie(w, &http.Cookie{Name: cookie.Name, Path: callbackURL.EscapedPath(), MaxAge: -1, HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteLaxMode})
 	kind, id := "API", "platform"
 	if flow.Database != "" {
 		kind, id = "DATABASE", flow.Database
 	}
 	current, err := m.ResolveAuth(r.Context(), kind, id)
-	if !ok || time.Now().After(flow.Expires) || err != nil || current.Fingerprint() != flow.Policy.Fingerprint() {
+	if err != nil || current.Fingerprint() != flow.Policy.Fingerprint() || oidc && config.Revision != flow.OIDCRevision {
 		http.Error(w, "认证配置或会话已变化", 403)
-		return true
+		return
 	}
-	if iss := r.URL.Query().Get("iss"); iss != "" && iss != current.Provider.Issuer {
+	issuer := current.Provider.Issuer
+	if oidc {
+		issuer = flow.OIDC.Issuer
+	}
+	if iss := r.URL.Query().Get("iss"); iss != "" && iss != issuer {
 		http.Error(w, "认证来源不匹配", 403)
-		return true
+		return
 	}
-	a, accessToken, err := current.ExchangeCode(r.Context(), flow.Database, r.URL.Query().Get("code"), flow.Verifier, flow.Redirect)
+	var a management.BusinessAccount
+	var accessToken string
+	code := r.URL.Query().Get("code")
+	if oidc {
+		if r.URL.Query().Has("error") {
+			http.Error(w, "OIDC 授权未完成，请返回登录页重试", 401)
+			return
+		}
+		a.Username, err = config.Exchange(r.Context(), flow.OIDC, code, flow.Verifier, flow.Redirect, flow.Nonce)
+	} else {
+		a, accessToken, err = current.ExchangeCode(r.Context(), flow.Database, code, flow.Verifier, flow.Redirect)
+	}
 	if err != nil {
 		http.Error(w, "企业认证失败", 401)
-		return true
+		return
 	}
 	if flow.Database == "" {
 		u, err := m.PlatformIdentity(r.Context(), current, a)
 		if err != nil {
 			http.Error(w, "企业身份尚未获得平台访问权限", 403)
-			return true
+			return
 		}
-		token, err := m.NewSession(r.Context(), u, "web", 12*time.Hour)
-		if err != nil {
+		if err := setWebSession(w, r, s.app, u, current, flow.OIDCRevision); err != nil {
 			platformError(w, err)
-			return true
+			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: "platform_session", Value: token, Path: "/", HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 43200})
 		returnTo := s.app.WebURL
 		if returnTo == "" {
 			returnTo = "/"
@@ -189,5 +260,4 @@ func (s *externalAuth) handle(w http.ResponseWriter, r *http.Request) bool {
 		http.SetCookie(w, &http.Cookie{Name: "enterprise_action", Value: token, Path: "/actions/", HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 600})
 		http.Redirect(w, r, "/actions/confirm?token="+url.QueryEscape(flow.Token), 303)
 	}
-	return true
 }

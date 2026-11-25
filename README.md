@@ -63,6 +63,8 @@ docker run -d --name datascope \
 
 两个 Go 服务必须使用相同的 `MANAGEMENT_DB_PATH`、`AUDIT_DB_PATH` 和 `DATABASE_ALLOWED_ROOTS`。更改监听端口时同步修改 `MCP_RESOURCE_URL`、`MCP_SERVER_URL`、`OAUTH_ISSUER`、`ADMIN_API_URL`。外部部署使用 HTTPS；HTTPS 反向代理后设置 `SESSION_COOKIE_SECURE=true`，或使用 HTTPS `OAUTH_ISSUER` 的默认推断。
 
+可选的平台 OIDC 登录默认关闭。为管理 API 设置 `DATASCOPE_AUTH_OIDC_CLIENT_SECRET` 和包含部署前缀的 `WEB_PUBLIC_URL`，例如 `https://console.example.com/datascope`。在身份提供方登记回调 `https://console.example.com/datascope/api/auth/oidc/callback`。管理员在「系统设置 → 全局认证 → 平台 OIDC 登录」开启开关，填写 Issuer 和 Client ID 后保存。登录页会同时显示原有方式和「使用 OIDC 登录」。账号匹配和固定公钥配置见[前台使用手册](web/src/help/guide.zh-CN.md)。
+
 可使用 `SQLITE_PATH` 指定初始 SQLite 业务数据库；仅接入网络数据库时设为显式空值，允许空数据源启动，再从控制台添加。多数据库配置、SQL 子集、达梦平台说明、Linux 构建与真实库验收见 [多数据库接入说明](docs/databases.md)。
 
 ## 模块与持久化

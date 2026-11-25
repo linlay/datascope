@@ -81,12 +81,10 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				writeJSON(w, 401, map[string]string{"error": e.Error()})
 				return
 			}
-			token, e := m.NewSession(ctx, u, "web", 12*time.Hour)
-			if e != nil {
+			if e := setWebSession(w, r, app, u, policy, 0); e != nil {
 				platformError(w, e)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: "platform_session", Value: token, Path: "/", HttpOnly: true, Secure: app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 43200})
 			writeJSON(w, 200, u)
 			return
 		}
@@ -305,6 +303,17 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 	return localhostOnlyHost(http.NewCrossOriginProtection().Handler(audit.HTTPHandler(m.Audit, "web", h)))
+}
+
+func setWebSession(w http.ResponseWriter, r *http.Request, app *application.Service, u management.User, policy management.ResolvedAuth, oidcRevision int) error {
+	const lifetime = 12 * time.Hour
+	token, err := app.Management.NewSessionForPolicy(r.Context(), u, "web", lifetime, policy, oidcRevision)
+	if err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: "platform_session", Value: token, Path: "/", HttpOnly: true, Secure: app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: int(lifetime.Seconds())})
+	audit.UpdateRequest(r.Context(), "", u.ID)
+	return nil
 }
 func platformError(w http.ResponseWriter, e error) {
 	code := 400

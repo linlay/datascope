@@ -80,7 +80,9 @@ func (s *Store) initAuth() error {
 	_, e := s.DB.Exec(`CREATE TABLE IF NOT EXISTS AUTH_PROVIDER(ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,TYPE_ TEXT NOT NULL,CONFIG_JSON_ TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS AUTH_POLICY(ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,MODE_ TEXT NOT NULL,PROVIDER_ID_ TEXT NOT NULL,CONFIG_JSON_ TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS AUTH_BINDING(TARGET_TYPE_ TEXT NOT NULL,TARGET_ID_ TEXT NOT NULL,POLICY_ID_ TEXT NOT NULL,PRIMARY KEY(TARGET_TYPE_,TARGET_ID_));
- CREATE TABLE IF NOT EXISTS AUTH_SETTING(ID_ INTEGER PRIMARY KEY CHECK(ID_=1),REVISION_ INTEGER NOT NULL,DEFAULT_POLICY_ID_ TEXT NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS AUTH_SETTING(ID_ INTEGER PRIMARY KEY CHECK(ID_=1),REVISION_ INTEGER NOT NULL,DEFAULT_POLICY_ID_ TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS PLATFORM_OIDC_SETTING(ID_ INTEGER PRIMARY KEY CHECK(ID_=1),REVISION_ INTEGER NOT NULL,CONFIG_JSON_ TEXT NOT NULL);
+ INSERT OR IGNORE INTO PLATFORM_OIDC_SETTING VALUES(1,0,'{}');`)
 	if e != nil {
 		return e
 	}
@@ -619,7 +621,7 @@ func providerRequest(ctx context.Context, p AuthProvider, endpoint, method, toke
 func (r ResolvedAuth) VerifyBearer(ctx context.Context, database, token string) (BusinessAccount, error) {
 	defer requesttiming.Start(ctx, "verify_token")()
 	if r.Policy.Mode == "ONEID" && r.Provider.Type == "ONEID" {
-		claims, err := verifyOneID(ctx, r.Provider, token)
+		claims, err := verifyIDToken(ctx, r.Provider, token, nil)
 		if err != nil {
 			return BusinessAccount{}, err
 		}

@@ -50,6 +50,7 @@ type Input struct {
 	Parameters     map[string]any                 `json:"parameters,omitempty"`
 	Clone          *catalog.CloneRequest          `json:"clone,omitempty"`
 	AuthConfig     *management.AuthConfig         `json:"auth_config,omitempty"`
+	PlatformOIDC   *management.PlatformOIDCConfig `json:"platform_oidc,omitempty"`
 	Arguments      map[string]any                 `json:"arguments,omitempty"`
 	WritePassword  string                         `json:"write_password,omitempty"`
 	ActorID        *int64                         `json:"actor_id,omitempty"`
@@ -176,6 +177,19 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return view.Templates(), nil
 	case "preview_clone_configuration", "clone_configuration":
 		return s.CloneConfiguration(ctx, in, action == "clone_configuration")
+	case "get_platform_oidc", "save_platform_oidc":
+		if !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		if action == "save_platform_oidc" {
+			if in.PlatformOIDC == nil {
+				return nil, errors.New("需要 platform_oidc")
+			}
+			if err := s.Management.SavePlatformOIDC(ctx, *in.PlatformOIDC); err != nil {
+				return nil, err
+			}
+		}
+		return s.Management.PlatformOIDC(ctx)
 	case "get_auth_config", "save_auth_config":
 		if !u.SystemAdmin {
 			return nil, management.ErrDenied
