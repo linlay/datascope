@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Form, Input, Modal, Switch, Typography } from 'antd';
+import { Alert, Form, Input, Modal, Select, Switch, Typography } from 'antd';
 import { appURL, managementCall, type PlatformOIDCConfig } from '../api';
 import { useI18n } from '../ui/preferences';
 import { useSaveModalProps } from './IconButton';
@@ -39,6 +39,10 @@ export function PlatformOIDCSettings({ onClose }: { onClose: () => void }) {
       <Form.Item label="Issuer"><Input aria-label="Issuer" placeholder="https://identity.example.com" value={value.issuer} onChange={e => set({ issuer: e.target.value.trim() })} /></Form.Item>
       <Form.Item label="Client ID"><Input aria-label="Client ID" value={value.client_id} onChange={e => set({ client_id: e.target.value.trim() })} /></Form.Item>
       <Typography.Paragraph>{t('在管理 API 环境变量 DATASCOPE_AUTH_OIDC_CLIENT_SECRET 中设置客户端密钥。')}</Typography.Paragraph>
+      <Form.Item label={t('令牌端点客户端认证方式')} extra={t('EIAM 对接可选择表单提交，授权地址、令牌地址和公钥仍可自动发现。')}>
+        <Select<NonNullable<PlatformOIDCConfig['token_endpoint_auth_method']>> aria-label={t('令牌端点客户端认证方式')} value={value.token_endpoint_auth_method || ''} onChange={token_endpoint_auth_method => set({ token_endpoint_auth_method })}
+          options={[{value:'',label:t('自动选择')},{value:'client_secret_post',label:t('表单提交（client_secret_post）')},{value:'client_secret_basic',label:'HTTP Basic（client_secret_basic）'}]} />
+      </Form.Item>
       <Form.Item label={t('回调地址')} extra={t('在身份提供方登记此地址，并将 WEB_PUBLIC_URL 设为控制台公开地址。')}>
         <Typography.Text code copyable>{callback}</Typography.Text>
       </Form.Item>

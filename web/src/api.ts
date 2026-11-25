@@ -227,6 +227,7 @@ export interface PlatformOIDCConfig {
  enabled: boolean;
  issuer?: string;
  client_id?: string;
+ token_endpoint_auth_method?: '' | 'client_secret_basic' | 'client_secret_post';
  username_claim?: string;
  authorize_url?: string;
  token_url?: string;

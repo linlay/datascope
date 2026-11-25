@@ -36,7 +36,10 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 			}
 			params := value.(url.Values)
 			id, secret, basic := r.BasicAuth()
-			if params.Get("manual") == "true" {
+			if params.Get("post") == "true" {
+				if basic {
+					t.Error("token endpoint received two client authentication methods")
+				}
 				id, secret = r.PostFormValue("client_id"), r.PostFormValue("client_secret")
 			} else if !basic {
 				t.Error("discovery should default to HTTP Basic")
@@ -45,6 +48,11 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 			if id != "console" || secret != "test-secret" || r.PostFormValue("redirect_uri") != params.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(hash[:]) != params.Get("code_challenge") {
 				t.Error("invalid token exchange")
 				http.Error(w, "invalid exchange", 400)
+				return
+			}
+			if params.Get("account") == "reject-client" {
+				w.WriteHeader(http.StatusUnauthorized)
+				json.NewEncoder(w).Encode(map[string]string{"error": "invalid_client", "error_description": "upstream-sensitive-detail"})
 				return
 			}
 			json.NewEncoder(w).Encode(map[string]string{"id_token": sign(map[string]any{"iss": issuer, "aud": "console", "sub": "opaque-subject", "staffuserid": params.Get("account"), "nonce": params.Get("nonce")}, "RS256")})
@@ -116,8 +124,8 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 			t.Fatalf("invalid authorization redirect %s", location)
 		}
 		q.Set("account", account)
-		if cfg.PublicJWK != "" {
-			q.Set("manual", "true")
+		if cfg.TokenAuthMethod == "client_secret_post" || cfg.PublicJWK != "" && cfg.TokenAuthMethod == "" {
+			q.Set("post", "true")
 		}
 		if !validNonce {
 			q.Set("nonce", "different")
@@ -139,11 +147,21 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 		t.Fatal("OIDC logout", status)
 	}
 	check(oidc, "/api/auth/me", 401)
-	check(oidc, begin("reader", false), 401)
+	if body := string(check(oidc, begin("reader", false), 401)); !strings.Contains(body, "nonce") {
+		t.Fatal("missing nonce diagnostic", body)
+	}
+	if body := string(check(oidc, begin("reject-client", true), 401)); !strings.Contains(body, "HTTP 401（invalid_client）") || strings.Contains(body, "upstream-sensitive-detail") {
+		t.Fatal("invalid or unsafe token exchange diagnostic", body)
+	}
 	check(oidc, begin("unprovisioned", true), 403)
 	check(oidc, "/api/auth/me", 401)
 
 	pending := begin("reader", true)
+	cfg.TokenAuthMethod = "client_secret_post"
+	save()
+	check(oidc, pending, 403)
+	check(oidc, begin("reader", true), 303)
+	pending = begin("reader", true)
 	var jwks struct {
 		Keys []json.RawMessage `json:"keys"`
 	}
@@ -153,6 +171,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	}
 	must(t, json.Unmarshal(raw, &jwks))
 	cfg.AuthorizeURL, cfg.TokenURL, cfg.PublicJWK = issuer+"/authorize", issuer+"/token", string(jwks.Keys[0])
+	cfg.TokenAuthMethod = ""
 	save()
 	check(oidc, pending, 403)
 	check(oidc, begin("reader", true), 303)

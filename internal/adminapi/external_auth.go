@@ -7,6 +7,7 @@ import (
 	"datascope-server/internal/guard"
 	"datascope-server/internal/management"
 	"encoding/base64"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -230,6 +231,11 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 			return
 		}
 		a.Username, err = config.Exchange(r.Context(), flow.OIDC, code, flow.Verifier, flow.Redirect, flow.Nonce)
+		if err != nil {
+			slog.WarnContext(r.Context(), "OIDC 登录回调失败", "reason", err.Error())
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
 	} else {
 		a, accessToken, err = current.ExchangeCode(r.Context(), flow.Database, code, flow.Verifier, flow.Redirect)
 	}

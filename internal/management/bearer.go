@@ -175,6 +175,11 @@ func loadOneIDKeys(ctx context.Context, endpoint string) ([]oneIDKey, error) {
 	return set.Keys, nil
 }
 
+// Use only fixed messages: token contents must never reach the browser or logs.
+type idTokenProblem string
+
+func (p idTokenProblem) Error() string { return string(p) }
+
 func verifyIDToken(ctx context.Context, p AuthProvider, token string, pinned *oneIDKey) (map[string]any, error) {
 	if token == "" || len(token) > 65536 {
 		return nil, ErrDenied
@@ -191,7 +196,7 @@ func verifyIDToken(ctx context.Context, p AuthProvider, token string, pinned *on
 		Crit []string `json:"crit"`
 	}
 	if err != nil || json.Unmarshal(header, &h) != nil || h.Alg != "RS256" || len(h.Crit) != 0 {
-		return nil, ErrDenied
+		return nil, idTokenProblem("无效的 JWT 头或不支持的签名算法，需要 RS256")
 	}
 	signature, err := decode(parts[2])
 	if err != nil {
@@ -202,8 +207,11 @@ func verifyIDToken(ctx context.Context, p AuthProvider, token string, pinned *on
 	// Exactly one configured trust source, with no fallback on verification failure.
 	hasJWKS, hasPEM := strings.TrimSpace(p.JWKSURL) != "", strings.TrimSpace(p.PublicKeyPEM) != ""
 	if pinned != nil {
+		if pinned.Kid != h.Kid {
+			return nil, idTokenProblem("kid 与配置的 RSA 公钥不匹配")
+		}
 		key, err := pinned.rsaKey()
-		verified = err == nil && pinned.Kid == h.Kid && rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) == nil
+		verified = err == nil && rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) == nil
 	} else if hasJWKS == hasPEM {
 		return nil, ErrDenied
 	} else if hasPEM {
@@ -229,7 +237,7 @@ func verifyIDToken(ctx context.Context, p AuthProvider, token string, pinned *on
 		}
 	}
 	if !verified {
-		return nil, ErrDenied
+		return nil, idTokenProblem("签名验证失败，请核对签发方公钥和 kid")
 	}
 	raw, err := decode(parts[1])
 	if err != nil {
@@ -248,13 +256,16 @@ func verifyIDToken(ctx context.Context, p AuthProvider, token string, pinned *on
 	}
 	now := time.Now().Unix()
 	exp, ok := number("exp")
-	if !ok || exp <= now || claims["iss"] != p.Issuer {
-		return nil, ErrDenied
+	if !ok || exp <= now {
+		return nil, idTokenProblem("令牌已过期或 exp 格式无效")
+	}
+	if claims["iss"] != p.Issuer {
+		return nil, idTokenProblem("iss 与配置的 Issuer 不匹配")
 	}
 	for _, name := range []string{"nbf", "iat"} {
 		if _, exists := claims[name]; exists {
 			if v, ok := number(name); !ok || v > now {
-				return nil, ErrDenied
+				return nil, idTokenProblem("iat 或 nbf 无效，请核对签发方和管理 API 的时钟")
 			}
 		}
 	}
@@ -269,11 +280,14 @@ func verifyIDToken(ctx context.Context, p AuthProvider, token string, pinned *on
 			audience = false
 		}
 	}
-	if !audience || claimString(claims["sub"]) == "" {
-		return nil, ErrDenied
+	if !audience {
+		return nil, idTokenProblem("aud 或 azp 与配置的 Client ID 不匹配")
+	}
+	if claimString(claims["sub"]) == "" {
+		return nil, idTokenProblem("缺少有效的 sub")
 	}
 	if active, exists := claims["active"]; exists && active != true {
-		return nil, ErrDenied
+		return nil, idTokenProblem("签发方返回的身份未启用")
 	}
 	return claims, nil
 }

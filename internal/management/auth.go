@@ -623,6 +623,9 @@ func (r ResolvedAuth) VerifyBearer(ctx context.Context, database, token string) 
 	if r.Policy.Mode == "ONEID" && r.Provider.Type == "ONEID" {
 		claims, err := verifyIDToken(ctx, r.Provider, token, nil)
 		if err != nil {
+			if _, detailed := err.(idTokenProblem); detailed {
+				return BusinessAccount{}, ErrDenied
+			}
 			return BusinessAccount{}, err
 		}
 		return r.Identity(database, claims)

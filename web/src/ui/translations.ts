@@ -2,6 +2,10 @@
 export const english: Record<string,string> = {
  "启用平台 OIDC 登录": "Enable OIDC sign-in for the console",
  "平台 OIDC 登录": "Console OIDC sign-in",
+ "令牌端点客户端认证方式": "Token endpoint client authentication",
+ "自动选择": "Automatic",
+ "EIAM 对接可选择表单提交，授权地址、令牌地址和公钥仍可自动发现。": "For EIAM, choose form submission. The authorization endpoint, token endpoint and signing keys can still be discovered automatically.",
+ "表单提交（client_secret_post）": "Form submission (client_secret_post)",
  "全局认证": "Global authentication",
  "认证配置": "Authentication settings",
  "配置普通账号、企业认证、演示 OAuth 与接口绑定。": "Configure local accounts, enterprise authentication, demo OAuth and API bindings.",
