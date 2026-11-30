@@ -2,10 +2,11 @@ import { createContext, useContext, useEffect } from 'react';
 import { Modal } from 'antd';
 
 export type WorkspacePage = 'data-runs' | 'sources' | 'database' | 'ddl' | 'tables' | 'actions' | 'views' | 'knowledge' | 'knowledge-workbench' | 'action-workbench' | 'view-workbench' | 'sql-workbench' | 'table' | 'mcp' | 'audit';
-export type Page = WorkspacePage | 'platform' | 'platform-audit';
+export type Page = WorkspacePage | 'files' | 'platform' | 'platform-audit';
 export interface Route { page: Page; selection?: string; params: URLSearchParams }
 // Public paths describe the page's purpose; internal page keys remain stable.
 const pagePaths: Record<Page, string> = {
+ files: 'files',
  platform: 'platform',
  'platform-audit': 'platform-audit',
  sources: 'data-sources',
@@ -97,7 +98,7 @@ function write(route: Route, replace = false, confirmed = false) {
 export function navigate(page: Page, selection?: string, params: Record<string, string | undefined> = {}, replace = false) {
  const query = new URLSearchParams();
  const database = readRoute().params.get('database');
- if (database && page !== 'platform' && page !== 'platform-audit') query.set('database', database);
+ if (database && page !== 'files' && page !== 'platform' && page !== 'platform-audit') query.set('database', database);
  for (const [key, value] of Object.entries(params)) if (value !== undefined) query.set(key, value);
  write({ page, selection, params: query }, replace);
 }

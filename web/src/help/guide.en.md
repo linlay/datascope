@@ -14,7 +14,13 @@ System administrators land in the platform console when signing in from the site
 
 Choose Open workspace or Open data source to manage the target as yourself, without joining the organization. Use Platform console in the workspace header to return. Entry through the directory records the administrator, organization and selected source in the audit log. Personal spaces retain their original owner. Business identities, database credentials and registration quotas continue to apply.
 
-Regular users land in their organization workspace and see their own organizations and authorized sources. After removal from a team, subsequent requests from existing web and management MCP sessions lose that team's access. Rejoining requires fresh grants.
+In the database workspace, regular users see their own organizations and authorized sources. After removal from a team, subsequent requests from existing web and management MCP sessions lose that team's access. Rejoining requires fresh grants.
+
+## My files
+
+When the document center is enabled, regular users land on **My files**. With a matching SSO identity, the list shows the Excel workbooks you own in document-hub. Choose **New spreadsheet** and enter a title, or **Upload file** and choose an `.xlsx` file up to 20 MiB. The online editor opens the workbook. Select its name to resume editing. The document center handles formulas, saves and versions. **Download saved version** retrieves the latest persisted workbook. **Open in document center** opens the editor in a new window.
+
+In the database workspace, **Add database → Upload file** imports spreadsheet values into SQLite for queries and MCP. Online workbooks and imported databases are saved separately. If the identity check fails, use the same SSO account on both sites and refresh.
 
 ## Getting started
 

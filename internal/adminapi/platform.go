@@ -15,9 +15,15 @@ import (
 	"time"
 )
 
+type webUser struct {
+	management.User
+	DocumentHubEnabled bool `json:"document_hub_enabled"`
+}
+
 // PlatformHandler protects every legacy and new API. There is no unauthenticated API fallback.
 func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 	m := app.Management
+	files := newDocumentHub()
 	limiter := rate.NewLimiter(2, 10)
 	external := newExternalAuth(app)
 	confirmation := ActionConfirmationHandler(app)
@@ -85,7 +91,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				platformError(w, e)
 				return
 			}
-			writeJSON(w, 200, u)
+			writeJSON(w, 200, webUser{u, files.enabled()})
 			return
 		}
 		token := ""
@@ -102,8 +108,12 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		audit.UpdateRequest(ctx, "", u.ID)
 		ctx = guard.WithUser(audit.With(ctx, meta), u)
 		r = r.WithContext(ctx)
+		if r.URL.Path == personalFilesPath || strings.HasPrefix(r.URL.Path, personalFilesPath+"/") {
+			files.serve(w, r, u, m)
+			return
+		}
 		if r.URL.Path == "/api/auth/me" && r.Method == "GET" {
-			writeJSON(w, 200, u)
+			writeJSON(w, 200, webUser{u, files.enabled()})
 			return
 		}
 		if r.URL.Path == "/api/auth/logout" && r.Method == "POST" {

@@ -22,6 +22,7 @@ import { DatabaseIcon } from './components/DatabaseIcon';
 import { AddDatabase } from './components/AddDatabase';
 import { NavigationContext, navigate, readRoute, setRouteParams, startNavigation, type WorkspacePage as Page, type Route } from './navigation';
 
+const PersonalFiles = lazy(() => import('./pages/PersonalFiles'));
 const DataSources = lazy(() => import('./pages/DataSources'));
 const DataRunHistory = lazy(() => import('./pages/DataRunHistory'));
 const ViewManagement = lazy(() => import('./pages/ViewManagement'));
@@ -43,12 +44,12 @@ export function App() {
  useAutoHideScrollbars();
  const {user}=useAuth();
  const {t}=usePreferences();
- const landing=()=>user.system_admin && ['','#/'].includes(window.location.hash) ? {...readRoute(),page:'platform' as const} : readRoute();
+ const landing=()=>(user.system_admin||user.document_hub_enabled)&&['','#/'].includes(window.location.hash) ? {...readRoute(),page:user.system_admin?'platform' as const:'files' as const} : readRoute();
  const [route,setRoute]=useState(landing);
  useLayoutEffect(()=>startNavigation(()=>setRoute(landing())),[user.id,user.system_admin]);
  const platform=route.page==='platform'||route.page==='platform-audit';
  return <NavigationContext.Provider value={route}>
-  {platform ? user.system_admin ? <PlatformConsole audit={route.page==='platform-audit'}/> :
+  {route.page==='files'?<Suspense fallback={<Spin/>}><PersonalFiles key={user.id} id={route.selection}/></Suspense>:platform ? user.system_admin ? <PlatformConsole audit={route.page==='platform-audit'}/> :
    <Alert type="error" title={t('需要系统管理员权限')} action={<Button onClick={()=>navigate('database')}>{t('返回工作区')}</Button>}/> :
    <Workspace key={user.id} route={route as Route & {page:Page}}/>}
  </NavigationContext.Provider>;
@@ -130,7 +131,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
     <>
       <Layout className="app-shell" style={{ minHeight: '100vh', background: 'transparent' }}>
         <Layout.Header className="app-header">
-          <Space><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}<Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}{items.length>0&&<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>} {current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&(!emptyWorkspace||activePage==='audit')&&<Button onClick={openAddDatabase}>{t("增加数据库")}</Button>}</Space>
+          <Space><span className="app-title">DataScope</span>{user.document_hub_enabled&&<Button onClick={()=>navigate('files')}>{t('我的文件')}</Button>}{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}<Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}{items.length>0&&<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>} {current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&(!emptyWorkspace||activePage==='audit')&&<Button onClick={openAddDatabase}>{t("增加数据库")}</Button>}</Space>
           <Space><UserGuide/><Tag color="blue">{user.name||user.username}</Tag><Button onClick={logout}>{t('退出')}</Button><Button aria-label={t('系统设置')} title={t('系统设置')} icon={<SettingOutlined/>} onClick={()=>setSettingsOpen(true)}/></Space>
         </Layout.Header>
         <Layout className="workspace-layout" style={{background:'transparent'}}>
