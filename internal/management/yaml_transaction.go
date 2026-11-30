@@ -10,8 +10,12 @@ import (
 	"path/filepath"
 )
 
+var ErrCommitPending = errors.New("配置提交待恢复")
+
 type registryChange struct{ ID, Name, Route string }
 type configurationChange struct {
+	RemovedMember  *memberRemoval
+	Registration   *Registration
 	Sources        map[string]*sourceState
 	Registry       []registryChange
 	Authentication *AuthConfig
@@ -88,10 +92,10 @@ func (s *Store) commitChange(ctx context.Context, change configurationChange) er
 		return err
 	}
 	if err = syncDir(filepath.Dir(s.Path)); err != nil {
-		return err
+		return errors.Join(ErrCommitPending, err)
 	}
 	if err = s.applyChange(ctx, change); err != nil {
-		return fmt.Errorf("配置提交待恢复，下次读写将继续完成: %w", err)
+		return fmt.Errorf("%w，下次读写将继续完成: %w", ErrCommitPending, err)
 	}
 	return nil
 }
@@ -127,6 +131,25 @@ func (s *Store) applyChange(ctx context.Context, change configurationChange) err
 	for _, r := range change.Registry {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_REGISTRY(DATABASE_ID_,NAME_,MCP_PATH_,STATE_) VALUES(?,?,?,'ACTIVE') ON CONFLICT(DATABASE_ID_) DO UPDATE SET NAME_=excluded.NAME_,MCP_PATH_=excluded.MCP_PATH_", r.ID, r.Name, r.Route); err != nil {
 			return err
+		}
+	}
+	if member := change.RemovedMember; member != nil {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM ORG_MEMBER WHERE ORG_=? AND USER_=?", member.Organization, member.User); err != nil {
+			return err
+		}
+	}
+	if change.Registration != nil {
+		for _, r := range change.Registry {
+			reg := change.Registration
+			if r.ID != reg.Source {
+				continue
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO ORG_REGISTRATION VALUES(?,?,?,NULLIF(?,''),?)", r.ID, reg.Organization, reg.Creator, reg.Request, reg.Bytes); err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO ORG_SOURCE VALUES(?,?,?)", r.ID, change.Registration.Organization, change.Registration.Creator); err != nil {
+				return err
+			}
 		}
 	}
 	if change.Authentication != nil {

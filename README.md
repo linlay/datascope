@@ -289,6 +289,12 @@ SELECT 直接调用 query，使用当前数据库的表、字段与行权限。�
 
 管理变更提交后投递审计事件；事件 ID 去重。数据库配置、账号与知识保留当前 revision 用于并发保存检查，不再生成配置历史版本。审计写入失败会记录服务端警告和丢弃计数；进程异常退出时队列中的事件可能丢失。Action 幂等回执只保存在 MCP 进程内存，API 通过本地 Unix socket 访问同一运行实例的回执；同一实例存活期间防重复，MCP 重启后全部清空，独立实例不共享。重启后重试旧 request_id 可能重新执行，必须先核对业务数据。当前不自动删除审计，备份和保留周期由部署方安排。
 
+## 组织升级与授权核对
+
+先停止 API 与 MCP，备份完整数据目录。在一致性副本运行 `go run ./cmd/migrate-state -data-dir <备份目录> -preview-organizations`，保存输出用于核对源 ID、逐人权限与业务身份绑定。设置 `DATASCOPE_LEGACY_OWNER` 为目标系统管理员用户名，在副本上启动新版后运行相同的只读命令，两次清单应一致。确认团队所有者和普通成员分别可见的入口，再切换正式服务。需要回滚时同时恢复旧服务版本及停服时的完整数据目录。
+
+组织配置参数、登记配额与网络库登记步骤见[用户手册](web/src/help/guide.zh-CN.md)。
+
 ## 旧版本迁移与备份
 
 本次为不兼容升级。先停止 API 与 MCP，再执行 `go run ./cmd/migrate-state -data-dir data`（或 `make migrate-state`）。命令从现有逐库 `management.db` 生成一致性快照，在 `data/legacy/yaml-<时间>/` 留存原配置、历史版本及密钥，再逐项校验并发布拆分 YAML。原业务 `management.db` 保留为历史文件，升级后只读写 `management/`；服务启动不会自动迁移、读取或创建业务 SQLite。更早的全局业务配置须先用上一版完成逐库拆分。

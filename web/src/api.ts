@@ -237,6 +237,7 @@ export interface PlatformOIDCConfig {
 export interface AuthConfig {revision:number;default_policy_id:string;providers:AuthProvider[];policies:AuthPolicy[];bindings:{target_type:'API'|'DATABASE';target_id:string;policy_id:string}[]}
 export interface SQLExample { label: string; sql: string }
 export interface Database {
+ organization_id?:string; can_remove?:boolean;
  query_timeout_seconds?: number; connect_timeout_seconds?: number;
  effective_query_timeout_seconds?: number; effective_connect_timeout_seconds?: number;
  views_enabled?: boolean; capabilities?: {actions:boolean;knowledge:boolean;views:boolean};
@@ -270,12 +271,12 @@ export const databases = {
  annotate: (id:string,table:string,column:string,revision:number,annotation:Annotation) => managementCall<Database>('save_annotation',{database_id:id,table,column,revision,annotation}),
  get: (id: string) => request<Database>(`/api/databases/${encodeURIComponent(id)}`),
  test: (body: NewDatabase) => {const {password,...database}=body;return managementCall<{connected:boolean;table_count:number;schemas:string[];empty:boolean}>('test_database_connection', {database,password});},
- importFile: (name: string, file: File) => {
+ importFile: (name: string, file: File, organization_id="", request_id="") => {
    const format = file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'sqlite';
-   const params = new URLSearchParams({name, format});
+   const params = new URLSearchParams({name, format, organization_id,request_id});
    return request<Database>(`/api/databases/import?${params}`, {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file});
  },
- add: (body: NewDatabase) => post<Database>('/api/databases', body),
+ add: (body: NewDatabase, organization='', request='') => post<Database>('/api/databases?organization_id='+encodeURIComponent(organization)+"&request_id="+encodeURIComponent(request), body),
  save: (body: Database) => request<Database>(`/api/databases/${encodeURIComponent(body.id)}`, {method:'PUT', body: JSON.stringify(body)}),
 };
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

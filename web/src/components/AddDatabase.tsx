@@ -6,8 +6,13 @@ import { ConnectionFields } from './ConnectionFields';
 import { isMySQLDriver } from './connectionURL';
 import { DatabaseClone } from './DatabaseClone';
 
-export function AddDatabase({ sources, onClose, onAdded }: { sources: Database[]; onClose: () => void; onAdded: (db: Database) => void }) {
+import { useAuth } from "../Auth";
+import type { Organization } from "./Organizations";
+function newRequest(){return Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,"0")).join("")}
+export function AddDatabase({ organization, sources, onClose, onAdded }: { organization: Organization; sources: Database[]; onClose: () => void; onAdded: (db: Database) => void }) {
  const t = useI18n();
+ const {user}=useAuth();
+ const [request,setRequest]=useState(()=>newRequest());
  const [form] = Form.useForm();
  const [busy, setBusy] = useState(false);
  const [testing, setTesting] = useState(false);
@@ -21,7 +26,7 @@ export function AddDatabase({ sources, onClose, onAdded }: { sources: Database[]
  const sourceID = Form.useWatch('source_database_id', form);
  const pending = busy || testing;
  const valuesForConnection = (values: Record<string, any>) => {
-  if (values.driver === 'sqlite') return { name: values.name.trim(), driver: values.driver, path: values.path, create_sqlite: !!values.create_sqlite };
+  if (values.driver === 'sqlite') return { name: values.name.trim(), driver: values.driver, path: values.path, create_sqlite: !user.system_admin || !!values.create_sqlite };
   const connection = { ...values.connection };
   if (isMySQLDriver(values.driver)) connection.schema = connection.database;
   return { name: values.name.trim(), driver: values.driver, connection, password: values.password };
@@ -54,17 +59,17 @@ export function AddDatabase({ sources, onClose, onAdded }: { sources: Database[]
    const values = await form.validateFields();
    setBusy(true); setError(undefined);
    const source = mode === 'clone' ? sources.find(db => db.id === values.source_database_id) : undefined;
-   const db = upload ? await databases.importFile(values.name.trim(), values.file) : await databases.add(valuesForConnection(values));
+   const db = upload ? await databases.importFile(values.name.trim(), values.file,organization.id,request) : await databases.add(valuesForConnection(values),organization.id,request);
    if (source) { setCloneSource(source); setCreated(db); }
    else onAdded(db);
   } catch (e) { if (e instanceof Error) setError(e.message); }
   finally { setBusy(false); }
  };
- return <Modal title={t('增加数据库')} open centered width={640} destroyOnHidden
+ return <Modal title={t('增加数据库')+' · '+organization.name} open centered width={640} destroyOnHidden
   styles={{ body: { maxHeight: 'calc(100dvh - 240px)', overflowY: 'auto', paddingRight: 8 } }}
   closable={!pending} maskClosable={!pending} onCancel={() => { if (!pending) { if (created) onAdded(created); else onClose(); } }}
   footer={created ? <Button disabled={pending} onClick={() => onAdded(created)}>{t('保留新库，稍后配置')}</Button> : <Space>
-   <Button onClick={() => void test()} loading={testing} disabled={busy || upload || createSQLite || (mode === 'clone' && !sourceID)}>{t('测试连接')}</Button>
+   <Button onClick={() => void test()} loading={testing} disabled={busy || upload || createSQLite || (!user.system_admin && form.getFieldValue("driver")==="sqlite") || (mode === 'clone' && !sourceID)}>{t('测试连接')}</Button>
    <Button disabled={pending} onClick={onClose}>{t('取消')}</Button>
    <Button type="primary" loading={busy} disabled={testing} onClick={() => void add()}>{t(mode === 'clone' ? '创建新库并预览克隆' : '增加数据库')}</Button>
   </Space>}>
@@ -74,7 +79,7 @@ export function AddDatabase({ sources, onClose, onAdded }: { sources: Database[]
   </Space> : <>
    {error && <Alert type="error" showIcon title={error} />}
    {testResult && <Alert type="success" showIcon title={testResult} />}
-   <Form className="configuration-form" form={form} layout="horizontal" labelAlign="left" labelWrap initialValues={{ mode: 'new', driver: 'sqlite', create_sqlite: false, sourceMode: 'connection' }} disabled={pending} onValuesChange={() => { setTestResult(undefined); setError(undefined); }}>
+   <Form className="configuration-form" form={form} layout="horizontal" labelAlign="left" labelWrap initialValues={{ mode: 'new', driver: 'sqlite', create_sqlite: false, sourceMode: 'connection' }} disabled={pending} onValuesChange={() => { setRequest(newRequest()); setTestResult(undefined); setError(undefined); }}>
     <Form.Item name="mode" label={<span className="configuration-label-text">{t('增加方式')}</span>}><Select options={[{ value: 'new', label: t('全新配置') }, { value: 'clone', label: t('从已有数据库克隆') }]} onChange={() => { form.resetFields(['source_database_id', 'name', 'driver', 'connection', 'path', 'password', 'create_sqlite', 'sourceMode']); }} /></Form.Item>
     {mode === 'clone' && <>
      <Form.Item name="source_database_id" label={<span className="configuration-label-text">{t('来源库')}</span>} rules={[{ required: true, message: t('选择来源库') }]}><Select showSearch optionFilterProp="label" placeholder={t('选择来源库')} options={sources.map(db => ({ value: db.id, label: `${db.name} (${db.id})` }))} /></Form.Item>
@@ -88,7 +93,7 @@ export function AddDatabase({ sources, onClose, onAdded }: { sources: Database[]
      rules={[{ required: true, message: t('请选择文件') }, { validator: async (_, file?: File) => {
       if (file && !/\.(csv|db|sqlite|sqlite3)$/i.test(file.name)) throw new Error(t('请选择 CSV 或 SQLite 文件'));
       if (file && file.size > 20 * 1024 * 1024) throw new Error(t('文件不能超过 20 MiB'));
-     } }]}><input type="file" accept=".csv,.db,.sqlite,.sqlite3" disabled={pending} /></Form.Item> : <ConnectionFields form={form} preserveFields />}
+     } }]}><input type="file" accept=".csv,.db,.sqlite,.sqlite3" disabled={pending} /></Form.Item> : <ConnectionFields managedSQLite={!user.system_admin} form={form} preserveFields />}
    </Form>
    <p>{t('网络数据源先登记 Schema 范围，再到查询配置选择表并配置开放权限；SQLite 自动发现表结构。')}</p>
   </>}

@@ -5,8 +5,8 @@ import { databases, managementCall, type Database } from '../api';
 import type { PlatformUser } from '../Auth';
 import { useI18n } from '../ui/preferences';
 
-const permissionLabels: Record<string, string> = {
- 'config.read': '查看配置', 'config.write': '修改库配置与说明', 'policy.write': '修改访问策略',
+export const permissionLabels: Record<string, string> = {
+ 'connection.maintain':'维护网络连接', 'config.read': '查看配置', 'config.write': '修改库配置与说明', 'policy.write': '修改访问策略',
  'source.write': '管理数据来源与导入任务（可读写库）',
  'ddl.write': '修改 SQLite 数据库结构',
  'action.write': '编写业务操作（可写库）', 'mcp.write': '配置 MCP', 'knowledge.write': '管理业务知识', 'view.write': '管理视图',

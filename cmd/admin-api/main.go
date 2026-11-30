@@ -81,6 +81,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err = manager.MigrateOrganizations(context.Background()); err != nil {
+		return err
+	}
 	catalogue.ConnectionTimeout = *connectTimeout
 	defer catalogue.CloseQueryCache()
 

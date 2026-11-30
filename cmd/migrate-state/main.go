@@ -13,7 +13,15 @@ import (
 
 func run() error {
 	dir := flag.String("data-dir", "data", "全局 management.db 所在目录；先停止 API 和 MCP")
+	preview := flag.Bool("preview-organizations", false, "只读输出数据源、逐库权限及业务身份绑定，供升级前后比对")
 	flag.Parse()
+	if *preview {
+		sources, err := management.PreviewOrganizationMigration(context.Background(), filepath.Join(*dir, "management.db"))
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(sources)
+	}
 	reports, e := management.MigrateToYAML(context.Background(), filepath.Join(*dir, "management.db"))
 	if e != nil {
 		return e

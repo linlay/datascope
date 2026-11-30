@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"datascope-server/internal/management"
 	"errors"
 	"fmt"
 	"net/url"
@@ -92,7 +93,7 @@ func (c *Catalog) CreateLocalSQLite(ctx context.Context, d Database) (*Database,
 		return nil, closeErr
 	}
 	created, err := c.Create(ctx, d, "")
-	if err == nil {
+	if err == nil || errors.Is(err, management.ErrCommitPending) {
 		keep = true
 	}
 	return created, err

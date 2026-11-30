@@ -39,7 +39,10 @@ func TestFileSourceUpload(t *testing.T) {
 		}
 		return d
 	}
-	upload(reader, "csv", strings.NewReader("id\n123"), 403)
+	personal := upload(reader, "csv", strings.NewReader("id\n123"), 200)
+	if !personal.CanRemove || personal.OrganizationID == "" {
+		t.Fatal("missing personal registration")
+	}
 	d := upload(admin, "csv", strings.NewReader("\ufeff\"编号\",note\r\n001,\"first,\nsecond\""), 200)
 	db, err := sql.Open("sqlite", d.Path)
 	must(t, err)
@@ -66,7 +69,7 @@ func TestFileSourceUpload(t *testing.T) {
 	upload(admin, "sqlite", strings.NewReader("SQLite format 3\x00bad"), 400)
 	files, err := filepath.Glob(filepath.Join(f.c.LocalSQLiteRoot(), "upload-*"))
 	must(t, err)
-	if len(files) != 2 {
+	if len(files) != 3 {
 		t.Fatalf("orphaned files: %v", files)
 	}
 }

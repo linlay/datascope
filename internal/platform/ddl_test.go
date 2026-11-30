@@ -10,12 +10,14 @@ import (
 	"testing"
 
 	"datascope-server/internal/application"
+	"datascope-server/internal/audit"
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/ddl"
 	"datascope-server/internal/management"
 	"datascope-server/internal/managementmcp"
 	"datascope-server/internal/mcpserver"
 	"datascope-server/internal/oauth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestDDLManagementSwitchPermissionsAndServerDiscovery(t *testing.T) {
@@ -93,9 +95,8 @@ func TestDDLManagementSwitchPermissionsAndServerDiscovery(t *testing.T) {
 	}
 }
 
-func TestDDLOAuthAdminMCPParity(t *testing.T) {
-	f := setup(t)
-	ctx := context.Background()
+func managementSession(t *testing.T, f *fixture, userID int64) *mcp.ClientSession {
+	t.Helper()
 	server := httptest.NewUnstartedServer(http.NotFoundHandler())
 	issuer := "http://" + server.Listener.Addr().String()
 	resource := issuer + "/mcp/admin"
@@ -104,12 +105,17 @@ func TestDDLOAuthAdminMCPParity(t *testing.T) {
 	t.Cleanup(func() { as.Close() })
 	handler, err := mcpserver.HTTPHandlerWithManagement(managementmcp.New(f.app), nil, "oauth", issuer, resource, "/mcp/admin", true, f.m, "")
 	must(t, err)
-	server.Config.Handler = as.Handler(handler)
+	server.Config.Handler = as.Handler(audit.HTTPHandler(f.a, "management-mcp", handler))
 	server.Start()
 	t.Cleanup(server.Close)
-	token, err := as.SignEmployeeForResource(ctx, f.admin.ID, resource)
+	token, err := as.SignEmployeeForResource(context.Background(), userID, resource)
 	must(t, err)
-	session := connectMCP(t, resource, token)
+	return connectMCP(t, resource, token)
+}
+
+func TestDDLOAuthAdminMCPParity(t *testing.T) {
+	f := setup(t)
+	session := managementSession(t, f, f.admin.ID)
 	invoke := func(tool, action string, args map[string]any) json.RawMessage {
 		t.Helper()
 		out, err := callMCP(t, session, tool, map[string]any{"action": action, "args": args})

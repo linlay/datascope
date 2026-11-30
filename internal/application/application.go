@@ -33,6 +33,7 @@ type Service struct {
 	sources          *datasource.Manager
 }
 type Input struct {
+	OrganizationID   string                 `json:"organization_id,omitempty"`
 	Capability       string                 `json:"capability,omitempty"`
 	Enabled          *bool                  `json:"enabled,omitempty"`
 	SourceConnection *datasource.Connection `json:"source_connection,omitempty"`
@@ -142,11 +143,28 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return nil, management.ErrDenied
 	}
 	u, ok := guard.User(ctx)
-	if !ok {
+	if !ok || !u.Active {
 		return nil, management.ErrDenied
+	}
+	if in.OrganizationID != "" && in.DatabaseID != "" {
+		org, err := s.Management.SourceOrganization(ctx, in.DatabaseID)
+		if err != nil {
+			return nil, err
+		}
+		if org != in.OrganizationID {
+			return nil, management.ErrDenied
+		}
 	}
 	require := func(p string) error { return guard.Require(ctx, s.Management, in.DatabaseID, p) }
 	switch action {
+	case "list_organizations":
+		return s.Management.Organizations(ctx, u)
+	case "create_organization":
+		return s.Management.CreateTeam(ctx, in.Name, u.ID)
+	case "organization_settings":
+		return s.organizationSettings(ctx, u, in.OrganizationID)
+	case "add_member", "remove_member", "transfer_organization":
+		return nil, s.Management.ChangeMember(ctx, in.OrganizationID, u, in.Username, action)
 	case "configure_capability":
 		return s.ConfigureCapability(ctx, in)
 	case "list_data_sources", "get_import_run", "save_source_connection", "inspect_source_connection", "delete_source_connection", "save_import_task", "delete_import_task", "run_import_task", "trial_import_task", "stop_import_run":
@@ -353,6 +371,13 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		out := []DatabaseView{}
 		for _, d := range ds {
+			org, e := s.Management.SourceOrganization(ctx, d.ID)
+			if e != nil {
+				return nil, e
+			}
+			if in.OrganizationID != "" && org != in.OrganizationID {
+				continue
+			}
 			v := s.DatabaseView(ctx, d)
 			v.Discovery = nil // Full snapshots are fetched only for the selected database.
 			if len(v.Permissions) > 0 {
@@ -361,11 +386,41 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		return out, nil
 	case "create_database":
-		if e := guard.Require(ctx, s.Management, "", "databases.create"); e != nil {
-			return nil, e
-		}
 		if in.Database == nil {
-			return nil, errors.New("需要 database 参数")
+			return nil, management.ErrDenied
+		}
+		if in.OrganizationID == "" && !u.SystemAdmin {
+			var err error
+			in.OrganizationID, err = s.Management.EnsurePersonal(ctx, u.ID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if in.OrganizationID != "" {
+			if !s.Management.Member(ctx, in.OrganizationID, u.ID) {
+				return nil, management.ErrDenied
+			}
+			if len(in.RequestID) > 128 {
+				return nil, errors.New("request_id 过长")
+			}
+			if prior, err := s.Management.PriorRegistration(ctx, in.OrganizationID, u.ID, in.RequestID); err != nil {
+				return nil, err
+			} else if prior != "" {
+				d, err := s.Catalog.Get(prior)
+				if err != nil {
+					return nil, err
+				}
+				if !s.Management.Can(ctx, u.ID, prior, "config.read") {
+					return nil, management.ErrDenied
+				}
+				return s.DatabaseView(ctx, *d), nil
+			}
+			ctx = management.WithRegistration(ctx, in.OrganizationID, u.ID, in.RequestID)
+		}
+		if !u.SystemAdmin {
+			if err := s.selfServiceInput(&in); err != nil {
+				return nil, err
+			}
 		}
 		var d *catalog.Database
 		var e error
@@ -384,21 +439,33 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		return s.DatabaseView(ctx, *d), nil
 	case "edit_database_connection", "test_edited_database_connection":
-		if !u.SystemAdmin {
+		if !s.Management.Can(ctx, u.ID, in.DatabaseID, "connection.maintain") {
 			return nil, management.ErrDenied
 		}
 		if in.Database == nil || in.Database.ID != in.DatabaseID {
 			return nil, errors.New("需要标识一致的 database 参数")
+		}
+		if !u.SystemAdmin {
+			old, err := s.Catalog.Get(in.DatabaseID)
+			if err != nil {
+				return nil, err
+			}
+			next := in.Database.Connection
+			if old.Connection == nil || next == nil {
+				return nil, management.ErrDenied
+			}
+			if old.Connection.Host != next.Host || old.Connection.Port != next.Port || old.Connection.TLSMode != next.TLSMode || old.Connection.Username != next.Username {
+				if in.Password == "" || old.WriteConnection != nil {
+					return nil, errors.New("变更连接目标需重新输入密码，含独立写连接时由系统管理员处理")
+				}
+			}
 		}
 		if err := s.Catalog.EditConnection(ctx, in.DatabaseID, in.Database.Revision, in.Database.Connection, in.Password, action == "edit_database_connection"); err != nil {
 			return nil, err
 		}
 		return map[string]bool{"connected": true}, nil
 	case "remove_database":
-		if !u.SystemAdmin {
-			return nil, management.ErrDenied
-		}
-		if err := s.Management.RemoveSource(ctx, in.DatabaseID); err != nil {
+		if err := s.Management.RemoveOrganizationSource(ctx, u, in.DatabaseID); err != nil {
 			return nil, err
 		}
 		return map[string]bool{"removed": true}, nil
@@ -553,8 +620,19 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		return s.DatabaseView(ctx, *d), nil
 	case "test_database_connection":
+		select {
+		case probeSlots <- struct{}{}:
+			defer func() { <-probeSlots }()
+		default:
+			return nil, errors.New("连接测试繁忙，请稍后重试")
+		}
 		if !u.SystemAdmin {
-			return nil, management.ErrDenied
+			if in.Database == nil || in.Database.Driver == "sqlite" {
+				return nil, management.ErrDenied
+			}
+			if e := s.selfServiceInput(&in); e != nil {
+				return nil, e
+			}
 		}
 		if in.Database == nil {
 			return nil, errors.New("需要 database 参数")
@@ -613,6 +691,9 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		st.Close()
 		return map[string]bool{"connected": true}, nil
 	case "save_database":
+		if e := require("config.read"); e != nil {
+			return nil, e
+		}
 
 		if in.Database == nil || in.Database.ID != in.DatabaseID {
 			return nil, errors.New("数据库标识不匹配")
@@ -664,9 +745,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 				return nil, e
 			}
 		}
-		if e := require("config.read"); e != nil {
-			return nil, e
-		}
+
 		if !maskingChanged && reflect.DeepEqual(old.QueryTimeoutSeconds, in.Database.QueryTimeoutSeconds) && reflect.DeepEqual(old.ConnectTimeoutSeconds, in.Database.ConnectTimeoutSeconds) && reflect.DeepEqual(old.DDLEnabled, in.Database.DDLEnabled) && reflect.DeepEqual(old.Views, in.Database.Views) && old.QueryViewID == in.Database.QueryViewID && reflect.DeepEqual(old.ViewsEnabled, in.Database.ViewsEnabled) && in.WritePassword == "" && reflect.DeepEqual(old.Actions, in.Database.Actions) && reflect.DeepEqual(old.ActionLibraries, in.Database.ActionLibraries) && old.WriteEnabled == in.Database.WriteEnabled && reflect.DeepEqual(old.WriteConnection, in.Database.WriteConnection) && reflect.DeepEqual(old.Authentication, in.Database.Authentication) && reflect.DeepEqual(old.Connection, in.Database.Connection) && old.Name == in.Database.Name && reflect.DeepEqual(old.Description, in.Database.Description) && reflect.DeepEqual(old.Documentation, in.Database.Documentation) && reflect.DeepEqual(old.SQLExamples, in.Database.SQLExamples) && reflect.DeepEqual(old.Config, in.Database.Config) && reflect.DeepEqual(old.KnowledgeEnabled, in.Database.KnowledgeEnabled) && old.MCPEnabled == in.Database.MCPEnabled && old.MCPPath == in.Database.MCPPath && reflect.DeepEqual(old.Tools, in.Database.Tools) {
 			return s.DatabaseView(ctx, *old), nil
 		}
@@ -679,7 +758,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		return s.DatabaseView(ctx, *d), nil
 	case "list_database_grants":
-		if e := require("grant"); e != nil {
+		if e := require("grant"); e != nil && !s.Management.OwnsSource(ctx, u.ID, in.DatabaseID) {
 			return nil, e
 		}
 		return s.Management.Grants(ctx, in.DatabaseID)
@@ -861,6 +940,8 @@ func (s *Service) readKnowledge(ctx context.Context, in Input, full, drafts bool
 }
 
 type DatabaseView struct {
+	OrganizationID                 string                   `json:"organization_id"`
+	CanRemove                      bool                     `json:"can_remove"`
 	EffectiveQueryTimeoutSeconds   float64                  `json:"effective_query_timeout_seconds"`
 	EffectiveConnectTimeoutSeconds float64                  `json:"effective_connect_timeout_seconds"`
 	Capabilities                   map[string]bool          `json:"capabilities"`
@@ -876,13 +957,14 @@ type DatabaseView struct {
 
 func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) DatabaseView {
 	u, _ := guard.User(ctx)
-	p := []string{}
-	for _, permission := range management.Permissions {
-		if s.Management.Can(ctx, u.ID, d.ID, permission) {
-			p = append(p, permission)
-		}
-	}
 	g, _ := s.Management.Grant(ctx, u.ID, d.ID)
+	p := g.Permissions
+	if u.SystemAdmin {
+		p = management.Permissions
+	}
+	if p == nil {
+		p = []string{}
+	}
 	capabilities := map[string]bool{"actions": d.WriteEnabled, "knowledge": d.KnowledgeAvailable(), "views": d.ViewsAvailable()}
 	if !s.Management.Can(ctx, u.ID, d.ID, "config.read") {
 		d.Views = nil
@@ -910,5 +992,7 @@ func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) Database
 			view.Access = &access
 		}
 	}
+	view.OrganizationID, _ = s.Management.SourceOrganization(ctx, d.ID)
+	view.CanRemove = u.SystemAdmin || s.Management.OwnsSource(ctx, u.ID, d.ID)
 	return view
 }

@@ -40,7 +40,9 @@ var operations = map[string][]operation{
 		{"discovery", "candidates", "list_table_candidates", "database_id", "query limit offset"},
 		{"database", "schemas", "list_schemas", "database_id", ""},
 		{"discovery", "get", "get_discovery", "database_id", ""},
-		{"database", "list", "list_databases", "", ""},
+		{"organization", "list", "list_organizations", "", ""},
+		{"organization", "settings", "organization_settings", "organization_id", ""},
+		{"database", "list", "list_databases", "", "organization_id"},
 		{"database", "get", "get_database", "database_id", ""},
 		{"policy", "get", "get_policy", "database_id", ""},
 		{"grant", "list", "list_database_grants", "database_id", ""},
@@ -67,7 +69,12 @@ var operations = map[string][]operation{
 		{"discovery", "refresh", "discover_database", "database_id", ""},
 		{"discovery", "apply", "apply_discovery", "database_id id revision", "resolutions"},
 		{"annotation", "save", "save_annotation", "database_id table revision annotation", "column"},
-		{"database", "create", "create_database", "database", "password"},
+		{"organization", "create", "create_organization", "name", ""},
+		{"organization", "add_member", "add_member", "organization_id username", ""},
+		{"organization", "remove_member", "remove_member", "organization_id username", ""},
+		{"organization", "transfer", "transfer_organization", "organization_id username", ""},
+		{"database", "import_file", "create_database", "name format content_base64", "organization_id request_id"},
+		{"database", "create", "create_database", "database", "password organization_id create_sqlite request_id"},
 		{"database", "save", "save_database", "database_id database", ""},
 		{"database", "update", "update_database", "database_id database", ""},
 		{"database", "edit_connection", "edit_database_connection", "database_id database", "password"},
@@ -133,6 +140,10 @@ func decode(tool string, in input) (string, application.Input, error) {
 				return "", out, fmt.Errorf("缺少参数 %s", key)
 			}
 		}
+		if op.action == "import_file" {
+			out, err := decodeFileImport(args)
+			return op.domain, out, err
+		}
 		raw, err := json.Marshal(args)
 		if err != nil {
 			return "", out, err
@@ -159,9 +170,9 @@ func decode(tool string, in input) (string, application.Input, error) {
 			switch op.domain {
 			case "create_database":
 				required = "name driver"
-				if out.Database.Driver == "sqlite" {
+				if out.Database.Driver == "sqlite" && !out.CreateSQLite {
 					required += " path"
-				} else {
+				} else if out.Database.Driver != "sqlite" {
 					required += " connection"
 				}
 			case "test_database_connection":
@@ -244,6 +255,7 @@ func New(app *application.Service) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
+			audit.SetManagementCall(ctx, name, in.Action, in.Args)
 			ctx = guard.WithUser(audit.With(ctx, audit.Metadata{RequestID: audit.From(ctx).RequestID, ActorID: u.ID, DatabaseID: args.DatabaseID, Source: "management-mcp", Tool: action}), u)
 			out, err := app.Call(ctx, action, args)
 			return nil, out, err

@@ -13,7 +13,7 @@ import { useAuth } from '../Auth';
 import { useI18n } from '../ui/preferences';
 import { DatabaseAuthentication } from '../components/DatabaseAuthentication';
 
-export function DatabaseSettings({ db, onSaved, onRemoved }: { db?: Database; onSaved: () => void; onRemoved: (id: string) => void }) {
+export function DatabaseSettings({ db, onSaved, onRemoved,onPermissions }: { db?: Database;onPermissions?:()=>void; onSaved: () => void; onRemoved: (id: string) => void }) {
  const t = useI18n();
  const { user } = useAuth();
  const can = (permission: string) => user.system_admin || !!db?.permissions?.includes(permission);
@@ -47,6 +47,7 @@ export function DatabaseSettings({ db, onSaved, onRemoved }: { db?: Database; on
   {error && <Alert type="error" showIcon title={t('操作失败')} description={error} closable onClose={() => setError(undefined)} />}
   {db && can('config.read') && <>
    <Card title={t('基本信息')} extra={<Space wrap>
+    {onPermissions&&<Button onClick={onPermissions}>{t("数据源授权")}</Button>}
     <Button onClick={() => setDetailsOpen(true)}>{t('存储详情')}</Button>
     <DatabaseDocumentationSettings key={db.id} db={db} onSaved={onSaved} />
     <Button loading={busy} onClick={() => void run(() => managementCall('test_connection', { database_id: db.id }), t('数据库连接正常'))}>{t('测试连接')}</Button>
@@ -82,12 +83,12 @@ export function DatabaseSettings({ db, onSaved, onRemoved }: { db?: Database; on
    {connection&&<SchemaScopeSettings db={db} onSaved={onSaved} disabled={!can('config.write')}/> }
    <DatabaseTimeoutSettings db={db} onSaved={onSaved} disabled={!can('config.write')} />
    <DatabaseAuthentication db={db} onSaved={onSaved} />
-   {user.system_admin && <div className="database-removal-footer"><Button danger disabled={busy} onClick={() => { setRemoveError(undefined); setRemoveOpen(true); }}>{t('移除数据源')}</Button></div>}
+   {db.can_remove && <div className="database-removal-footer"><Button danger disabled={busy} onClick={() => { setRemoveError(undefined); setRemoveOpen(true); }}>{t('移除数据源')}</Button></div>}
    <Modal title={t('移除数据源')} open={removeOpen} confirmLoading={busy} okButtonProps={{ danger: true }} okText={t('确认移除')} onOk={() => void remove()} onCancel={() => { if (!busy) setRemoveOpen(false); }}>
     <p>{t('确认从 DataScope 移除“{0}”（{1}）？业务数据库及其中的数据会保留。', {'0': db.name, '1': db.id})}</p>
     {removeError && <Alert type="error" showIcon title={removeError} />}
    </Modal>
-   <Modal title={t('存储详情')} open={detailsOpen} onCancel={() => setDetailsOpen(false)} width={840} footer={<Space>{user.system_admin && db.connection && <EditConnection key={db.id} db={db} onSaved={onSaved} />}<Button onClick={() => setDetailsOpen(false)}>{t('关闭')}</Button></Space>}>
+   <Modal title={t('存储详情')} open={detailsOpen} onCancel={() => setDetailsOpen(false)} width={840} footer={<Space>{can('connection.maintain') && db.connection && <EditConnection key={db.id} db={db} onSaved={onSaved} />}<Button onClick={() => setDetailsOpen(false)}>{t('关闭')}</Button></Space>}>
     <Descriptions column={1} items={[
      { key: 'id', label: t('数据库 ID'), children: <Typography.Text copyable>{db.id}</Typography.Text> },
      ...(db.driver === 'sqlite' ? [{ key: 'business', label: t('业务数据文件'), children: <Typography.Text copyable style={{ overflowWrap: 'anywhere' }}>{db.path}</Typography.Text> }] : []),

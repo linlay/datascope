@@ -155,7 +155,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			return
 		}
 		if r.URL.Path == "/api/databases/import" && r.Method == http.MethodPost {
-			in := application.Input{Database: &catalog.Database{Name: strings.TrimSpace(r.URL.Query().Get("name"))}, Kind: r.URL.Query().Get("format"), Upload: http.MaxBytesReader(w, r.Body, 20<<20)}
+			in := application.Input{RequestID: r.URL.Query().Get("request_id"), OrganizationID: r.URL.Query().Get("organization_id"), Database: &catalog.Database{Name: strings.TrimSpace(r.URL.Query().Get("name"))}, Kind: r.URL.Query().Get("format"), Upload: http.MaxBytesReader(w, r.Body, catalog.MaxImportFileBytes)}
 			out, err := app.Call(ctx, "create_database", in)
 			if err != nil {
 				var limit *http.MaxBytesError
@@ -171,7 +171,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		}
 		if r.URL.Path == "/api/databases" {
 			action := "list_databases"
-			in := application.Input{}
+			in := application.Input{RequestID: r.URL.Query().Get("request_id"), OrganizationID: r.URL.Query().Get("organization_id")}
 			if r.Method == "POST" {
 				action = "create_database"
 				var create struct {

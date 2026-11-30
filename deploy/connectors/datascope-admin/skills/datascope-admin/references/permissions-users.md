@@ -14,9 +14,9 @@
 
 user 所有动作需要 users.manage。创建用户不自动授予数据库权限，不创建系统管理员。密码至少 6 个字符；按用户给出的安全方式处理，不生成并公开可预测的默认密码。disable 和 reset_password 撤销旧会话与令牌；enable 不恢复已撤销的凭据。
 
-grant.list 需要 grant。授予或撤销通过服务端检查操作者权限，不能授予自己没有的权限。只有系统管理员可改变业务身份绑定。grant 的 permissions 是**完整替换列表**，不是增量追加。先 list，保留用户没有要求撤销的权限和当前 business_user_id；未绑定身份为 0。要求显式提供 business_user_id 是为了避免缺省零值意外改变已有绑定。普通授权操作者必须原样保留绑定；需修改绑定时由有权限的系统管理员处理。
+grant.list 对组织所有者开放，其他成员需要本库的 grant 权限。授予或撤销通过服务端检查操作者权限，不能授予自己没有的权限。只有系统管理员可改变业务身份绑定。grant 的 permissions 是**完整替换列表**，不是增量追加。先 list，保留用户没有要求撤销的权限和当前 business_user_id；未绑定身份为 0。要求显式提供 business_user_id 是为了避免缺省零值意外改变已有绑定。普通授权操作者必须原样保留绑定；需修改绑定时由有权限的系统管理员处理。
 
-权限键：config.read（读配置）、config.write（改名称）、ddl.write（修改已打开 DDL 管理的 SQLite 业务库结构，另需 config.read）、policy.write（改策略）、mcp.write（配置 MCP）、knowledge.read（读已发布知识）、knowledge.write（维护知识）、query（改写查询）、raw_query（绕过行字段策略的只读查询）、audit.read（审计）、grant（授权）、impersonate（模拟业务身份）。DDL 开关仅系统管理员可修改。知识读取独立于 query：本库有 knowledge.read 即可读取全部已发布知识；业务 MCP 还需开启 MCP 与知识工具。
+逐库权限包括 config.read（读配置）、config.write（改配置）、source.write（管理外部来源和导入任务，另需 config.read）、ddl.write（修改已开启 DDL 的 SQLite 业务库结构，另需 config.read）、policy.write（改策略）、mcp.write（配置 MCP）、action.write（维护动作）、view.write（维护视图）、knowledge.read（读已发布知识）、knowledge.write（维护知识）、query（改写查询）、raw_query（只读原始查询）、audit.read（审计）、grant（授权）、impersonate（模拟业务身份）。DDL 开关仅系统管理员可修改。组织成员可登记或上传数据源。connection.maintain 用于维护网络库连接。读取已发布知识需要本库的 knowledge.read，业务 MCP 还需开启 MCP 与知识工具。
 
 撤销全部数据库权限示例：
 

@@ -9,7 +9,7 @@ import { Alert, Button, Col, Form, Input, InputNumber, Row, Select, Space, type 
 export const driverLabels: Record<string, string> = { sqlite: 'SQLite', mysql: 'MySQL', oceanbase: 'OceanBase（MySQL 模式）', postgresql: 'PostgreSQL', oracle: 'Oracle', dameng: '达梦 DM8' };
 
 
-export function ConnectionFields({ form, external = false, passwordRequired = true, preserveFields = false }: { form: FormInstance; external?: boolean; passwordRequired?: boolean; preserveFields?: boolean }) {
+export function ConnectionFields({ form, managedSQLite=false, external = false, passwordRequired = true, preserveFields = false }: { form: FormInstance; managedSQLite?:boolean; external?: boolean; passwordRequired?: boolean; preserveFields?: boolean }) {
  const t=useI18n();
  const driver = Form.useWatch('driver', form) || 'sqlite';
  const [urlOpen, setUrlOpen] = useState(false);
@@ -46,7 +46,7 @@ export function ConnectionFields({ form, external = false, passwordRequired = tr
     form.setFieldsValue({create_sqlite:false,path:undefined,password:undefined,connection:{host:undefined,port:defaultPorts[value],database:undefined,service_name:undefined,schema:value==='postgresql'?'public':undefined,allowed_schemas:undefined,username:undefined,tls_mode:isMySQLDriver(value)||value==='postgresql'?'verify-full':undefined}});
    }}/>
   </Form.Item>
-  {!createSQLite && <div style={{ marginTop: -12, marginBottom: 16 }}>
+  {!(managedSQLite&&driver==='sqlite') && !createSQLite && <div style={{ marginTop: -12, marginBottom: 16 }}>
    <Button type="link" size="small" icon={<LinkOutlined/>} style={{ paddingInline: 0 }} aria-expanded={urlOpen} aria-controls="database-connection-url" onClick={() => setUrlOpen(!urlOpen)}>{t(urlOpen ? '收起 URL 填写' : '从连接 URL 填写')}</Button>
   </div>}
   {urlOpen && !createSQLite && <div id="database-connection-url">
@@ -56,7 +56,7 @@ export function ConnectionFields({ form, external = false, passwordRequired = tr
    {parsed && <Alert type="success" showIcon title={t('已解析连接 URL，请核对下方字段。')} style={{marginBottom:16}} />}
   </div>}
   {urlError && <Alert type="error" showIcon title={urlError} style={{marginBottom:16}} />}
-  {driver === 'sqlite' ? <>
+  {driver === 'sqlite' && managedSQLite ? <Alert type="info" title={t('自动创建组织专用 SQLite 文件')}/> : driver === 'sqlite' ? <>
    {!external && <Form.Item name="create_sqlite" label={<span className="configuration-label-text">{t('SQLite 来源')}</span>}><Select options={[{value:false,label:t('连接已有文件')},{value:true,label:t('新建项目数据库')}]} onChange={()=>{resetURL();form.setFieldsValue({path:undefined});}}/></Form.Item>}
    <Form.Item name="path" preserve={preserveFields} label={<span className="configuration-label-text">{t(createSQLite ? '数据库文件名' : 'SQLite 文件路径（服务端）')}</span>} rules={[{required:true}, ...(createSQLite ? [{pattern:/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.(db|sqlite|sqlite3)$/,message:t('请填写合法文件名，例如 business.sqlite3')}] : [])]}><Input placeholder={createSQLite ? 'business.sqlite3' : '/absolute/path/database.sqlite3'}/></Form.Item>
    {createSQLite && <Alert type="info" showIcon title={t('在服务端数据目录的 database 文件夹中新建，可在数据库配置中管理表结构。')} style={{marginBottom:16}}/>}

@@ -273,7 +273,7 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 			return fmt.Errorf("一次只接受一个连接凭据")
 		}
 		for _, c := range credentials {
-			if bucket != "databases" || !(kind == "database.create" && c.DatabaseID == database || kind == "database.update" && c.DatabaseID == WriteCredentialID(database)) {
+			if bucket != "databases" || !((kind == "database.create" || kind == "database.connection.update") && c.DatabaseID == database || kind == "database.update" && c.DatabaseID == WriteCredentialID(database)) {
 				return fmt.Errorf("凭据只能随对应数据源创建或写连接更新保存")
 			}
 		}
@@ -362,15 +362,37 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 						}
 						st.Credentials[purpose] = base64.StdEncoding.EncodeToString(c.Ciphertext)
 					}
-					if kind == "database.create" {
+					if kind == "database.create" && r.Key == database {
 						actor := audit.From(ctx).ActorID
+						permissions := []string{"config.read", "config.write", "policy.write", "mcp.write", "knowledge.write", "audit.read", "grant"}
+						if reg, ok := ctx.Value(registrationKey{}).(Registration); ok {
+							if path, ok := d["path"].(string); ok && path != "" {
+								info, e := os.Stat(path)
+								if e != nil {
+									return e
+								}
+								reg.Bytes = info.Size()
+							}
+							if prev, e := s.PriorRegistration(ctx, reg.Organization, reg.Creator, reg.Request); e != nil {
+								return e
+							} else if prev != "" {
+								return errors.New("登记请求已经完成")
+							}
+							if err := s.CheckRegistration(ctx, reg); err != nil {
+								return err
+							}
+							reg.Source = r.Key
+							change.Registration = &reg
+							actor = reg.Creator
+							permissions = []string{"config.read", "config.write", "query", "connection.maintain"}
+						}
 						if actor > 0 {
 							exists := false
 							for _, g := range st.Grants {
 								exists = exists || g.UserID == actor
 							}
 							if !exists {
-								st.Grants = append(st.Grants, Grant{UserID: actor, DatabaseID: r.Key, Permissions: []string{"config.read", "config.write", "policy.write", "mcp.write", "knowledge.write", "audit.read", "grant"}})
+								st.Grants = append(st.Grants, Grant{UserID: actor, DatabaseID: r.Key, Permissions: permissions})
 							}
 						}
 					}

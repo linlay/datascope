@@ -7,6 +7,7 @@ import (
 	"datascope-server/internal/management"
 	"datascope-server/internal/oauth"
 	"datascope-server/internal/store"
+	"encoding/base64"
 	"fmt"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,10 +27,15 @@ func httpHandlerWithManagement(server *mcp.Server, st *store.Store, mode, issuer
 	if mode != "oauth" && mode != "header" && mode != "none" {
 		return nil, fmt.Errorf("unknown MCP_AUTH_MODE %q", mode)
 	}
-	h := http.Handler(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+	opts := &mcp.StreamableHTTPOptions{
 		Stateless:                  stateless,
 		DisableLocalhostProtection: true,
-	}))
+	}
+	if path == "/mcp/admin" {
+		// A file import carries standard base64 plus a small JSON-RPC envelope.
+		opts.MaxRequestBodyBytes = int64(base64.StdEncoding.EncodedLen(catalog.MaxImportFileBytes)) + (64 << 10)
+	}
+	h := http.Handler(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, opts))
 	mux := http.NewServeMux()
 	if mode == "oauth" {
 		issuer = strings.TrimRight(issuer, "/")

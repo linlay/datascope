@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"datascope-server/internal/management"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 )
+
+const MaxImportFileBytes = 20 << 20
 
 // ImportFile materializes a private copy before exposing it through normal source registration.
 func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Reader) (*Database, error) {
@@ -74,7 +77,7 @@ func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Re
 		return nil, closeErr
 	}
 	created, err := c.Create(ctx, Database{Name: name, Driver: "sqlite", Path: path}, "")
-	keep = err == nil
+	keep = err == nil || errors.Is(err, management.ErrCommitPending)
 	return created, err
 }
 

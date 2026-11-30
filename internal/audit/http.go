@@ -54,11 +54,17 @@ func HTTPHandler(s *Store, source string, next http.Handler) http.Handler {
 			http.Error(w, "invalid body", 400)
 			return
 		}
-		if len(raw) > 1048576 {
+		largeManagementRequest := source == "management-mcp" && len(raw) > 1048576
+		if len(raw) > 1048576 && !largeManagementRequest {
 			http.Error(w, "request too large", 413)
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(raw))
+		// Peek only a bounded prefix before authentication. The MCP transport
+		// enforces the full request limit, including on chunked uploads.
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(raw), r.Body), r.Body}
 		var request struct {
 			Method string `json:"method"`
 			SQL    string `json:"sql"`
@@ -67,7 +73,9 @@ func HTTPHandler(s *Store, source string, next http.Handler) http.Handler {
 				Arguments map[string]json.RawMessage `json:"arguments"`
 			} `json:"params"`
 		}
-		_ = json.Unmarshal(raw, &request)
+		if !largeManagementRequest {
+			_ = json.Unmarshal(raw, &request)
+		}
 		requesttiming.Method(r.Context(), request.Method)
 		meta := From(r.Context())
 		meta.Source = source
@@ -139,6 +147,22 @@ func requestArguments(args map[string]json.RawMessage) map[string]any {
 }
 
 type httpEventKey struct{}
+
+// The HTTP prefix of a large upload may end inside the file payload. Complete
+// its routing metadata after the authenticated tool has decoded the envelope.
+func SetManagementCall(ctx context.Context, tool, action string, args map[string]json.RawMessage) {
+	event, ok := ctx.Value(httpEventKey{}).(*Event)
+	if !ok || event.Tool != "" {
+		return
+	}
+	keys := make(map[string]string, len(args))
+	for key := range args {
+		keys[key] = "[redacted]"
+	}
+	event.Tool = tool
+	event.Detail = map[string]any{"method": "tools/call", "arguments": map[string]any{"action": action, "args": keys}}
+	requesttiming.Method(ctx, "tools/call")
+}
 
 func SetRequestBusinessIdentity(ctx context.Context, accountID, subjectID int64, username string) {
 	if event, ok := ctx.Value(httpEventKey{}).(*Event); ok {

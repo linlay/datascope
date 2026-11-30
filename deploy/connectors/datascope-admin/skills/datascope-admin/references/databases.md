@@ -1,10 +1,14 @@
 # 数据库与 MCP
 
+## 组织与登记
+
+使用 datascope_query 的 organization.list 查询所属组织，organization.settings 按 organization_id 获取成员、库和授权。datascope_manage 的 organization.create 接受 name；organization.add_member、organization.remove_member、organization.transfer 接受 organization_id 和平台 username。新增或上传可传 organization_id、request_id；普通用户省略组织时登记到个人空间。重复提交同一次登记应复用 request_id。选择已有库继续按 database_id 操作。
+
 ## 编辑连接与移除数据源
 
-已有网络库先 database.get 获取当前配置。使用 `datascope_inspect({action:"test_edited_connection",args:{resourceType:"database",database_id,database,password?}})` 测试候选连接，通过后使用 `datascope_manage({action:"edit_connection",args:{resourceType:"database",database_id,database,password?}})` 保存；两者均仅系统管理员可用。database 必须带匹配的 id、最新 revision 和 connection，connection 从当前配置复制后修改 host、port、username、tls_mode。仅这些连接字段可编辑，密码省略或留空保留；不能切换驱动、目标 database、service_name 或 Schema 范围，SQLite 不支持此操作。保存会再次测试连接、已登记字段结构与独立写连接，并递增版本。与 database.test_connection（测试已保存连接）及 connection.test（测试新建连接）不同，候选连接测试还验证现有结构兼容性，且不保存密码或配置。密码不要回显。
+已有网络库先 database.get 获取当前配置。使用 `datascope_inspect({action:"test_edited_connection",args:{resourceType:"database",database_id,database,password?}})` 测试候选连接，通过后使用 `datascope_manage({action:"edit_connection",args:{resourceType:"database",database_id,database,password?}})` 保存；两者均需要 connection.maintain。database 必须带匹配的 id、最新 revision 和 connection，connection 从当前配置复制后修改 host、port、username、tls_mode。仅这些连接字段可编辑，密码省略或留空保留；不能切换驱动、目标 database、service_name 或 Schema 范围，SQLite 不支持此操作。保存会再次测试连接、已登记字段结构与独立写连接，并递增版本。与 database.test_connection（测试已保存连接）及 connection.test（测试新建连接）不同，候选连接测试还验证现有结构兼容性，且不保存密码或配置。密码不要回显。
 
-显式要求移除登记时，使用 `datascope_manage({action:"remove",args:{resourceType:"database",database_id}})`，仅系统管理员可用。只移除数据源登记，保留业务数据文件；随后 database.list 核对。不要用移除操作代替暂时关闭 MCP。
+显式要求移除登记时，使用 `datascope_manage({action:"remove",args:{resourceType:"database",database_id}})`，组织所有者或系统管理员可用。只移除数据源登记，保留业务数据文件；随后 database.list 核对。不要用移除操作代替暂时关闭 MCP。
 
 所有调用使用 `{action,args}`；下表参数均位于 args，另加对应 `resourceType`。除列出的可选参数外，其余参数必需；不接受 null 或无关参数。数字使用 JSON number，布尔值使用 true/false。
 
@@ -12,7 +16,8 @@
 | --- | --- | --- | --- | --- |
 | datascope_query | database | list | 无 | 返回当前用户有权限的数据库 |
 | datascope_query | database | get | database_id | config.read |
-| datascope_manage | database | create | database；可选 password | databases.create |
+| datascope_manage | database | create | database；可选 password、organization_id、create_sqlite、request_id | 目标组织成员 |
+| datascope_manage | database | import_file | name、format、content_base64；可选 organization_id、request_id | 目标组织成员 |
 | datascope_manage | database | update | database_id、database | config.read + config.write，修改名称及 Schema 范围 |
 | datascope_manage | database | save | database_id、database | config.read + 实际变更部分的权限 |
 | datascope_manage | mcp | save | database_id、database | config.read + mcp.write |
@@ -34,7 +39,7 @@
 
 读取结果将数据库字段直接放在返回对象顶层，并附带 mcp_endpoint、permissions、business_user_id。构造 `args.database` 时只复制数据库字段：id、name、driver、path、connection、mcp_enabled、mcp_path、tools、config、revision，以及返回时存在的 etag。不要把整份返回对象直接作为 database 传回。
 
-创建数据库只需传 `database:{name,driver:"sqlite",path}，id 可省略，由服务端自动生成`，path 是 DataScope 服务端已有 SQLite 文件的路径，必须在服务端允许的数据根内。客户端本机路径不一定属于服务端。创建后服务端生成策略，默认关闭 MCP、禁用所有表，并预选 list_tables、describe_table、query 三个基础工具；回读实际配置再准备策略，不能假设传入策略已生效。
+普通成员新建托管 SQLite 时传 `create_sqlite:true` 和 `database:{name,driver:"sqlite"}`。系统管理员登记服务端已有 SQLite 文件时传 `database:{name,driver:"sqlite",path}，id 可省略，由服务端自动生成`，path 是 DataScope 服务端已有 SQLite 文件的路径，必须在服务端允许的数据根内。客户端本机路径不一定属于服务端。创建后服务端生成策略，默认关闭 MCP、禁用所有表，并预选 list_tables、describe_table、query 三个基础工具；回读实际配置再准备策略，不能假设传入策略已生效。
 
 已有数据库修改时，database.id 必须等于 database_id，database.revision 必须是最近回读的正整数版本。update 只采用 database.name；mcp.save 只采用 database 中的 mcp_enabled、mcp_path、tools；policy.save 见策略文档。其他字段不随局部动作修改。使用完整 database.save 时保留当前配置，服务端按名称、策略、MCP 部分的实际差异逐项检查 config.write/policy.write/mcp.write；文件路径与驱动保持原值。
 
@@ -53,7 +58,7 @@ SQLite DDL 管理：database.update 另接受 `database.ddl_enabled`（布尔值
 
 支持 mysql、oceanbase（仅 MySQL 模式）、postgresql、oracle、dameng，创建时使用 `connection` 对象代替 `path`：host、username、可选 schema 和 allowed_schemas；port 可省略，自动采用对应默认端口；PG 还需 database，MySQL database 为可选默认库，Oracle 需 service_name。MySQL/OceanBase schema 与 database 相同。OceanBase 直连默认 2881，ODP 通常使用 2883；username 原样填写 user@tenant 或 user@tenant#cluster。密码可直接通过 args.password 传入，服务端加密保存；不要将密码放入 database 或 connection。旧 connection.password_env 继续兼容，必须为 DATASCOPE_DB_ 开头的大写变量名。两种密码来源二选一，禁止 DSN。MySQL/OceanBase/PG 默认 TLS verify-full，可信开发网络可显式 tls_mode=disable。
 
-未保存连接测试：`datascope_inspect`，`{action:"test",args:{resourceType:"connection",database:{name,driver,connection},password:"实际密码"}}`，仅系统管理员可用。已有数据源继续使用 database.test_connection。创建后仍需回读，所有表默认禁止、MCP 关闭。驱动和目标连接登记后固定，默认 Schema 和 allowed_schemas 可修改；保存策略需保留读取到的连接配置。
+未保存连接测试：`datascope_inspect`，`{action:"test",args:{resourceType:"connection",database:{name,driver,connection},password:"实际密码"}}`，已登录成员可直接填写新服务器的地址、端口及数据库凭据，测试连接并登记到所属组织。已有数据源继续使用 database.test_connection。创建后仍需回读，所有表默认禁止、MCP 关闭。驱动和目标连接登记后固定，默认 Schema 和 allowed_schemas 可修改；保存策略需保留读取到的连接配置。
 
 网络查询与权限 SQL使用受限 SELECT 子集。网络策略使用完整 Schema.表名，内部 main."Schema.表名" 映射到物理表；不支持的语法会拒绝，不能绕过改写执行原 SQL。详细范围见仓库 docs/databases.md。
 

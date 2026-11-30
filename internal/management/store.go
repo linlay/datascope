@@ -26,7 +26,7 @@ import (
 
 var ErrDenied = errors.New("无权执行此操作")
 var Permissions = []string{
-	"config.read", "config.write", "ddl.write", "policy.write", "mcp.write", "action.write", "source.write", "knowledge.read", "knowledge.write", "view.write", "query", "raw_query", "audit.read", "grant", "impersonate"}
+	"connection.maintain", "config.read", "config.write", "ddl.write", "policy.write", "mcp.write", "action.write", "source.write", "knowledge.read", "knowledge.write", "view.write", "query", "raw_query", "audit.read", "grant", "impersonate"}
 var SystemPermissions = []string{"users.manage", "databases.create"}
 
 type Store struct {
@@ -111,6 +111,10 @@ func Open(path string, a *audit.Store) (*Store, error) {
 		return nil, e
 	}
 
+	if e = m.initOrganizations(); e != nil {
+		m.Close()
+		return nil, e
+	}
 	if e = m.initAuth(); e != nil {
 		m.Close()
 		return nil, e
@@ -338,6 +342,9 @@ func (s *Store) NewSessionForPolicy(ctx context.Context, u User, resource string
 	if e != nil || !current.Active || current.AuthVersion != u.AuthVersion {
 		return "", ErrDenied
 	}
+	if _, e = s.EnsurePersonal(ctx, u.ID); e != nil {
+		return "", e
+	}
 	token := audit.ID() + audit.ID()
 	s.mu.Lock()
 	for key, v := range s.sessions {
@@ -401,6 +408,14 @@ func (s *Store) Can(ctx context.Context, id int64, database, permission string) 
 	return e == nil && slices.Contains(g.Permissions, permission)
 }
 func (s *Store) Grant(ctx context.Context, id int64, database string) (Grant, error) {
+	var org string
+	e := s.DB.QueryRowContext(ctx, "SELECT ORG_ FROM ORG_SOURCE WHERE SOURCE_=?", database).Scan(&org)
+	if e == nil && !s.Member(ctx, org, id) {
+		return Grant{}, sql.ErrNoRows
+	}
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return Grant{}, e
+	}
 	grants, e := s.Grants(ctx, database)
 	if e != nil {
 		return Grant{}, e
@@ -422,7 +437,11 @@ func (s *Store) Grants(ctx context.Context, database string) ([]Grant, error) {
 	return grants, e
 }
 func (s *Store) SaveGrant(ctx context.Context, actor int64, g Grant) error {
-	if !s.Can(ctx, actor, g.DatabaseID, "grant") {
+	return fileLock(ctx, s.Path+".organization.lock", func() error { return s.saveGrant(ctx, actor, g) })
+}
+func (s *Store) saveGrant(ctx context.Context, actor int64, g Grant) error {
+	owner := s.OwnsSource(ctx, actor, g.DatabaseID)
+	if !owner && !s.Can(ctx, actor, g.DatabaseID, "grant") {
 		return ErrDenied
 	}
 	u, e := s.User(ctx, actor)
@@ -433,21 +452,35 @@ func (s *Store) SaveGrant(ctx context.Context, actor int64, g Grant) error {
 	if e != nil || !target.Active {
 		return errors.New("目标用户不存在或已禁用")
 	}
+	org, e := s.SourceOrganization(ctx, g.DatabaseID)
+	if e != nil {
+		return e
+	}
+	if !s.Member(ctx, org, g.UserID) {
+		// Unassigned installation data can still be populated before migration.
+		if _, err := s.Organization(ctx, org); org != LegacyOrganization || !errors.Is(err, sql.ErrNoRows) {
+			return ErrDenied
+		}
+	}
+	old, e := s.Grant(ctx, g.UserID, g.DatabaseID)
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return e
+	}
 	for _, p := range g.Permissions {
 		if !slices.Contains(Permissions, p) {
 			return fmt.Errorf("未知权限 %s", p)
 		}
-		if !u.SystemAdmin && !s.Can(ctx, actor, g.DatabaseID, p) {
+		if !u.SystemAdmin && !(owner && (slices.Contains(OrganizationPermissions, p) || slices.Contains(old.Permissions, p))) && !s.Can(ctx, actor, g.DatabaseID, p) {
 			return ErrDenied
 		}
 	}
-	old, _ := s.Grant(ctx, g.UserID, g.DatabaseID)
+
 	if !u.SystemAdmin {
 		if old.BusinessUserID != g.BusinessUserID {
 			return errors.New("业务身份绑定仅系统管理员可修改")
 		}
 		for _, p := range old.Permissions {
-			if !s.Can(ctx, actor, g.DatabaseID, p) {
+			if !owner && !s.Can(ctx, actor, g.DatabaseID, p) {
 				return ErrDenied
 			}
 		}
