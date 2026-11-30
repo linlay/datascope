@@ -33,9 +33,9 @@ function LoginChart({data,hours}:{data:Summary & {activity:NonNullable<Summary["
   return hours===24?date.toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit',hour12:false}):date.toLocaleDateString(language,{month:'numeric',day:'numeric'});
  };
  return <svg viewBox="0 0 600 188" className="platform-trend" role="img" aria-label={t('平台登录趋势')+' · '+(data.activity.success+data.activity.failed)}>
-  <defs><linearGradient id="trend-fill" x2="0" y2="1"><stop stopColor="#3f78ff" stopOpacity=".32"/><stop offset="1" stopColor="#3f78ff" stopOpacity=".02"/></linearGradient></defs>
-  {[0,1,2,3,4].map(i=><g key={i}><line x1="42" x2="566" y1={y(i*step)} y2={y(i*step)} stroke="currentColor" opacity=".12"/><text x="34" y={y(i*step)+4} textAnchor="end">{i*step}</text></g>)}
-  <polygon points={'42,152 '+points+' 566,152'} fill="url(#trend-fill)"/><polyline points={points} fill="none" stroke="#3978ff" strokeWidth="3" strokeLinejoin="round"/>
+  <defs><linearGradient id="trend-fill" x1="0%" y1="0%" x2="0%" y2="100%"><stop stopColor="var(--chart)" stopOpacity=".32"/><stop offset="1" stopColor="var(--chart)" stopOpacity=".02"/></linearGradient></defs>
+  {[0,1,2,3,4].map(i=><g key={i}><line x1="42" x2="566" y1={y(i*step)} y2={y(i*step)} stroke="currentColor" strokeDasharray="3 5" opacity=".24"/><text x="34" y={y(i*step)+4} textAnchor="end">{i*step}</text></g>)}
+  <polygon points={'42,152 '+points+' 566,152'} fill="url(#trend-fill)"/><polyline points={points} fill="none" stroke="var(--chart)" strokeWidth="3" strokeLinejoin="round"/>
   {values.map((v,i)=><circle key={i} cx={x(i)} cy={y(v)} r="5" fill="transparent"><title>{label(i)+' · '+v}</title></circle>)}
   {(hours===24?[0,6,12,18,23]:[0,2,4,6]).map(i=><text key={i} x={x(i)} y="176" textAnchor="middle">{label(i)}</text>)}
  </svg>;
@@ -62,26 +62,28 @@ export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promis
   if(item.kind==='quota')setQuota(item);
   if(item.kind==='oidc'&&data)navigate('platform-audit',undefined,{kind:'auth.login',tool:'oidc',status:'failed',scope:'__platform__',from:new Date(Date.parse(data.as_of)-15*60000).toISOString(),to:data.as_of});
  };
+ const issueList = data && (<Card className={data.issues.length ? 'platform-priority' : undefined} title={t('待处理事项')} extra={<span className="platform-issue-count">{format(data.issues.length)}</span>}><Table<Issue> dataSource={data.issues} rowKey={v=>[v.kind,v.organization?.id,v.source?.id].join('/')} scroll={{x:680}} pagination={{pageSize:8,hideOnSinglePage:true}} locale={{emptyText:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(data.activity?'当前没有待处理事项':'暂无已知事项，登录统计暂不可用')}/>}} columns={[
+    {title:t('级别'),render:(_,v)=>['source','oidc'].includes(v.kind)?<Tag color="red">{t('高')}</Tag>:<Tag color="orange">{t('中')}</Tag>},
+    {title:t('事项'),render:(_,v)=>t(issueCopy[v.kind][0])},
+    {title:t('影响范围'),render:(_,v)=>v.source?.name??(v.organization?.personal?t('个人空间')+' · '+v.organization.owner_username:v.organization?.name)??t('平台 OIDC 登录')},
+    {title:t('最近发现'),render:(_,v)=>v.last?recent(v.last):t('当前状态')},
+    {title:t('操作'),render:(_,v)=><Button type="link" onClick={()=>open(v)}>{t(issueCopy[v.kind][1])} →</Button>}
+   ]}/></Card>);
  return <>
   <div className="platform-heading"><Typography.Title level={2}>{t('平台运行总览')}</Typography.Title>
    <Space wrap>{data&&<Typography.Text type="secondary">{t('更新于')} {recent(data.as_of)}</Typography.Text>}
    <Select aria-label={t('统计周期')} value={hours} onChange={setHours} options={[{value:24,label:t('近 24 小时')},{value:168,label:t('近 7 天')}]}/>
    <Button aria-label={t('刷新')} title={t('刷新')} icon={<ReloadOutlined/>} onClick={refresh}/></Space></div>
   {error?<Alert type="error" title={error} action={<Button onClick={refresh}>{t('刷新')}</Button>}/>:!data?<Skeleton active/>:<>
-   <Card><div className="platform-kpis">{[
+   {!!data.issues.length && issueList}
+   <div className="platform-kpis">{[
     [t('团队组织'),format(data.teams)],[t('个人空间'),format(data.personal)],[t('已登记数据源'),format(data.sources)],
     [t('活跃用户'),data.activity?format(data.activity.users):'—'],[t('登录成功率'),attempts&&data.activity?(data.activity.success/attempts).toLocaleString(language,{style:'percent',maximumFractionDigits:1}):'—']
-   ].map(([label,value])=><div key={label} title={label===t('活跃用户')?t('周期内成功登录的去重平台用户'):undefined}><span>{label}</span><strong>{value}</strong></div>)}</div></Card>
+   ].map(([label,value])=><div key={label} title={label===t('活跃用户')?t('周期内成功登录的去重平台用户'):undefined}><span>{label}</span><strong>{value}</strong></div>)}</div>
    <div className="platform-charts"><Card title={t('平台登录趋势')} extra={<Typography.Text type="secondary">{t('登录次数')}</Typography.Text>}>{data.activity?<LoginChart data={{...data,activity:data.activity}} hours={hours}/>:<Alert type="warning" title={t('登录统计暂不可用')}/>}</Card>
-    <Card title={t('数据源最近检查结果')}><div className="platform-checks"><div className="platform-ring" style={{background:data.sources?`conic-gradient(#10b981 0 ${100*data.checked/data.sources}%,#f59e0b 0 ${100*(data.checked+data.failed)/data.sources}%,#acb6c7 0)`:'#acb6c7'}}><strong>{format(data.sources)}</strong></div>
-    <dl>{['检查成功','检查失败','暂无结果'].map((label,i)=><div key={label}><dt><i style={{background:['#10b981','#f59e0b','#acb6c7'][i]}}/>{t(label)}</dt><dd>{format(checkCounts[i])}</dd></div>)}</dl></div></Card></div>
-   <Card title={t('待处理事项')}><Table<Issue> dataSource={data.issues} rowKey={v=>[v.kind,v.organization?.id,v.source?.id].join('/')} scroll={{x:680}} pagination={{pageSize:8,hideOnSinglePage:true}} locale={{emptyText:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(data.activity?'当前没有待处理事项':'暂无已知事项，登录统计暂不可用')}/>}} columns={[
-    {title:t('级别'),render:(_,v)=>['source','oidc'].includes(v.kind)?<Tag color="red">{t('高')}</Tag>:<Tag color="orange">{t('中')}</Tag>},
-    {title:t('事项'),render:(_,v)=>t(issueCopy[v.kind][0])},
-    {title:t('影响范围'),render:(_,v)=>v.source?.name??(v.organization?.personal?t('个人空间')+' · '+v.organization.owner_username:v.organization?.name)??t('平台 OIDC 登录')},
-    {title:t('最近发现'),render:(_,v)=>v.last?recent(v.last):t('当前状态')},
-    {title:t('操作'),render:(_,v)=><Button type="link" onClick={()=>open(v)}>{t(issueCopy[v.kind][1])} →</Button>}
-   ]}/></Card>
+    <Card title={t('数据源最近检查结果')}><div className="platform-checks"><div className="platform-ring" style={{background:data.sources?`conic-gradient(var(--checked) 0 ${100*data.checked/data.sources}%,var(--failed) 0 ${100*(data.checked+data.failed)/data.sources}%,var(--unobserved) 0)`:'var(--unobserved)'}}><strong>{format(data.sources)}</strong></div>
+    <dl>{['检查成功','检查失败','暂无结果'].map((label,i)=><div key={label}><dt><i style={{background:['var(--checked)','var(--failed)','var(--unobserved)'][i]}}/>{t(label)}</dt><dd>{format(checkCounts[i])}</dd></div>)}</dl></div></Card></div>
+   {!data.issues.length && issueList}
   </>}
   {owner&&<Organizations org={owner} close={()=>{setOwner(undefined);refresh()}} reload={async()=>{refresh()}}/>}
   {quota&&data&&<Modal open title={t('核对配额')} onCancel={()=>setQuota(undefined)} footer={<Button onClick={()=>{if(quota.organization)void enter(quota.organization.id)}}>{t('进入工作区')}</Button>}>

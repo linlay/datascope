@@ -1,6 +1,6 @@
 import { useSaveModalProps } from './IconButton';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Checkbox, Form, InputNumber, Modal, Space, Table, Typography, message } from 'antd';
+import { Alert, Button, Checkbox, Form, InputNumber, Modal, Space, Table, Tag, Typography, message } from 'antd';
 import { databases, managementCall, type Database } from '../api';
 import type { PlatformUser } from '../Auth';
 import { useI18n } from '../ui/preferences';
@@ -63,7 +63,9 @@ export function PlatformDatabasePermissions({ user, onClose }: { user?: Platform
     <Table rowKey={row => row.database.id} loading={loading} dataSource={entries} scroll={{ x: 760 }} columns={[
      { title: t('数据库'), render: (_, row: Entry) => row.database.name, width: 200 },
      { title: t('业务身份'), render: (_, row: Entry) => row.error ? '—' : row.grant?.business_user_id || '—', width: 120 },
-     { title: t('已授予权限'), render: (_, row: Entry) => row.error ? <Typography.Text type="danger">{row.error}</Typography.Text> : user?.system_admin ? t('全部权限') : row.grant?.permissions.map(permission => t(permissionLabels[permission] || permission)).join('、') || t('未授权') },
+     { title: t('已授予权限'), render: (_, row: Entry) => row.error ? <Typography.Text type="danger">{row.error}</Typography.Text> : user?.system_admin ? <Tag>{t('全部权限')}</Tag> : row.grant?.permissions.length
+      ? <Space size={[2,4]} wrap>{row.grant.permissions.map(permission => <Tag key={permission}>{t(permissionLabels[permission] || permission)}</Tag>)}</Space>
+      : <Typography.Text type="secondary">{t('未授权')}</Typography.Text> },
      { title: t('操作'), width: 120, render: (_, row: Entry) => <Button disabled={!!row.error || user?.system_admin} onClick={() => edit(row)}>{t('设置权限')}</Button> },
     ]} />
    </Space>

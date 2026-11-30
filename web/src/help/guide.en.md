@@ -2,6 +2,10 @@
 
 ## Platform console
 
+When issues need attention, the overview shows their count, affected resources and actions first. Hover over a failed audit status to read its recorded error, or expand the row for full details.
+
+Use the left navigation on desktop or the top navigation on narrow screens to open Overview, Resource directory, Audit log or Administration. In the Resource directory, select a category card for organization workspaces, personal spaces or data sources, then search by name, owner or ID. Select a resource card below to open that workspace or data source.
+
 The default Overview shows current workspace and source counts, plus distinct users who successfully signed in, sign-in success rate and attempt counts for the last 24 hours or 7 days. Sign-in metrics use recorded platform password authentications and validated enterprise/OIDC callbacks. A dash means there were no completed attempts. Source checks reflect observations by this server process; after a restart sources show No observation until checked again. Refresh reads recorded results without probing databases.
 
 Needs attention opens the affected source after two consecutive failed checks, filtered audit logs after five failed OIDC callbacks within 15 minutes without a later success, team settings for a disabled owner, or quota usage when an organization reaches its source-count or cumulative file-size limit. Open Administration to manage users, authentication or settings. The Resource directory and audit log remain separate tabs.

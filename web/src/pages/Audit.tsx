@@ -150,7 +150,7 @@ export function AuditPage({databases}:{databases:Pick<Database,'id'|'name'|'perm
     {title:t('操作用户'),dataIndex:'actor_id',width:160,render:(_,event)=>eventActor(event)},
     {title:t('来源'),dataIndex:'source',width:130,render:value=>t(sourceLabels[value]??value)},
     {title:t('操作类型'),dataIndex:'kind',render:kind=><Space orientation="vertical" size={0}><Typography.Text>{t(kindLabels[kind]??kind)}</Typography.Text>{kindLabels[kind]&&<Typography.Text type="secondary" className="mono">{kind}</Typography.Text>}</Space>},
-    {title:t('状态'),align:'center',dataIndex:'status',width:100,render:status=><Tag color={status==='success'?'green':status==='failed'?'red':status==='running'?'blue':'orange'}>{t(statusLabels[status]??status)}</Tag>},
+    {title:t('状态'),align:'center',dataIndex:'status',width:100,render:(status,event)=><Tooltip title={status==='failed'?event.error:undefined}><Tag color={status==='success'?'green':status==='failed'?'red':status==='running'?'blue':'orange'}>{t(statusLabels[status]??status)}</Tag></Tooltip>},
     {title:t('返回 / 影响行数'),align:'right',key:'rows',width:180,render:(_,event)=>rowCount(event)},
     {title:t('结果集'),key:'truncated',width:100,render:(_,event)=>truncation(event)},
     {title:<Tooltip title={durationHint}>{t('耗时')}</Tooltip>,key:'duration',align:'right',width:130,render:(_,event)=>auditDuration(event)},
