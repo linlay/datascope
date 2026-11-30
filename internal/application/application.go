@@ -33,6 +33,7 @@ type Service struct {
 	sources          *datasource.Manager
 }
 type Input struct {
+	WindowHours      int                    `json:"window_hours,omitempty"`
 	OrganizationID   string                 `json:"organization_id,omitempty"`
 	Capability       string                 `json:"capability,omitempty"`
 	Enabled          *bool                  `json:"enabled,omitempty"`
@@ -173,6 +174,11 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			ev.Detail = map[string]string{"organization_id": in.OrganizationID}
 		}
 		return nil, nil
+	case "platform_dashboard":
+		if !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		return s.platformDashboard(ctx, u, in.WindowHours)
 	case "platform_directory":
 		return s.Management.PlatformDirectory(ctx, u)
 	case "list_organizations":

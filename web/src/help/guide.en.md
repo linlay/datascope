@@ -2,6 +2,10 @@
 
 ## Platform console
 
+The default Overview shows current workspace and source counts, plus distinct users who successfully signed in, sign-in success rate and attempt counts for the last 24 hours or 7 days. Sign-in metrics use recorded platform password authentications and validated enterprise/OIDC callbacks. A dash means there were no completed attempts. Source checks reflect observations by this server process; after a restart sources show No observation until checked again. Refresh reads recorded results without probing databases.
+
+Needs attention opens the affected source after two consecutive failed checks, filtered audit logs after five failed OIDC callbacks within 15 minutes without a later success, team settings for a disabled owner, or quota usage when an organization reaches its source-count or cumulative file-size limit. Open Administration to manage users, authentication or settings. The Resource directory and audit log remain separate tabs.
+
 System administrators land in the platform console when signing in from the site root. It is also available at `#/platform`. The Resource directory lists organization workspaces (including the legacy workspace), personal spaces and registered data sources. Search by name, owner username or ID. The owner distinguishes personal spaces with the same name. Open user management, authentication settings, platform OIDC sign-in and audit logs directly from the console.
 
 Choose Open workspace or Open data source to manage the target as yourself, without joining the organization. Use Platform console in the workspace header to return. Entry through the directory records the administrator, organization and selected source in the audit log. Personal spaces retain their original owner. Business identities, database credentials and registration quotas continue to apply.

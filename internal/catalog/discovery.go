@@ -244,7 +244,7 @@ func reconcilePolicies(cfg *rewrite.Config, tables []store.TableSchema) {
 	cfg.Tables = next
 }
 
-func (c *Catalog) Discover(ctx context.Context, id string) (*Database, error) {
+func (c *Catalog) Discover(ctx context.Context, id string) (result *Database, scanErr error) {
 	c.scanMu.Lock()
 	defer c.scanMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -253,6 +253,11 @@ func (c *Catalog) Discover(ctx context.Context, id string) (*Database, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if scanErr != nil && !errors.Is(scanErr, context.Canceled) {
+			c.recordFailedObservation(id)
+		}
+	}()
 	if d.Config == nil || len(d.Config.Schemes) == 0 {
 		return nil, errors.New("数据库缺少有效策略方案，请先修复配置")
 	}

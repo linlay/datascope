@@ -10,6 +10,7 @@ import (
 // No expiry timer interrupts the ordinary inspect/review flow.
 type discoveryRuntime struct {
 	checked, attempted time.Time
+	observation        CheckSummary
 	error              string
 	pending            *PendingDiscovery
 	source             string
@@ -42,6 +43,9 @@ func (c *Catalog) recordDiscoveryCheck(id string, checked time.Time, scanErr err
 	s.error = ""
 	if scanErr != nil {
 		s.error = scanErr.Error()
+
+	} else {
+		s.observation = CheckSummary{Attempted: s.attempted}
 	}
 }
 
@@ -87,4 +91,30 @@ func (c *Catalog) overlayDiscovery(items []Database) {
 			d.Discovery.Pending.Changes = schemaDiff(d.Discovery.Tables, p.Tables, d.Discovery.Annotations)
 		}
 	}
+}
+
+// CheckSummary reports this process's observations without probing the source.
+type CheckSummary struct {
+	Attempted time.Time
+	Failures  int
+}
+
+func (c *Catalog) recordFailedObservation(id string) {
+	c.runtimeMu.Lock()
+	defer c.runtimeMu.Unlock()
+	s := c.discoveryRuntimeLocked(id)
+	s.observation.Attempted = time.Now().UTC()
+	s.observation.Failures++
+}
+
+func (c *Catalog) CheckSummaries() map[string]CheckSummary {
+	c.runtimeMu.Lock()
+	defer c.runtimeMu.Unlock()
+	results := make(map[string]CheckSummary, len(c.discoveryState))
+	for id, state := range c.discoveryState {
+		if !state.observation.Attempted.IsZero() {
+			results[id] = state.observation
+		}
+	}
+	return results
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Input, Layout, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Dropdown, Input, Layout, Segmented, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { useAuth } from '../Auth';
 import { managementCall } from '../api';
 import type { Organization } from '../components/Organizations';
@@ -8,16 +8,21 @@ import { PlatformOIDCSettings } from '../components/PlatformOIDCSettings';
 import { PlatformUsersDialog } from '../components/PlatformUsers';
 import { UserGuide } from '../components/UserGuide';
 import { SystemSettings } from '../components/SystemSettings';
-import { navigate } from '../navigation';
+import { PlatformDashboard } from './PlatformDashboard';
+import './platform-console.css';
+import { navigate, useRoute } from '../navigation';
 import { useI18n } from '../ui/preferences';
 import { AuditPage } from './Audit';
 
 interface Source { id:string; name:string; organization_id:string }
 interface Directory { organizations:Organization[]; sources:Source[] }
+const emptySources:Source[]=[];
 type Tab = 'teams'|'personal'|'sources';
 
 export function PlatformConsole({audit}:{audit:boolean}) {
  const t=useI18n();
+ const route=useRoute();
+ const list=!audit&&route.selection==='directory';
  const {user,logout}=useAuth();
  const [directory,setDirectory]=useState<Directory>();
  const [error,setError]=useState('');
@@ -31,7 +36,7 @@ export function PlatformConsole({audit}:{audit:boolean}) {
   catch(e){setError((e as Error).message);}
   finally{setLoading(false);}
  },[]);
- useEffect(()=>{void reload();},[reload]);
+ useEffect(()=>{if(list||audit)void reload();},[list,audit,reload]);
  const orgByID=useMemo(()=>new Map(directory?.organizations.map(o=>[o.id,o])),[directory]);
  const counts=useMemo(()=>{
   const result=new Map<string,number>();
@@ -47,17 +52,20 @@ export function PlatformConsole({audit}:{audit:boolean}) {
    navigate('database',undefined,{organization:org,database:db});
   } catch(e){setError((e as Error).message);}
  };
- return <Layout className="app-shell" style={{minHeight:'100vh'}}>
-  <Layout.Header className="app-header"><Space><span className="app-title">DataScope</span><strong>{t('平台管理控制台')}</strong></Space>
-   <Space wrap><UserGuide/><Button onClick={()=>setDialog('settings')}>{t('系统设置')}</Button><Tag>{user.name||user.username}</Tag><Button onClick={logout}>{t('退出')}</Button></Space>
-  </Layout.Header>
-  <Layout.Content style={{width:'100%',maxWidth:1440,margin:'0 auto',padding:'24px clamp(12px,3vw,48px)'}}>
-   <Space wrap><Button type={audit?'default':'primary'} onClick={()=>navigate('platform')}>{t('资源目录')}</Button>
-    <Button type={audit?'primary':'default'} onClick={()=>navigate('platform-audit')}>{t('操作日志')}</Button>
-    <Button onClick={()=>setDialog('users')}>{t('用户管理')}</Button><Button onClick={()=>setDialog('auth')}>{t('认证配置')}</Button>
-    <Button onClick={()=>setDialog('oidc')}>{t('平台 OIDC 登录')}</Button></Space>
-   {error&&<Alert type="error" title={error} action={<Button onClick={reload}>{t('刷新')}</Button>}/>}
-   {audit ? directory&&<AuditPage databases={directory.sources}/> : <>
+ return <Layout className="platform-shell">
+  <header className="platform-bar">
+   <strong>DataScope <span>{t('平台控制台')}</span></strong>
+   <nav aria-label={t('平台控制台')}>
+    <button aria-current={!audit&&!list?'page':undefined} onClick={()=>navigate('platform')}>{t('运行总览')}</button>
+    <button aria-current={list?'page':undefined} onClick={()=>navigate('platform','directory')}>{t('资源目录')}</button>
+    <button aria-current={audit?'page':undefined} onClick={()=>navigate('platform-audit')}>{t('操作日志')}</button>
+    <Dropdown trigger={['click']} menu={{items:[{key:'users',label:t('用户管理')},{key:'auth',label:t('认证配置')},{key:'oidc',label:t('平台 OIDC 登录')},{key:'settings',label:t('系统设置')}],onClick:({key})=>setDialog(key as typeof dialog)}}><button>{t('系统管理')} ▾</button></Dropdown>
+   </nav>
+   <Space className="platform-account"><UserGuide/><Tag>{user.name||user.username}</Tag><Button onClick={logout}>{t('退出')}</Button></Space>
+  </header>
+  <Layout.Content className="platform-main">
+   {error&&<Alert type="error" title={error} closable onClose={()=>setError('')}/>}
+   {audit ? <AuditPage databases={directory?.sources??emptySources}/> : !list ? <PlatformDashboard enter={enter}/> : <>
     <Typography.Title level={2}>{t('资源目录')}</Typography.Title>
     <Space wrap>{([[t('组织工作区'),teams.length],[t('个人空间'),personal.length],[t('数据源'),directory?.sources.length]] as const).map(([label,value])=><Card size="small" key={label}><Statistic title={label} value={directory?value:'—'}/></Card>)}</Space>
     <Card style={{marginTop:16}}>

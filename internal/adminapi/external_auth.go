@@ -204,6 +204,28 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 		http.Error(w, "认证会话失效", 403)
 		return
 	}
+	var loginEvent *audit.Event
+	if flow.Database == "" {
+		channel := "enterprise"
+		if oidc {
+			channel = "oidc"
+		}
+		loginCtx := audit.With(r.Context(), audit.Metadata{Source: "web", Tool: channel})
+		loginEvent, err = m.Audit.Start(loginCtx, "auth.login", "")
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		defer func() {
+			var failure error
+			if loginEvent != nil && loginEvent.ActorID == 0 {
+				failure = errors.New("平台认证回调未完成")
+			}
+			if err := m.Audit.Finish(loginEvent, failure); err != nil {
+				slog.Error("写入登录审计失败", "error", err)
+			}
+		}()
+	}
 	callbackURL, _ := url.Parse(flow.Redirect)
 	http.SetCookie(w, &http.Cookie{Name: cookie.Name, Path: callbackURL.EscapedPath(), MaxAge: -1, HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteLaxMode})
 	kind, id := "API", "platform"
@@ -266,6 +288,9 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 		if err := setWebSession(w, r, s.app, u, current, flow.OIDCRevision); err != nil {
 			platformError(w, err)
 			return
+		}
+		if loginEvent != nil {
+			loginEvent.ActorID = u.ID
 		}
 		returnTo := s.app.WebURL
 		if returnTo == "" {

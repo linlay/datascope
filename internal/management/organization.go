@@ -245,29 +245,13 @@ func (s *Store) CheckRegistration(ctx context.Context, r Registration) error {
 		value       any
 		fallback    int
 	}{{"DATASCOPE_ORG_SOURCE_LIMIT", "ORG_", r.Organization, 100}, {"DATASCOPE_USER_SOURCE_LIMIT", "CREATOR_", r.Creator, 50}} {
-		max := limit.fallback
-		if raw := os.Getenv(limit.env); raw != "" {
-			n, e := strconv.Atoi(raw)
-			if e != nil || n < 1 {
-				return fmt.Errorf("无效配置 %s", limit.env)
-			}
-			max = n
+		max, bytesLimit, e := RegistrationLimits(limit.env, limit.fallback)
+		if e != nil {
+			return e
 		}
 		var count int
 		if e := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM ORG_SOURCE JOIN SOURCE_REGISTRY ON SOURCE_=DATABASE_ID_ WHERE STATE_='ACTIVE' AND "+limit.column+"=?", limit.value).Scan(&count); e != nil {
 			return e
-		}
-		bytesLimit := int64(1 << 30)
-		if limit.column == "ORG_" {
-			bytesLimit = 4 << 30
-		}
-		key := strings.Replace(limit.env, "SOURCE_LIMIT", "STORAGE_BYTES", 1)
-		if raw := os.Getenv(key); raw != "" {
-			n, e := strconv.ParseInt(raw, 10, 64)
-			if e != nil || n < 1 {
-				return fmt.Errorf("无效配置 %s", key)
-			}
-			bytesLimit = n
 		}
 		var stored int64
 		if e := s.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(BYTES_),0) FROM ORG_REGISTRATION WHERE "+limit.column+"=?", limit.value).Scan(&stored); e != nil {
@@ -396,4 +380,28 @@ func (s *Store) RemoveOrganizationSource(ctx context.Context, actor User, id str
 		}
 		return s.RemoveSource(ctx, id)
 	})
+}
+
+func RegistrationLimits(key string, fallback int) (int, int64, error) {
+	count := fallback
+	if raw := os.Getenv(key); raw != "" {
+		n, e := strconv.Atoi(raw)
+		if e != nil || n < 1 {
+			return 0, 0, fmt.Errorf("无效配置 %s", key)
+		}
+		count = n
+	}
+	capacity := int64(1 << 30)
+	if key == "DATASCOPE_ORG_SOURCE_LIMIT" {
+		capacity = 4 << 30
+	}
+	key = strings.Replace(key, "SOURCE_LIMIT", "STORAGE_BYTES", 1)
+	if raw := os.Getenv(key); raw != "" {
+		n, e := strconv.ParseInt(raw, 10, 64)
+		if e != nil || n < 1 {
+			return 0, 0, fmt.Errorf("无效配置 %s", key)
+		}
+		capacity = n
+	}
+	return count, capacity, nil
 }

@@ -216,7 +216,7 @@ func TestPlatformConsoleAccess(t *testing.T) {
 		if slices.ContainsFunc(grants, func(g management.Grant) bool { return g.UserID == f.admin.ID }) {
 			t.Fatal("console access created a permanent grant")
 		}
-		for _, action := range []string{"platform_directory", "enter_platform_workspace", "organization_settings", "get_database"} {
+		for _, action := range []string{"platform_directory", "platform_dashboard", "enter_platform_workspace", "organization_settings", "get_database"} {
 			code, _ := request(t, client, "POST", web.URL+"/api/management/call", map[string]any{"action": action, "arguments": map[string]any{"database_id": db.ID, "organization_id": org}})
 			if code != 403 {
 				t.Fatalf("%s returned %d for outsider", action, code)
