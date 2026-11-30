@@ -18,6 +18,10 @@ Regular users land in their organization workspace and see their own organizatio
 
 ## Getting started
 
+When a regular user opens the workspace without access to any data source, DataScope creates a private SQLite database named **我的数据库** in their personal space and opens Table data. The `data` table contains one starter record with `id` and `note` columns. Run `SELECT id, note FROM data` as a raw query in the query workbench to read it. Existing accessible sources are reused. Deleting the starter database prevents it from being created again.
+
+If you have no accessible data sources in the selected organization, the workspace shows “No data sources available in this workspace”. Select **Add database** to create a SQLite database, upload a SQLite file or connect to an existing database. To use a team database, switch to its organization in the top bar or ask the organization owner for access.
+
 Choose an organization and then a database in the top bar. Your platform permissions for that database determine which pages appear. Open the SQL workbench to query data or the action workbench to run a configured operation.
 
 ### Personal spaces and team organizations

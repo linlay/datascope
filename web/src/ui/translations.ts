@@ -73,6 +73,10 @@ export const english: Record<string,string> = {
  "访问权限": "Access permissions",
  "选择数据源": "Choose database",
  "保存权限": "Save permissions",
+ "当前工作区暂无可用数据源": "No data sources available in this workspace",
+ "添加数据库后，即可配置查询和动作。": "Add a database to start configuring queries and actions.",
+ "要使用团队已有的数据源，请切换组织或联系组织所有者授权。": "To use an existing team database, switch organizations or ask the organization owner for access.",
+ "请联系管理员确认你的组织归属。": "Contact your administrator to check your organization membership.",
  "可登记新数据源，或联系组织所有者获得已有数据源的访问权限。": "Register a database or contact the organization owner for access to existing databases.",
 
  "启用平台 OIDC 登录": "Enable OIDC sign-in for the console",

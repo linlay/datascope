@@ -23,13 +23,19 @@ type Organization struct {
 	OwnerUsername string `json:"owner_username,omitempty"`
 }
 type Registration struct {
-	Organization string
-	Source       string
-	Request      string
-	Bytes        int64
-	Creator      int64
+	PersonalStarter bool
+	Organization    string
+	Source          string
+	Request         string
+	Bytes           int64
+	Creator         int64
 }
 type registrationKey struct{}
+
+// WithPersonalStarter registers a server-created SQLite file for its owner.
+func WithPersonalStarter(ctx context.Context, user int64, request string) context.Context {
+	return context.WithValue(ctx, registrationKey{}, Registration{Organization: personalID(user), Creator: user, Request: request, PersonalStarter: true})
+}
 
 func WithRegistration(ctx context.Context, id string, user int64, request string) context.Context {
 	return context.WithValue(ctx, registrationKey{}, Registration{Organization: id, Creator: user, Request: request})

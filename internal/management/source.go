@@ -388,6 +388,9 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 								actor = 0
 							}
 							permissions = []string{"config.read", "config.write", "query", "connection.maintain"}
+							if reg.PersonalStarter {
+								permissions = append(permissions, "raw_query")
+							}
 						}
 						if actor > 0 {
 							exists := false

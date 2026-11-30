@@ -388,6 +388,34 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			}
 		}
 		return s.Management.SaveBusinessAccount(ctx, *in.Account, in.Password, int64(in.Revision))
+	case "ensure_personal_database":
+		if u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		org, err := s.Management.EnsurePersonal(ctx, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		const registration = "datascope-personal-starter-v1"
+		// A retained receipt also respects an owner's decision to delete the starter.
+		prior, err := s.Management.PriorRegistration(ctx, org, u.ID, registration)
+		if err != nil || prior != "" {
+			return nil, err
+		}
+		visible, err := s.Call(ctx, "list_databases", Input{})
+		if err != nil || len(visible.([]DatabaseView)) != 0 {
+			return nil, err
+		}
+		ctx = management.WithPersonalStarter(ctx, u.ID, registration)
+		d, err := s.Catalog.ImportFile(ctx, "我的数据库", "csv", strings.NewReader("id,note\n1,我的第一条记录\n"))
+		if err != nil {
+			// Another login can finish registration while the private file is prepared.
+			if prior, checkErr := s.Management.PriorRegistration(ctx, org, u.ID, registration); checkErr == nil && prior != "" {
+				return nil, nil
+			}
+			return nil, err
+		}
+		return s.DatabaseView(ctx, *d), nil
 	case "list_databases":
 		ds, e := s.Catalog.List()
 		if e != nil {

@@ -2,7 +2,7 @@ import { useAutoHideScrollbars } from './autoHideScrollbars';
 import { capabilityEnabled } from './components/CapabilitySwitch';
 import { DatabaseDocumentation } from './components/DatabaseDocumentation';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Layout, Menu, Select, Space, Spin, Tag, type MenuProps } from 'antd';
+import { Alert, Button, Layout, Menu, Result, Select, Space, Spin, Tag, type MenuProps } from 'antd';
 import { SettingOutlined, HistoryOutlined, DatabaseOutlined, FilterOutlined, CodeOutlined, BookOutlined, ConsoleSqlOutlined, TableOutlined, AuditOutlined, ApiOutlined, FileSearchOutlined, PlayCircleOutlined, LayoutOutlined, DesktopOutlined } from '@ant-design/icons';
 import { UserGuide } from './components/UserGuide';
 import { SystemSettings } from './components/SystemSettings';
@@ -59,6 +59,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
   const {dark,t}=usePreferences();
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [all,setItems]=useState<Database[]>([]);
+ const [loaded,setLoaded]=useState(false);
  const [organizations,setOrganizations]=useState<Organization[]>([]);
  const [orgID,setOrgID]=useState('');
  const [settingsSource,setSettingsSource]=useState<string>();
@@ -76,13 +77,22 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  const mounted=useRef(false);
  async function loadOrganization(preferred?:string,initial=false){
   const groups=await managementCall<Organization[]>('list_organizations');
-  const sources=await databases.list();
+  let sources=await databases.list();
+  let starter:Database|null=null;
+  let provisioningError:string|undefined;
+  if(initial && !user.system_admin && !sources.length && mounted.current){
+   try {
+    starter=await managementCall<Database|null>('ensure_personal_database');
+    sources=starter?[starter]:await databases.list();
+   } catch(e){provisioningError=(e as Error).message;}
+  }
   if(!mounted.current)return;
   const direct=initial&&readRoute().params.get('database');
-  const desired=preferred||(direct&&sources.find(d=>d.id===direct)?.organization_id)||(initial&&readRoute().params.get('organization'))||localStorage.getItem(orgKey);
+  const desired=starter?.organization_id||preferred||(direct&&sources.find(d=>d.id===direct)?.organization_id)||(initial&&readRoute().params.get('organization'))||localStorage.getItem(orgKey);
   const next=groups.find(o=>o.id===desired)||((desired&&groups.find(o=>o.personal&&o.owner_id===user.id))||groups[0]);
+  setLoaded(true);setError(provisioningError);
   setOrganizations(groups);setItems(sources);setOrgID(next?.id||'');
-  if(next){localStorage.setItem(orgKey,next.id);if(preferred||desired!==next.id){navigate('database',undefined,{organization:next.id,database:sources.find(d=>d.organization_id===next.id)?.id||''},true);}}
+  if(next){localStorage.setItem(orgKey,next.id);if(starter){navigate('table','data',{organization:next.id,database:starter.id},true);}else if(preferred||desired!==next.id){navigate('database',undefined,{organization:next.id,database:sources.find(d=>d.organization_id===next.id)?.id||''},true);}}
  }
  const refresh=()=>loadOrganization().catch(e=>setError(e.message));
  useEffect(()=>{mounted.current=true;void loadOrganization(undefined,true).catch(e=>setError(e.message));return ()=>{mounted.current=false};},[user.id]);
@@ -99,16 +109,18 @@ function Workspace({route}:{route:Route & {page:Page}}) {
 
 
   const current=items.find(d=>d.id===dbID);
+ const emptyWorkspace=loaded && items.length===0;
+ const openAddDatabase=()=>{setError(undefined);setAdding(true);};
  const can=(p:string)=>user.system_admin||!!current?.permissions?.includes(p);
  const visiblePages=(Object.keys(titles) as Page[]).filter(p=>p==='sources'||p==='data-runs'?can('config.read')&&can('source.write'):p==='ddl'?current?.driver==='sqlite'&&!!current.ddl_enabled&&can('config.read'):p==='audit'?(user.system_admin||items.some(d=>d.permissions?.includes('audit.read'))):p==='database'?(user.system_admin||can('config.read')||can('grant')):p==='tables'?can('config.read'):p==='actions'?can('config.read')&&can('action.write'):p==='views'||p==='view-workbench'?can('config.read')&&can('view.write'):p==='knowledge'?can('knowledge.write'):p==='knowledge-workbench'?can('knowledge.read'):p==='action-workbench'?can('action.write'):p==='table'?can('raw_query'):p==='sql-workbench'?can('query'):(can('mcp.write')||can('action.write')));
  const navigationItems: NonNullable<MenuProps['items']> = [];
  navigationGroups.forEach((group, index) => {
-  const pages = group.filter(page => visiblePages.includes(page));
+  const pages = group.filter(page => visiblePages.includes(page) && (current || (loaded && page==='audit')));
   if (!pages.length) return;
   if (navigationItems.length) navigationItems.push({ type: 'divider', key: `section-${index}` });
   navigationItems.push(...pages.map(key => ({ key, icon: icons[key], label: current && ['actions', 'knowledge', 'views'].includes(key) ? <span className="sidebar-capability-label"><span>{t(titles[key])}</span>{capabilityEnabled(current,key as 'actions'|'knowledge'|'views') && <span className="sidebar-capability-status">{t('已打开')}</span>}</span> : t(titles[key]) })));
  });
- const activePage=!current&&user.system_admin&&route.page!=='audit'?'database':visiblePages.includes(route.page)?route.page:route.page==='ddl'&&visiblePages.includes('database')?'database':visiblePages[0];
+ const activePage=!current ? loaded&&route.page==='audit'&&user.system_admin?'audit':undefined :visiblePages.includes(route.page)?route.page:route.page==='ddl'&&visiblePages.includes('database')?'database':visiblePages[0];
  useEffect(()=>{if(current&&activePage&&activePage!==route.page)navigate(activePage,undefined,{database:dbID},true);},[current,activePage,route.page,dbID]);
  const openTable = (table: string, filter?: { col: string; val: string }) => {
     navigate('table', table, filter ? { col: filter.col, val: filter.val } : {});
@@ -118,14 +130,14 @@ function Workspace({route}:{route:Route & {page:Page}}) {
     <>
       <Layout className="app-shell" style={{ minHeight: '100vh', background: 'transparent' }}>
         <Layout.Header className="app-header">
-          <Space><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}<Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>{current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&<Button onClick={()=>{setError(undefined);setAdding(true);}}>{t("增加数据库")}</Button>}</Space>
+          <Space><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}<Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}{items.length>0&&<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>} {current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&(!emptyWorkspace||activePage==='audit')&&<Button onClick={openAddDatabase}>{t("增加数据库")}</Button>}</Space>
           <Space><UserGuide/><Tag color="blue">{user.name||user.username}</Tag><Button onClick={logout}>{t('退出')}</Button><Button aria-label={t('系统设置')} title={t('系统设置')} icon={<SettingOutlined/>} onClick={()=>setSettingsOpen(true)}/></Space>
         </Layout.Header>
         <Layout className="workspace-layout" style={{background:'transparent'}}>
-        <Layout.Sider className="workspace-sidebar" theme={dark?'dark':'light'} width={184} breakpoint="lg" collapsedWidth={56}>
-         <div className="workspace-label">{current?.name||'数据库管理'}</div>
-         <Menu mode="inline" theme={dark?'dark':'light'} selectedKeys={[activePage]} onClick={({key})=>navigate(key as Page)} items={navigationItems}/>
-        </Layout.Sider>
+        {navigationItems.length>0&&<Layout.Sider className="workspace-sidebar" theme={dark?'dark':'light'} width={184} breakpoint="lg" collapsedWidth={56}>
+         <div className="workspace-label">{current?.name||org&&t(org.name)}</div>
+         <Menu mode="inline" theme={dark?'dark':'light'} selectedKeys={activePage?[activePage]:[]} onClick={({key})=>navigate(key as Page)} items={navigationItems}/>
+        </Layout.Sider>}
         <Layout.Content className={`app-content${['tables', 'actions', 'knowledge', 'views', 'sources'].includes(activePage || '') ? ' configuration-content' : ''}`} key={activePage==='audit'?'audit':dbID}>
  {activePage==='database'&&<DatabaseSettings key={current?.id} db={current} onPermissions={org&&(org.owner_id===user.id||user.system_admin)?()=>{setSettingsSource(current?.id);setManaging(true)}:undefined} onSaved={()=>void refresh()} onRemoved={id=>{
   setItems(previous=>previous.filter(item=>item.id!==id));
@@ -144,8 +156,12 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  {activePage==='knowledge'&&current&&<Suspense fallback={<Spin/>}><KnowledgePage db={current} onSaved={()=>void refresh()}/></Suspense>}
  {activePage==='knowledge-workbench'&&current&&<Suspense fallback={<Spin/>}><KnowledgeWorkbench databaseID={dbID}/></Suspense>}
  {activePage==='action-workbench'&&current&&<Suspense fallback={<Spin/>}><ActionWorkbench db={current}/></Suspense>}
- {!activePage&&<Alert type="info" title={t("可登记新数据源，或联系组织所有者获得已有数据源的访问权限。")}/>}
- {error && <Alert type="error" title={error} closable onClose={()=>setError(undefined)}/>}
+ {!loaded&&!error&&<Spin/>}
+ {emptyWorkspace&&!activePage&&<Result icon={<DatabaseOutlined/>} title={t('当前工作区暂无可用数据源')}
+  subTitle={org ? <>{t('添加数据库后，即可配置查询和动作。')}<br/>{t('要使用团队已有的数据源，请切换组织或联系组织所有者授权。')}</> : t('请联系管理员确认你的组织归属。')}
+  extra={org&&<Button type="primary" onClick={openAddDatabase}>{t('增加数据库')}</Button>}/>}
+ {current&&!activePage&&<Alert type="info" title={t("可登记新数据源，或联系组织所有者获得已有数据源的访问权限。")}/>}
+ {error && <Alert type="error" title={error} closable={loaded} onClose={()=>setError(undefined)} action={!loaded&&<Button onClick={()=>{setError(undefined);void loadOrganization(undefined,true).catch(e=>setError(e.message));}}>{t('刷新')}</Button>}/>}
           {activePage === 'table' && <DataBrowser table={route.selection} onOpenTable={openTable} />}
           {activePage === 'sql-workbench' && <SqlWorkbench examples={current?.sql_examples} permissions={current?.permissions||[]} businessUserID={current?.business_user_id||0} />}
           {activePage === 'actions' && current && <Actions db={current} onSaved={()=>void refresh()}/> }
