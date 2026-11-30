@@ -1,5 +1,13 @@
 # DataScope user guide
 
+## Platform console
+
+System administrators land in the platform console when signing in from the site root. It is also available at `#/platform`. The Resource directory lists organization workspaces (including the legacy workspace), personal spaces and registered data sources. Search by name, owner username or ID. The owner distinguishes personal spaces with the same name. Open user management, authentication settings, platform OIDC sign-in and audit logs directly from the console.
+
+Choose Open workspace or Open data source to manage the target as yourself, without joining the organization. Use Platform console in the workspace header to return. Entry through the directory records the administrator, organization and selected source in the audit log. Personal spaces retain their original owner. Business identities, database credentials and registration quotas continue to apply.
+
+Regular users land in their organization workspace and see their own organizations and authorized sources. After removal from a team, subsequent requests from existing web and management MCP sessions lose that team's access. Rejoining requires fresh grants.
+
 ## Getting started
 
 Choose an organization and then a database in the top bar. Your platform permissions for that database determine which pages appear. Open the SQL workbench to query data or the action workbench to run a configured operation.

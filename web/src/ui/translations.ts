@@ -1,5 +1,14 @@
 // Interface copy only. Database content, SQL and user-authored text remain unchanged.
 export const english: Record<string,string> = {
+ "平台管理控制台": "Platform console",
+ "需要系统管理员权限": "System administrator access required",
+ "返回工作区": "Return to workspace",
+ "资源目录": "Resource directory",
+ "组织工作区": "Organization workspaces",
+ "搜索名称、所有者或 ID": "Search name, owner or ID",
+ "进入数据源": "Open data source",
+ "进入工作区": "Open workspace",
+ "所有者": "Owner",
  "维护网络连接": "Maintain network connection",
  "登记人": "Registered by",
  "切换组织": "Switch organization",

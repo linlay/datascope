@@ -18,7 +18,7 @@ const sourceLabels:Record<string,string>={web:'管理后台','management-mcp':'�
 const statusLabels:Record<string,string>={success:'成功',failed:'失败',running:'进行中',unknown:'结果未知'};
 const kindLabels:Record<string,string>={'http.request':'后台请求','mcp.request':'MCP 请求','sql.execute':'SQL 执行','action.sql':'动作 SQL','sql.raw':'全量只读查询','sql.rewrite':'SQL 改写','sql.validation':'SQL 校验','auth.login':'登录','auth.logout':'退出登录','database.create':'添加数据库','database.update':'修改数据库','database.annotate':'编辑表字段说明','database.discovery_applied':'确认结构变化','database.discovery_detected':'发现结构变化','database.discovery_check':'检查结构','database.discovery_failed':'结构检查失败','access.denied':'权限拒绝'};
 
-export function AuditPage({databases}:{databases:Database[]}){
+export function AuditPage({databases}:{databases:Pick<Database,'id'|'name'|'permissions'>[]}){
  const t=useI18n();
  const {user}=useAuth();
  const route=useRoute();

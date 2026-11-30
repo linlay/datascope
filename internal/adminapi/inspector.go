@@ -433,7 +433,13 @@ func (in *Inspector) Verify(ctx context.Context) (*Report, error) {
 		actual, err := ss.structured(profile.AdminID, "query", map[string]any{"sql": q.SQL, "max_rows": store.HardMaxRows})
 		var rows any
 		if m, ok := actual.(map[string]any); ok {
-			rows = map[string]any{"columns": m["columns"], "rows": m["rows"], "row_count": m["row_count"], "truncated": m["truncated"]}
+			// Compare the complete QueryResult, including row-limit metadata.
+			// The MCP query also returns rewrite and debug fields.
+			delete(m, "tables")
+			delete(m, "user_id")
+			delete(m, "rewritten_sql")
+			delete(m, "binds")
+			rows = m
 		}
 		report.compare("权限改写", "超级管理员 query = 原始数据："+q.Name, expected, rows, err, fmt.Sprintf("%d 行一致", expected.RowCount))
 	}

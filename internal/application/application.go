@@ -157,6 +157,24 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 	}
 	require := func(p string) error { return guard.Require(ctx, s.Management, in.DatabaseID, p) }
 	switch action {
+	case "enter_platform_workspace":
+		if !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		if _, err := s.Management.Organization(ctx, in.OrganizationID); err != nil {
+			return nil, err
+		}
+		if in.DatabaseID != "" {
+			if _, err := s.Catalog.Get(in.DatabaseID); err != nil {
+				return nil, err
+			}
+		}
+		if ev != nil {
+			ev.Detail = map[string]string{"organization_id": in.OrganizationID}
+		}
+		return nil, nil
+	case "platform_directory":
+		return s.Management.PlatformDirectory(ctx, u)
 	case "list_organizations":
 		return s.Management.Organizations(ctx, u)
 	case "create_organization":
@@ -397,7 +415,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			}
 		}
 		if in.OrganizationID != "" {
-			if !s.Management.Member(ctx, in.OrganizationID, u.ID) {
+			if !s.Management.CanRegister(ctx, in.OrganizationID, u.ID) {
 				return nil, management.ErrDenied
 			}
 			if len(in.RequestID) > 128 {

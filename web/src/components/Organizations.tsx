@@ -5,7 +5,7 @@ import { useI18n } from '../ui/preferences';
 import { permissionLabels } from './PlatformDatabasePermissions';
 import { useAuth } from '../Auth';
 
-export interface Organization { id: string; name: string; owner_id: number; personal: boolean }
+export interface Organization { id: string; name: string; owner_id: number; personal: boolean; owner_username?:string }
 interface Member {id:number; username:string; name:string}
 interface Source {creator?:string;bytes:number;id:string; name:string; grants:{user_id:number; permissions:string[]; business_user_id:number}[]}
 interface Settings {members:Member[]; sources:Source[]; permissions:string[]}
@@ -50,6 +50,6 @@ export function Organizations({org,initialSource,close,reload}:{org:Organization
  {source&&target&&<><Select style={{width:'100%'}} mode="multiple" aria-label={t('访问权限')} value={permissions} onChange={setPermissions} options={settings.permissions.map(p=>({value:p,label:t(permissionLabels[p]||p)}))}/><Button disabled={busy} onClick={()=>void run('grant_database_permissions',{database_id:db,user_id:member,permissions,business_user_id:grant?.business_user_id??0})}>{t('保存权限')}</Button></>}
  {source&&<Popconfirm title={t('确认移除数据源？')} description={source.name+' · '+t('受影响的授权成员')+' '+(source.grants??[]).filter(g=>g.permissions?.length).length} onConfirm={()=>run('remove_database',{database_id:db})}><Button disabled={busy} danger>{t('移除数据源')}</Button></Popconfirm>}
  </>}
- {!org.personal&&org.owner_id!==user.id&&<Popconfirm title={t('退出将撤销你在此组织的授权')} onConfirm={()=>run('remove_member',{username:user.username})}><Button disabled={busy}>{t('退出组织')}</Button></Popconfirm>}
+ {!org.personal&&org.owner_id!==user.id&&(!user.system_admin||settings?.members.some(m=>m.id===user.id))&&<Popconfirm title={t('退出将撤销你在此组织的授权')} onConfirm={()=>run('remove_member',{username:user.username})}><Button disabled={busy}>{t('退出组织')}</Button></Popconfirm>}
  {error&&<Alert type="error" title={error}/>}</Space></Modal>
 }

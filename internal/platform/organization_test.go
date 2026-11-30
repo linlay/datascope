@@ -180,3 +180,52 @@ func TestOrganizationRegistrationLimits(t *testing.T) {
 		t.Fatal("member registered existing server path")
 	}
 }
+func TestPlatformConsoleAccess(t *testing.T) {
+	f := setup(t)
+	ctx := f.readerContext()
+	team, err := f.m.CreateTeam(ctx, "Directory team", f.reader.ID)
+	must(t, err)
+	personal, err := f.m.EnsurePersonal(ctx, f.reader.ID)
+	must(t, err)
+	outsider, err := f.m.CreateUser(f.ctx, "outsider", "Outsider", "outsider-test-password")
+	must(t, err)
+	web := httptest.NewServer(adminapi.PlatformHandler(f.app, adminapi.ManagedHandler(f.c, &adminapi.Inspector{})))
+	defer web.Close()
+	client := login(t, web.URL, "outsider", "outsider-test-password")
+	for _, org := range []string{team.ID, personal} {
+		in := application.Input{OrganizationID: org, RequestID: "admin-registration", Database: &catalog.Database{Name: "Console DB", Driver: "sqlite", Path: org + ".sqlite3"}, CreateSQLite: true}
+		out, err := f.app.Call(f.ctx, "create_database", in)
+		must(t, err)
+		db := out.(application.DatabaseView)
+		input := application.Input{OrganizationID: org, DatabaseID: db.ID}
+		for _, action := range []string{"enter_platform_workspace", "get_database", "organization_settings"} {
+			_, err = f.app.Call(f.ctx, action, input)
+			must(t, err)
+		}
+		directory, err := f.app.Call(f.ctx, "platform_directory", application.Input{})
+		must(t, err)
+		d := directory.(*management.PlatformDirectory)
+		if !slices.ContainsFunc(d.Organizations, func(o management.Organization) bool { return o.ID == org && o.OwnerUsername == f.reader.Username }) || !slices.ContainsFunc(d.Sources, func(s management.DirectorySource) bool { return s.ID == db.ID && s.Organization == org }) {
+			t.Fatal("missing foreign workspace or source", d)
+		}
+		if f.m.Member(ctx, org, f.admin.ID) {
+			t.Fatal("console access created membership")
+		}
+		grants, err := f.m.Grants(ctx, db.ID)
+		must(t, err)
+		if slices.ContainsFunc(grants, func(g management.Grant) bool { return g.UserID == f.admin.ID }) {
+			t.Fatal("console access created a permanent grant")
+		}
+		for _, action := range []string{"platform_directory", "enter_platform_workspace", "organization_settings", "get_database"} {
+			code, _ := request(t, client, "POST", web.URL+"/api/management/call", map[string]any{"action": action, "arguments": map[string]any{"database_id": db.ID, "organization_id": org}})
+			if code != 403 {
+				t.Fatalf("%s returned %d for outsider", action, code)
+			}
+		}
+		groups, err := f.m.Organizations(ctx, outsider)
+		must(t, err)
+		if slices.ContainsFunc(groups, func(o management.Organization) bool { return o.ID == org }) {
+			t.Fatal("foreign workspace visible to outsider")
+		}
+	}
+}

@@ -17,9 +17,10 @@ import { managementCall, databases, selectDatabase, selectedDatabase, type Datab
 import { SqlWorkbench } from './pages/SqlWorkbench';
 import { AuditPage } from './pages/Audit';
 import { useAuth } from './Auth';
+import { PlatformConsole } from './pages/PlatformConsole';
 import { DatabaseIcon } from './components/DatabaseIcon';
 import { AddDatabase } from './components/AddDatabase';
-import { NavigationContext, navigate, readRoute, setRouteParams, startNavigation, type Page } from './navigation';
+import { NavigationContext, navigate, readRoute, setRouteParams, startNavigation, type WorkspacePage as Page, type Route } from './navigation';
 
 const DataSources = lazy(() => import('./pages/DataSources'));
 const DataRunHistory = lazy(() => import('./pages/DataRunHistory'));
@@ -40,8 +41,21 @@ const navigationGroups: Page[][] = [
 
 export function App() {
  useAutoHideScrollbars();
+ const {user}=useAuth();
+ const {t}=usePreferences();
+ const landing=()=>user.system_admin && ['','#/'].includes(window.location.hash) ? {...readRoute(),page:'platform' as const} : readRoute();
+ const [route,setRoute]=useState(landing);
+ useLayoutEffect(()=>startNavigation(()=>setRoute(landing())),[user.id,user.system_admin]);
+ const platform=route.page==='platform'||route.page==='platform-audit';
+ return <NavigationContext.Provider value={route}>
+  {platform ? user.system_admin ? <PlatformConsole audit={route.page==='platform-audit'}/> :
+   <Alert type="error" title={t('需要系统管理员权限')} action={<Button onClick={()=>navigate('database')}>{t('返回工作区')}</Button>}/> :
+   <Workspace key={user.id} route={route as Route & {page:Page}}/>}
+ </NavigationContext.Provider>;
+}
+
+function Workspace({route}:{route:Route & {page:Page}}) {
  const {user,logout}=useAuth();
-  const [route, setRoute] = useState(readRoute);
   const {dark,t}=usePreferences();
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [all,setItems]=useState<Database[]>([]);
@@ -54,32 +68,34 @@ export function App() {
  const items=useMemo(()=>all.filter(d=>d.organization_id===orgID),[all,orgID]);
  const orgKey='datascope-organization-'+user.id;
  const [dbID,setDbID]=useState(() => {
-  const id = readRoute().params.get('database') || selectedDatabase;
+  const id = readRoute().params.get('database') ?? selectedDatabase;
   if(id!==selectedDatabase)selectDatabase(id); return id;
  });
  const [adding,setAdding]=useState(false);
  const [error,setError]=useState<string>();
+ const mounted=useRef(false);
  async function loadOrganization(preferred?:string,initial=false){
   const groups=await managementCall<Organization[]>('list_organizations');
   const sources=await databases.list();
+  if(!mounted.current)return;
   const direct=initial&&readRoute().params.get('database');
   const desired=preferred||(direct&&sources.find(d=>d.id===direct)?.organization_id)||(initial&&readRoute().params.get('organization'))||localStorage.getItem(orgKey);
-  const next=groups.find(o=>o.id===desired)||((desired&&groups.find(o=>o.personal))||groups[0]);
+  const next=groups.find(o=>o.id===desired)||((desired&&groups.find(o=>o.personal&&o.owner_id===user.id))||groups[0]);
   setOrganizations(groups);setItems(sources);setOrgID(next?.id||'');
   if(next){localStorage.setItem(orgKey,next.id);if(preferred||desired!==next.id){navigate('database',undefined,{organization:next.id,database:sources.find(d=>d.organization_id===next.id)?.id||''},true);}}
  }
  const refresh=()=>loadOrganization().catch(e=>setError(e.message));
- useEffect(()=>{void loadOrganization(undefined,true).catch(e=>setError(e.message));},[user.id]);
+ useEffect(()=>{mounted.current=true;void loadOrganization(undefined,true).catch(e=>setError(e.message));return ()=>{mounted.current=false};},[user.id]);
  const switchDB=(id:string)=>navigate(route.page, undefined, {database:id});
  useEffect(()=>{if(items.length && !items.some(d=>d.id===dbID)) navigate(route.page,undefined,{database:items[0].id},true);},[items,dbID]);
-  useLayoutEffect(() => startNavigation(() => {
-   const next = readRoute();
+  useLayoutEffect(() => {
+   const next = route;
    const id = next.params.get('database') ?? selectedDatabase;
    const nextOrg=available.current.find(d=>d.id===id)?.organization_id||next.params.get('organization');
    if(nextOrg){setOrgID(nextOrg);localStorage.setItem(orgKey,nextOrg);}
-   if(id!==selectedDatabase)selectDatabase(id); setDbID(id); setRoute(next);
+   if(id!==selectedDatabase)selectDatabase(id); setDbID(id);
    setRouteParams({database:id}, true);
-  }), []);
+  }, [route]);
 
 
   const current=items.find(d=>d.id===dbID);
@@ -99,10 +115,10 @@ export function App() {
   };
 
   return (
-    <NavigationContext.Provider value={route}>
+    <>
       <Layout className="app-shell" style={{ minHeight: '100vh', background: 'transparent' }}>
         <Layout.Header className="app-header">
-          <Space><span className="app-title">DataScope</span><Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>{current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&<Button onClick={()=>{setError(undefined);setAdding(true);}}>{t("增加数据库")}</Button>}</Space>
+          <Space><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}<Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>{current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&<Button onClick={()=>{setError(undefined);setAdding(true);}}>{t("增加数据库")}</Button>}</Space>
           <Space><UserGuide/><Tag color="blue">{user.name||user.username}</Tag><Button onClick={logout}>{t('退出')}</Button><Button aria-label={t('系统设置')} title={t('系统设置')} icon={<SettingOutlined/>} onClick={()=>setSettingsOpen(true)}/></Space>
         </Layout.Header>
         <Layout className="workspace-layout" style={{background:'transparent'}}>
@@ -141,6 +157,6 @@ export function App() {
       {managing&&org&&<Organizations key={org.id} org={org} initialSource={settingsSource} close={()=>setManaging(false)} reload={loadOrganization}/>}
       {adding && org && <AddDatabase organization={org} sources={items} onClose={()=>setAdding(false)} onAdded={db=>{setItems(previous=>previous.some(item=>item.id===db.id)?previous:[...previous,db]);navigate('tables',undefined,{database:db.id});setAdding(false);void refresh();}}/>}
       <SystemSettings open={settingsOpen} onClose={()=>setSettingsOpen(false)}/>
-    </NavigationContext.Provider>
+    </>
   );
 }

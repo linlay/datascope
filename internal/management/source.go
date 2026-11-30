@@ -384,6 +384,9 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 							reg.Source = r.Key
 							change.Registration = &reg
 							actor = reg.Creator
+							if !s.Member(ctx, reg.Organization, reg.Creator) {
+								actor = 0
+							}
 							permissions = []string{"config.read", "config.write", "query", "connection.maintain"}
 						}
 						if actor > 0 {

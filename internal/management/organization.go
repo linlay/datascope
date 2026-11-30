@@ -16,10 +16,11 @@ import (
 const LegacyOrganization = "legacy"
 
 type Organization struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Owner    int64  `json:"owner_id"`
-	Personal bool   `json:"personal"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Owner         int64  `json:"owner_id"`
+	Personal      bool   `json:"personal"`
+	OwnerUsername string `json:"owner_username,omitempty"`
 }
 type Registration struct {
 	Organization string
@@ -129,7 +130,10 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 	if err := s.MigrateOrganizations(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT ID_,NAME_,OWNER_,PERSONAL_ FROM ORGANIZATION WHERE OWNER_=? OR EXISTS(SELECT 1 FROM ORG_MEMBER WHERE ORG_=ID_ AND USER_=?) OR (ID_='legacy' AND ?) ORDER BY ID_!='legacy',PERSONAL_ DESC,NAME_,ID_`, user.ID, user.ID, user.SystemAdmin)
+	rows, err := s.DB.QueryContext(ctx, `SELECT O.ID_,O.NAME_,O.OWNER_,O.PERSONAL_,U.USERNAME_
+ FROM ORGANIZATION O JOIN PLATFORM_USER U ON U.ID_=O.OWNER_
+ WHERE O.OWNER_=? OR EXISTS(SELECT 1 FROM ORG_MEMBER WHERE ORG_=O.ID_ AND USER_=?) OR ?
+ ORDER BY O.ID_!='legacy',O.PERSONAL_ DESC,O.NAME_,O.ID_`, user.ID, user.ID, user.SystemAdmin)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +141,7 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 	out := []Organization{}
 	for rows.Next() {
 		var o Organization
-		if err = rows.Scan(&o.ID, &o.Name, &o.Owner, &o.Personal); err != nil {
+		if err = rows.Scan(&o.ID, &o.Name, &o.Owner, &o.Personal, &o.OwnerUsername); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
@@ -221,8 +225,19 @@ func (s *Store) OwnsSource(ctx context.Context, user int64, db string) bool {
 	o, e := s.Organization(ctx, org)
 	return e == nil && o.Owner == user
 }
+
+// CanRegister checks the actor independently of membership used for grant recipients.
+func (s *Store) CanRegister(ctx context.Context, org string, actor int64) bool {
+	var allowed bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM ORGANIZATION O JOIN PLATFORM_USER U ON U.ID_=? AND U.ACTIVE_=1
+ WHERE O.ID_=? AND (U.SYSTEM_ADMIN_=1 OR O.OWNER_=U.ID_
+ OR EXISTS(SELECT 1 FROM ORG_MEMBER M WHERE M.ORG_=O.ID_ AND M.USER_=U.ID_)))`, actor, org).Scan(&allowed)
+	return err == nil && allowed
+}
+
 func (s *Store) CheckRegistration(ctx context.Context, r Registration) error {
-	if !s.Member(ctx, r.Organization, r.Creator) {
+	if !s.CanRegister(ctx, r.Organization, r.Creator) {
 		return ErrDenied
 	}
 	for _, limit := range []struct {
