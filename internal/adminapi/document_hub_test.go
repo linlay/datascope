@@ -44,6 +44,11 @@ func TestDocumentHubOwnerDelegation(t *testing.T) {
 				t.Error("invalid multipart")
 			}
 			w.Write([]byte(`{"id":"` + id + `","fileType":"xlsx"}`))
+		case "/api/v1/documents/" + id + "/editor-config":
+			if r.Method != "POST" {
+				t.Error("wrong editor config method")
+			}
+			w.Write([]byte(`{"editorConfig":{"mode":"edit"}}`))
 		case "/api/v1/documents/" + id + "/versions":
 			w.Write([]byte(`{"items":[{"versionNumber":1},{"versionNumber":2}]}`))
 		default:
@@ -54,16 +59,16 @@ func TestDocumentHubOwnerDelegation(t *testing.T) {
 	t.Setenv("DOCUMENT_HUB_BASE_URL", upstream.URL)
 	t.Setenv("DOCUMENT_HUB_PUBLIC_ORIGIN", "https://docs.example")
 	t.Setenv("DOCUMENT_HUB_ENABLED", "true")
-	t.Setenv("DOCUMENT_HUB_AUTH_COOKIE_NAME", "userjwt")
 	hub := newDocumentHub()
 	call := func(method, path string, authenticated bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, personalFilesPath+path, strings.NewReader("xlsx bytes"))
 		r.AddCookie(&http.Cookie{Name: "platform_session", Value: "private"})
+		token := ""
 		if authenticated {
-			r.AddCookie(&http.Cookie{Name: "userjwt", Value: "sso-test"})
+			token = "sso-test"
 		}
 		w := httptest.NewRecorder()
-		hub.serve(w, r, management.User{Username: "owner"}, nil)
+		hub.serve(w, r, management.User{Username: "owner"}, nil, token)
 		return w
 	}
 	if w := call("GET", "", false); w.Code != 403 {
@@ -79,6 +84,9 @@ func TestDocumentHubOwnerDelegation(t *testing.T) {
 	}
 	if w := call("GET", "/"+id+"/open", true); w.Code != 200 || !strings.Contains(w.Body.String(), "https://docs.example/documents/"+id) || !strings.Contains(w.Body.String(), `"revision":2`) {
 		t.Fatalf("editor: %s", w.Body.String())
+	}
+	if w := call("POST", "/"+id+"/editor-config", true); w.Code != 200 || !strings.Contains(w.Body.String(), "edit") {
+		t.Fatal("editor configuration unavailable")
 	}
 	identity = "other"
 	if w := call("POST", "?name=a.xlsx", true); w.Code != 403 {

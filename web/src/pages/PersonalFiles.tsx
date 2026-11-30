@@ -3,6 +3,7 @@ import { Alert, Button, Empty, Input, Modal, Space, Spin, Table, Typography } fr
 import { DownloadOutlined, FileExcelOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { appURL, platformRequest } from '../api';
 import { useAuth } from '../Auth';
+import { WorkbookEditor } from '../components/WorkbookEditor';
 import { UserGuide } from '../components/UserGuide';
 import { navigate } from '../navigation';
 import { usePreferences } from '../ui/preferences';
@@ -37,7 +38,7 @@ export default function PersonalFiles({id}:{id?:string}){
  <Button onClick={()=>navigate('database')}>{t('数据库工作区')}</Button>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}
  <span className="personal-spacer"/>{portal&&<Button href={portal} target="_blank" rel="noreferrer">{t('文档中心')}</Button>}<UserGuide/><span>{user.name||user.username}</span><Button onClick={logout}>{t('退出')}</Button></header>
  {error&&<Alert type="error" showIcon title={t(error)} action={<Button onClick={()=>setRefresh(n=>n+1)}>{t('刷新')}</Button>}/>}
- {id?(current?<><div className="personal-file-toolbar"><Button onClick={()=>navigate('files')}>{t('返回我的文件')}</Button><span>{t('打开时版本')} {current.revision}</span><Button href={current.url} target="_blank" rel="noreferrer">{t('在文档中心打开')}</Button><Button href={appURL(api+'/'+id+'/download')}>{t('下载已存版本')}</Button></div><iframe className="personal-sheet-host" title={t('在线表格')} src={current.url} allowFullScreen referrerPolicy="no-referrer"/></>:loading?<Spin/>:<Button onClick={()=>navigate('files')}>{t('返回我的文件')}</Button>):
+ {id?(current?<><div className="personal-file-toolbar"><Button onClick={()=>navigate('files')}>{t('返回我的文件')}</Button><span>{t('打开时版本')} {current.revision}</span><Button href={window.location.href} target="_blank" rel="noreferrer">{t('在新窗口打开')}</Button><Button href={appURL(api+'/'+id+'/download')}>{t('下载已存版本')}</Button></div><WorkbookEditor key={id} id={id} onError={setError}/></>:loading?<Spin/>:<Button onClick={()=>navigate('files')}>{t('返回我的文件')}</Button>):
  <section className="personal-file-list"><div className="personal-file-toolbar"><Typography.Title level={2}>{t('我的文件')}</Typography.Title>
  <span className="personal-spacer"/><Button type="primary" icon={<PlusOutlined/>} disabled={busy} onClick={()=>setName(t('未命名表格'))}>{t('新建表格')}</Button>
  <Button icon={<UploadOutlined/>} loading={busy} onClick={()=>input.current?.click()}>{t('上传文件')}</Button>

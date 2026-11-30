@@ -61,16 +61,15 @@ docker run -d --name datascope \
 
 ### 我的文件与 document-hub
 
-启用后，普通用户从「我的文件」进入个人 Excel 文件列表。DataScope 使用当前用户的统一登录 JWT 调用 document-hub 的 `/api/v1/me`、文档列表、新建、上传、版本和下载接口；网页嵌入文档中心的 `/documents/{id}` 编辑页。工作簿、权限、历史版本及 ONLYOFFICE 保存回调均由 document-hub 管理。
+启用后，普通用户从「我的文件」进入个人 Excel 文件列表。DataScope 使用当前用户的统一登录 JWT 调用 document-hub 的 `/api/v1/me`、文档列表、新建、上传、版本和下载接口；后端向文档中心申请签名编辑配置，网页使用该配置打开在线工作簿。工作簿、权限、历史版本及 ONLYOFFICE 保存回调均由 document-hub 管理。
 
 | 环境变量 | 用途 |
 |---|---|
 | `DOCUMENT_HUB_ENABLED` | 设为 `true` 启用内网默认地址，设为 `false` 关闭。也可单独配置下方服务地址以启用。 |
 | `DOCUMENT_HUB_BASE_URL` | DataScope 后端可访问的文档服务源地址。内网默认 `https://document.gtjaqh.net`，与 aiagent-gateway、knowledge-hub 生产配置一致。 |
 | `DOCUMENT_HUB_PUBLIC_ORIGIN` | 浏览器使用的文档中心源地址，默认同上。 |
-| `DOCUMENT_HUB_AUTH_COOKIE_NAME` | 统一登录签发的用户 JWT Cookie 名，默认 `external_user_session`，须对应 document-hub 的 `AUTH_COOKIE_NAME`。 |
 
-将 DataScope 的浏览器源地址加入 document-hub 的 `EDITOR_EMBED_ORIGINS`。两站须能收到同一用户的 SSO Cookie，通常部署在同一站点的受信子域并通过 HTTPS 访问。DataScope 仅向配置的后端发送该 JWT，使用 Bearer 方式校验文档用户，OIDC 绑定账号核对 issuer/subject，其他平台账号核对用户名。文档中心需启用实名模式并准入该用户。只有 DataScope 本地登录会话时，页面提示统一登录。使用 document-hub 配套的 DocumentServer 镜像及插件。可在文档中心新窗口打开编辑页检查部署或嵌入配置。
+DataScope 将统一登录授权码换得的用户 access token 保存在对应的服务端会话中，以 Bearer 调用文档中心。文档中心需接受该令牌的签发方、受众和用户身份。浏览器只需登录 DataScope，并能访问文档中心编辑配置指定的 DocumentServer。旧会话、本地密码登录或令牌失效时需要重新统一登录。注销或平台会话失效后，原会话无法继续申请编辑配置。
 
 首次使用 `ADMIN_USERNAME`（默认 `admin`）与配置的 `ADMIN_PASSWORD` 登录。密码使用带随机盐的 PBKDF2-SHA256 保存。初始化完成后，这两个环境变量不会覆盖已有账号；密码通过用户管理重置。后台会话使用 HttpOnly、SameSite Cookie，密码重置和用户禁用会撤销会话，旧 OAuth JWT 也会失效。
 

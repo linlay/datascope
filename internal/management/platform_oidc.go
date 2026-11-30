@@ -190,6 +190,7 @@ func (c PlatformOIDCConfig) Endpoints(ctx context.Context) (OIDCEndpoints, error
 }
 
 type oidcIdentity struct {
+	AccessToken                     string `json:"-"`
 	issuer, subject, username, name string
 }
 
@@ -217,8 +218,9 @@ func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	var response struct {
-		IDToken string `json:"id_token"`
-		Error   string `json:"error"`
+		IDToken     string `json:"id_token"`
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
 	}
 	if err := oidcJSON(req, &response); err != nil {
 		return oidcIdentity{}, fmt.Errorf("OIDC 授权码换取令牌失败：%w", err)
@@ -264,7 +266,7 @@ func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code
 		username = claimString(claims[c.UsernameClaim])
 	}
 	name, _ := claims["name"].(string)
-	return oidcIdentity{issuer: c.Issuer, subject: sub, username: username, name: strings.TrimSpace(name)}, nil
+	return oidcIdentity{AccessToken: response.AccessToken, issuer: c.Issuer, subject: sub, username: username, name: strings.TrimSpace(name)}, nil
 }
 
 // ResolveOIDCUser binds a verified subject once. The immediate transaction

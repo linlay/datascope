@@ -24,8 +24,8 @@ const personalFilesPath = "/api/personal-files"
 var hubDocumentID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type documentHub struct {
-	base, public, cookie string
-	client               *http.Client
+	base, public string
+	client       *http.Client
 }
 
 func hubOrigin(raw string) string {
@@ -48,11 +48,7 @@ func newDocumentHub() *documentHub {
 	if os.Getenv("DOCUMENT_HUB_ENABLED") == "false" {
 		base = ""
 	}
-	cookie := os.Getenv("DOCUMENT_HUB_AUTH_COOKIE_NAME")
-	if cookie == "" {
-		cookie = "external_user_session"
-	}
-	return &documentHub{base: base, public: public, cookie: cookie, client: &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &documentHub{base: base, public: public, client: &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 func (h *documentHub) enabled() bool { return h.base != "" && h.public != "" }
 
@@ -89,7 +85,7 @@ func (h *documentHub) call(ctx context.Context, token, method, path, ct string, 
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&msg)
 		status := resp.StatusCode
 		if status == 401 {
-			status = 403
+			return nil, hubStatus{403, "文档中心未接受当前登录凭据，请重新统一登录或联系管理员检查令牌配置"}
 		}
 		if status < 400 || status >= 500 {
 			status = 502
@@ -109,23 +105,21 @@ func (h *documentHub) readJSON(ctx context.Context, token, method, path, ct stri
 	defer resp.Body.Close()
 	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
 }
-func (h *documentHub) serve(w http.ResponseWriter, r *http.Request, user management.User, m *management.Store) {
+func (h *documentHub) serve(w http.ResponseWriter, r *http.Request, user management.User, m *management.Store, token string) {
 	if !h.enabled() {
 		writeJSON(w, 503, map[string]string{"error": "尚未配置 document-hub 文档服务"})
 		return
 	}
-	cookie, err := r.Cookie(h.cookie)
-	if err != nil || cookie.Value == "" {
-		writeJSON(w, 403, map[string]string{"error": "请使用与文档中心相同的统一登录账号", "portal": h.public})
+	if token == "" {
+		writeJSON(w, 403, map[string]string{"error": "请通过统一登录重新登录 DataScope 以访问我的文件", "portal": h.public})
 		return
 	}
 	ctx := r.Context()
-	token := cookie.Value
 	var me struct {
 		Anonymous bool
 		User      struct{ Issuer, Subject, Username string }
 	}
-	err = h.readJSON(ctx, token, "GET", "me", "", nil, &me)
+	err := h.readJSON(ctx, token, "GET", "me", "", nil, &me)
 	if err == nil {
 		matched := me.User.Username == user.Username
 		if user.OIDCBound {
@@ -212,10 +206,21 @@ func (h *documentHub) files(w http.ResponseWriter, r *http.Request, token string
 		return nil
 	}
 	parts := strings.Split(strings.TrimPrefix(tail, "/"), "/")
-	if r.Method != "GET" || len(parts) != 2 || !hubDocumentID.MatchString(parts[0]) {
+	if len(parts) != 2 || !hubDocumentID.MatchString(parts[0]) {
 		return hubStatus{404, "找不到文件"}
 	}
 	path := "documents/" + parts[0]
+	if r.Method == http.MethodPost && parts[1] == "editor-config" {
+		var config json.RawMessage
+		if err := h.readJSON(ctx, token, "POST", path+"/editor-config", "application/json", strings.NewReader("{}"), &config); err != nil {
+			return err
+		}
+		writeJSON(w, 200, config)
+		return nil
+	}
+	if r.Method != http.MethodGet {
+		return hubStatus{405, "请求方式无效"}
+	}
 	switch parts[1] {
 	case "open":
 		// A version lookup confirms the caller's current ACL before opening the Hub editor.

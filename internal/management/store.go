@@ -319,6 +319,7 @@ func (s *Store) ResetPassword(ctx context.Context, id int64, password string) er
 }
 
 type session struct {
+	accessToken  string
 	UserID       int64
 	Version      int64
 	Resource     string
@@ -332,12 +333,12 @@ func (s *Store) NewSession(ctx context.Context, u User, resource string, duratio
 	if e != nil {
 		return "", e
 	}
-	return s.NewSessionForPolicy(ctx, u, resource, duration, p, 0)
+	return s.NewSessionForPolicy(ctx, u, resource, duration, p, 0, "")
 }
 
 // NewSessionForPolicy binds the session to the revision used at authentication, including when
 // the administrator changes that revision during an external token exchange.
-func (s *Store) NewSessionForPolicy(ctx context.Context, u User, resource string, duration time.Duration, p ResolvedAuth, oidcRevision int) (string, error) {
+func (s *Store) NewSessionForPolicy(ctx context.Context, u User, resource string, duration time.Duration, p ResolvedAuth, oidcRevision int, accessToken string) (string, error) {
 	current, e := s.User(ctx, u.ID)
 	if e != nil || !current.Active || current.AuthVersion != u.AuthVersion {
 		return "", ErrDenied
@@ -356,11 +357,17 @@ func (s *Store) NewSessionForPolicy(ctx context.Context, u User, resource string
 		s.mu.Unlock()
 		return "", errors.New("会话数量已达到上限，请稍后重试")
 	}
-	s.sessions[tokenHash(token)] = session{UserID: u.ID, Version: u.AuthVersion, Resource: resource, Expires: time.Now().Add(duration).Unix(), Policy: p.Fingerprint(), OIDCRevision: oidcRevision}
+	s.sessions[tokenHash(token)] = session{accessToken: accessToken, UserID: u.ID, Version: u.AuthVersion, Resource: resource, Expires: time.Now().Add(duration).Unix(), Policy: p.Fingerprint(), OIDCRevision: oidcRevision}
 	s.mu.Unlock()
 	return token, nil
 }
 func (s *Store) Session(ctx context.Context, token, resource string) (User, error) {
+	u, _, err := s.SessionIdentity(ctx, token, resource)
+	return u, err
+}
+
+// SessionIdentity returns the upstream credential only after validating the platform session.
+func (s *Store) SessionIdentity(ctx context.Context, token, resource string) (User, string, error) {
 	s.mu.Lock()
 	r, ok := s.sessions[tokenHash(token)]
 	if !ok || r.Expires <= time.Now().Unix() {
@@ -368,23 +375,23 @@ func (s *Store) Session(ctx context.Context, token, resource string) (User, erro
 	}
 	s.mu.Unlock()
 	if !ok || r.Resource != resource || r.Expires <= time.Now().Unix() {
-		return User{}, ErrDenied
+		return User{}, "", ErrDenied
 	}
 	p, e := s.ResolveAuth(ctx, "API", "platform")
 	if e != nil || p.Fingerprint() != r.Policy {
-		return User{}, ErrDenied
+		return User{}, "", ErrDenied
 	}
 	if r.OIDCRevision != 0 {
 		var revision int
 		if err := s.DB.QueryRowContext(ctx, "SELECT REVISION_ FROM PLATFORM_OIDC_SETTING WHERE ID_=1").Scan(&revision); err != nil || revision != r.OIDCRevision {
-			return User{}, ErrDenied
+			return User{}, "", ErrDenied
 		}
 	}
 	u, e := s.User(ctx, r.UserID)
 	if e != nil || !u.Active || u.AuthVersion != r.Version {
-		return User{}, ErrDenied
+		return User{}, "", ErrDenied
 	}
-	return u, nil
+	return u, r.accessToken, nil
 }
 func (s *Store) Logout(ctx context.Context, token string) error {
 	s.mu.Lock()

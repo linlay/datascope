@@ -56,7 +56,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 				return
 			}
 			account := params.Get("account")
-			json.NewEncoder(w).Encode(map[string]string{"id_token": sign(map[string]any{"iss": issuer, "aud": "console", "sub": "subject-" + account, "staffuserid": account, "name": "Employee " + account, "nonce": params.Get("nonce")}, "RS256")})
+			json.NewEncoder(w).Encode(map[string]string{"access_token": "reader-delegated-credential", "id_token": sign(map[string]any{"iss": issuer, "aud": "console", "sub": "subject-" + account, "staffuserid": account, "name": "Employee " + account, "nonce": params.Get("nonce")}, "RS256")})
 		default:
 			http.NotFound(w, r)
 		}
@@ -64,6 +64,22 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	defer provider.Close()
 	issuer = provider.URL + "/tenant"
 
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer reader-delegated-credential" || r.Header.Get("Cookie") != "" {
+			t.Error("expected only delegated access token at document hub")
+		}
+		switch r.URL.Path {
+		case "/api/v1/me":
+			json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"issuer": issuer, "subject": "subject-reader", "username": "reader"}})
+		case "/api/v1/documents":
+			w.Write([]byte(`{"items":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer hub.Close()
+	t.Setenv("DOCUMENT_HUB_BASE_URL", hub.URL)
+	t.Setenv("DOCUMENT_HUB_ENABLED", "true")
 	h := adminapi.PlatformHandler(f.app, http.NotFoundHandler())
 	server := httptest.NewServer(http.StripPrefix("/datascope", h))
 	defer server.Close()
@@ -144,6 +160,8 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	if user.ID != f.reader.ID || user.SystemAdmin || user.Source != "platform" || !user.OIDCBound {
 		t.Fatal(user)
 	}
+	check(oidc, "/api/personal-files", 200)
+	check(local, "/api/personal-files", 403)
 	if status, _ := request(t, oidc, "POST", base+"/api/auth/logout", map[string]any{}); status != 200 {
 		t.Fatal("OIDC logout", status)
 	}

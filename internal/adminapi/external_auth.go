@@ -260,6 +260,7 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 			http.Error(w, exchangeErr.Error(), http.StatusUnauthorized)
 			return
 		}
+		accessToken = identity.AccessToken
 		u, err = m.ResolveOIDCUser(r.Context(), config, identity)
 		if errors.Is(err, management.ErrOIDCUsername) {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
@@ -285,7 +286,7 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 			http.Error(w, "企业身份尚未获得平台访问权限", 403)
 			return
 		}
-		if err := setWebSession(w, r, s.app, u, current, flow.OIDCRevision); err != nil {
+		if err := setWebSession(w, r, s.app, u, current, flow.OIDCRevision, accessToken); err != nil {
 			platformError(w, err)
 			return
 		}
