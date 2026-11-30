@@ -18,9 +18,11 @@ In the database workspace, regular users see their own organizations and authori
 
 ## My files
 
-When the document center is enabled, regular users land on **My files**. With a matching SSO identity, the list shows the Excel workbooks you own in document-hub. Choose **New spreadsheet** and enter a title, or **Upload file** and choose an `.xlsx` file up to 20 MiB. The online editor opens the workbook. Select its name to resume editing. The document center handles formulas, saves and versions. **Download saved version** retrieves the latest persisted workbook. **Open in new window** opens the editor in a new window.
+With direct editing enabled, local and SSO accounts can use **My files**. Each workbook belongs to the signed-in user's personal space. Choose **New spreadsheet** and enter a title, or **Upload file** to select an `.xlsx` up to 20 MiB. Open a workbook by name, edit and save, then return to the list. After the saved time updates, reopen or download the saved workbook. To bring an existing document center file into your personal space, download it and upload it here.
 
-In the database workspace, **Add database → Upload file** imports spreadsheet values into SQLite for queries and MCP. Online workbooks and imported databases are saved separately. Sign in to DataScope with SSO to edit. For older sessions, password sign-ins or expired credentials, sign out and sign in again with SSO. If the document center still rejects your identity, contact your administrator to check the account and token settings.
+In document center mode, regular users land on **My files**. With a matching SSO identity, the list shows the Excel workbooks you own in document-hub. Choose **New spreadsheet** and enter a title, or **Upload file** and choose an `.xlsx` file up to 20 MiB. The online editor opens the workbook. Select its name to resume editing. The document center handles formulas, saves and versions. **Download saved version** retrieves the latest persisted workbook. **Open in new window** opens the editor in a new window.
+
+In the database workspace, **Add database → Upload file** imports spreadsheet values into SQLite for queries and MCP. Online workbooks and imported databases are saved separately. Document center mode uses DataScope SSO. For older sessions, password sign-ins or expired credentials, sign out and sign in again with SSO. If the document center still rejects your identity, contact your administrator to check the account and token settings.
 
 ## Getting started
 

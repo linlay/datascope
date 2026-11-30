@@ -24,6 +24,8 @@ type webUser struct {
 func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 	m := app.Management
 	files := newDocumentHub()
+	direct := newWorkbookOffice(m)
+	filesEnabled := direct != nil || files.enabled()
 	limiter := rate.NewLimiter(2, 10)
 	external := newExternalAuth(app)
 	confirmation := ActionConfirmationHandler(app)
@@ -44,6 +46,10 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if direct != nil && strings.HasPrefix(r.URL.Path, workbookServicePath) {
+			direct.service(w, r)
+			return
+		}
 		ctx := audit.With(r.Context(), audit.Metadata{RequestID: audit.From(r.Context()).RequestID, Source: "web", Tool: r.URL.Path})
 		r = r.WithContext(ctx)
 		if r.URL.Path == "/api/auth/login" && r.Method == "POST" {
@@ -91,7 +97,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				platformError(w, e)
 				return
 			}
-			writeJSON(w, 200, webUser{u, files.enabled()})
+			writeJSON(w, 200, webUser{u, filesEnabled})
 			return
 		}
 		token := ""
@@ -109,11 +115,15 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		ctx = guard.WithUser(audit.With(ctx, meta), u)
 		r = r.WithContext(ctx)
 		if r.URL.Path == personalFilesPath || strings.HasPrefix(r.URL.Path, personalFilesPath+"/") {
-			files.serve(w, r, u, m, accessToken)
+			if direct != nil {
+				direct.personal(w, r, u)
+			} else {
+				files.serve(w, r, u, m, accessToken)
+			}
 			return
 		}
 		if r.URL.Path == "/api/auth/me" && r.Method == "GET" {
-			writeJSON(w, 200, webUser{u, files.enabled()})
+			writeJSON(w, 200, webUser{u, filesEnabled})
 			return
 		}
 		if r.URL.Path == "/api/auth/logout" && r.Method == "POST" {
