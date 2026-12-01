@@ -220,26 +220,11 @@ HMAC 需要管理存储，首次启用时使用逐库私有 `credentials.key` �
 
 ## 每个数据库独立的业务认证
 
-业务 MCP 对应 Platform 的 `none`、`mcp`、`oneid`、`token` 四种接入模式，配置与示例见 [业务 MCP 认证](docs/business-authentication.md)。企业 SSO 使用 `OAUTH` / `mcp`，跳转 SSO 登录后使用访问令牌；企业 OneID 使用 `ONEID` / `oneid`，客户端直接发送自身的 ID Token。全局提供方可由业务库引用，也可使用本库独立配置。普通账号支持平台账号、逐库演示账号、企业账号验证接口；OAuth 支持演示与企业提供方。平台管理登录继续使用普通账号或企业 OAuth。
+业务 MCP 对应 Platform 的 `none`、`mcp`、`oneid`、`token` 四种接入模式，配置与示例见 [业务 MCP 认证](docs/business-authentication.md)。企业 SSO 使用 `OAUTH` / `mcp`，跳转 SSO 登录后使用访问令牌；企业 OneID 使用 `ONEID` / `oneid`，客户端直接发送自身的 ID Token。全局提供方可由业务库引用，也可使用本库独立配置。单库支持企业账号验证接口和企业 OAuth 提供方。平台管理登录继续使用普通账号或企业 OAuth。
 
 OneID 验签支持 JWKS 地址或直接导入／粘贴 RSA `publickey.pem`，两者二选一。企业身份字段直接作为业务库员工编号；姓名读取 Token 的 `name`，数据范围继续由本库行权限决定。
 
-演示账号的兼容 `authentication` 配置用于设置登录页名称和员工目录校验：
-
-```json
-{"authentication":{"type":"local","label":"证券 demo 员工认证","employee_directory":true}}
-```
-
-- `local`：DataScope 模拟当前数据库的员工认证。账号单独存入当前库 `management/account.yml`，以 `(DATABASE_ID_, USERNAME_)` 隔离，密码独立哈希；业务库仍只读，不要求业务库自行提供账号表。未填写 `authentication` 时也使用独立业务账号，初始账号为空。
-- `employee_directory: true`：额外校验当前业务库 `employees` 目录的工号、员工编号与在职状态，适用于证券 demo。其他数据库通常关闭，由其业务账号绑定对应 SQL 策略需要的业务身份编号。
-
-平台管理员可以为每个数据库分别创建、停用业务账号、设置业务能力或重置密码，也可以通过管理 MCP 的 `business_account.list/save` 操作维护。业务账号可获得 `query`、`action`、`knowledge.read` 和单独授予的 `raw_query`；它不能登录管理后台或调用管理 MCP。管理业务账号及修改认证设置仅限平台管理员。
-
-使用本库业务账号 OAuth 时，每个数据库有独立 issuer：`{OAUTH_ISSUER}/auth/databases/{database_id}`。业务 MCP 的资源发现元数据返回该 issuer，客户端随后发现其授权、注册、令牌端点并跳转该数据库的员工登录页。企业 SSO 模式则返回配置的企业 issuer，由客户端发现并跳转企业 SSO；OneID 不发布浏览器授权服务器元数据。管理 MCP 默认使用平台根 issuer，企业 OAuth 模式下使用配置的企业 issuer。旧客户端仍从根授权入口发起本库业务账号授权时，会跳转相应数据库的员工认证入口。
-
-令牌绑定精确 MCP resource、数据库账号域、账号版本和认证配置版本；密码重置、账号停用、业务能力或身份变更、认证设置变更都会使旧令牌和刷新凭据失效。修改认证设置后需在客户端重新授权连接器。相同工号可以存在于两个数据库甚至平台用户中，三个账号分别认证。
-
-服务启动不创建演示员工账号。业务账号通过管理控制台、管理 MCP 或显式的声明式配置导入创建。平台账号仅用于管理后台和管理 MCP；业务 MCP 不接受平台账号或平台令牌。
+数据库默认使用空间鉴权。个人 Token、OneID 和企业 SSO 按成员的数据库授权访问；匿名和共享 API Key 仅获得空间服务身份的显式授权。
 
 ## 两类 MCP
 
@@ -317,11 +302,11 @@ SELECT 直接调用 query，使用当前数据库的表、字段与行权限。�
 
 管理变更提交后投递审计事件；事件 ID 去重。数据库配置、账号与知识保留当前 revision 用于并发保存检查，不再生成配置历史版本。审计写入失败会记录服务端警告和丢弃计数；进程异常退出时队列中的事件可能丢失。Action 幂等回执只保存在 MCP 进程内存，API 通过本地 Unix socket 访问同一运行实例的回执；同一实例存活期间防重复，MCP 重启后全部清空，独立实例不共享。重启后重试旧 request_id 可能重新执行，必须先核对业务数据。当前不自动删除审计，备份和保留周期由部署方安排。
 
-## 组织升级与授权核对
+## 空间升级与授权核对
 
 先停止 API 与 MCP，备份完整数据目录。在一致性副本运行 `go run ./cmd/migrate-state -data-dir <备份目录> -preview-organizations`，保存输出用于核对源 ID、逐人权限与业务身份绑定。设置 `DATASCOPE_LEGACY_OWNER` 为目标系统管理员用户名，在副本上启动新版后运行相同的只读命令，两次清单应一致。确认团队所有者和普通成员分别可见的入口，再切换正式服务。需要回滚时同时恢复旧服务版本及停服时的完整数据目录。
 
-组织配置参数、登记配额与网络库登记步骤见[用户手册](web/src/help/guide.zh-CN.md)。
+空间配置参数、登记配额与网络库登记步骤见[用户手册](web/src/help/guide.zh-CN.md)。
 
 ## 旧版本迁移与备份
 
@@ -338,11 +323,11 @@ API 与 MCP 在同机共享目录，读写使用文件锁；配置提交通过�
 
 证券演示数据库仍支持客户、资金账户、证券账户、交易与持仓等权限改写。结构和说明见 [DDL](examples/securities/schema.sqlite.sql)、[数据字典](examples/securities/docs/data-dictionary.md)、[业务权限说明](examples/securities/docs/permissions.md)。已有大库可用 [缩减脚本](examples/securities/README.md#缩减已有数据库)先备份，再保留最近 20 个交易日的持仓和资金日结；增加 `--trim-ledgers --preserve-account 880000001186` 可同步裁剪旧交易流水，保留关键回归账户历史，本地实测约 47.32 MiB（49.62 MB）。全部客户、账户及权限关系保留，成交统计按明确日期窗口计算。当前本地保留证券、区域销售、高校教务、渠道与社交媒体运营四个演示数据库；每个库的“使用说明”提供自然语言问题、连续追问、角色视角及受控操作说明。商店源码只作为历史开发与测试样例保留，见 [商店示例](examples/shop/README.md)。
 
-分地区销售示例提供 26 张业务表及中文注释，覆盖 7 个大区、24 个月、5 万订单与 15 万条订单明细。`make init-regional-sales` 用 Python 生成 SQLite；设置 `DATASCOPE_EXAMPLE_PASSWORD` 后运行 `make check-example EXAMPLE=regional-sales`、`make import-example EXAMPLE=regional-sales`，由通用导入器加载静态 YAML 配置。完整说明见 [地区销售示例](examples/regional-sales/README.md)。
+分地区销售示例提供 26 张业务表及中文注释，覆盖 7 个大区、24 个月、5 万订单与 15 万条订单明细。`make init-regional-sales` 用 Python 生成 SQLite；运行 `make check-example EXAMPLE=regional-sales`、`make import-example EXAMPLE=regional-sales`，由通用导入器加载静态 YAML 配置。完整说明见 [地区销售示例](examples/regional-sales/README.md)。
 
-高校教务示例提供 24 张表、5 个学院、10 个专业、1,000 名学生、80 名教师及两个学期的选课、成绩、考勤和考试安排。`make init-academic` 创建约 14 MiB 的虚构数据；五类角色权限和五个需确认的 Action 覆盖选退课、评分、发布与调教室。生成器检查校历、先修学分、重修、容量和师生教室时间冲突。设置 `DATASCOPE_EXAMPLE_PASSWORD` 后可显式运行 `make check-example EXAMPLE=academic`、`make import-example EXAMPLE=academic`。完整口径和边界见 [高校教务示例](examples/academic/README.md)。
+高校教务示例提供 24 张表、5 个学院、10 个专业、1,000 名学生、80 名教师及两个学期的选课、成绩、考勤和考试安排。`make init-academic` 创建约 14 MiB 的虚构数据；五类角色权限和五个需确认的 Action 覆盖选退课、评分、发布与调教室。生成器检查校历、先修学分、重修、容量和师生教室时间冲突。可显式运行 `make check-example EXAMPLE=academic`、`make import-example EXAMPLE=academic`。完整口径和边界见 [高校教务示例](examples/academic/README.md)。
 
-渠道与社交媒体运营示例提供 25 张表，覆盖双品牌、4 个模拟平台、12 个账号、600 个选题和 1,600 次发布任务。`make init-channel-operations` 创建约 22 MiB 的数据，包含平台内容改编、发布流程、指标缺失和累计修订、推广成本、七天最后点击归因及评论处置。六类角色权限和六个需确认的本地 Action 验证协作与账号授权；所有发布、回复均为本地模拟。设置 `DATASCOPE_EXAMPLE_PASSWORD` 后可运行 `make check-example EXAMPLE=channel-operations`、`make import-example EXAMPLE=channel-operations`。详见 [渠道运营示例](examples/channel-operations/README.md)。
+渠道与社交媒体运营示例提供 25 张表，覆盖双品牌、4 个模拟平台、12 个账号、600 个选题和 1,600 次发布任务。`make init-channel-operations` 创建约 22 MiB 的数据，包含平台内容改编、发布流程、指标缺失和累计修订、推广成本、七天最后点击归因及评论处置。六类角色权限和六个需确认的本地 Action 验证协作与账号授权；所有发布、回复均为本地模拟。可运行 `make check-example EXAMPLE=channel-operations`、`make import-example EXAMPLE=channel-operations`。详见 [渠道运营示例](examples/channel-operations/README.md)。
 
 ```sh
 make test          # 连接器 VIEW 回归测试 + Go 全部测试 + 前端 TypeScript 检查
@@ -374,7 +359,7 @@ make build         # 服务、通用配置导入器、迁移工具与前端构�
 - 变量类型为 string、integer、number、date（`YYYY-MM-DD`）和 boolean，每个变量必须有 `default`；`options` 以下拉框展示可选值。
 - 视图打开后立即用默认值填入 SQL 并通过 `query` 工具执行；用户修改变量后重新填写并查询。输入留空表示使用默认值，“恢复默认”清除全部修改。修改的值不保存，历史中只保留原始块。
 - 视图按类型生成 SQL 字面量：字符串加单引号并转义，负数加括号，布尔写为 1/0；占位符不能写在引号或注释里，未声明的占位符直接报错。最终 SQL 仍由服务端解析并按权限改写，视图只调用 `query`，不使用 `raw_query`。
-- 数据库需启用 `query` 工具，并在该数据库的独立业务账号域中为员工账号配置业务身份。连接器 ID 当前为默认库的 `datascope`；按库拼装的连接器下载尚未提供。
+- 数据库需启用 `query` 工具，并为成员配置数据库权限和行权限身份。连接器 ID 当前为默认库的 `datascope`；按库拼装的连接器下载尚未提供。
 
 网络数据源支持同一连接、允许 Schema 范围内的跨 Schema JOIN，包含 MySQL、Oracle、PostgreSQL、达梦、OceanBase（MySQL 模式）。数据库管理分别配置默认 Schema（可空）和允许范围，查询管理选择登记表、配置开放权限。所有网络表使用 Schema＋表名标识；Oracle Service name 仍必填。网络源只为所选表读取完整结构，已登记网络表目录按页显示；SQLite 保持原有单库发现与查询行为。详情见 [数据源配置](docs/databases.md#schema-范围与选表) 和 [跨 Schema 验收](docs/schema-join-acceptance.md)。
 

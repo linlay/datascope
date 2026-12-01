@@ -31,7 +31,7 @@ func Install(ctx context.Context, app *application.Service, path, password strin
 		return nil, err
 	}
 	b.Database.Path = path
-	if _, err = configbundle.Import(ctx, app, b, password, false); err != nil {
+	if _, err = configbundle.Import(ctx, app, b, false); err != nil {
 		return nil, err
 	}
 	return app.Catalog.Get(b.Database.ID)

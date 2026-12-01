@@ -91,7 +91,7 @@ func TestDatabaseOwnedAndGlobalAuthenticationSources(t *testing.T) {
 	}
 	otherPolicy, err := f.m.ResolveAuth(f.ctx, "DATABASE", "other")
 	must(t, err)
-	if otherPolicy.Provider.Type != "DEMO_OAUTH" {
+	if otherPolicy.Policy.Mode != "SPACE" {
 		t.Fatal("another database was changed")
 	}
 	_, err = f.m.Session(f.ctx, sessionToken, "web")

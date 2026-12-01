@@ -10,7 +10,6 @@
 
 ```sh
 make init-supply-chain-demo
-# 设置 DATASCOPE_EXAMPLE_PASSWORD（至少 12 字符）后：
 make check-example EXAMPLE=sales-transactions
 make check-example EXAMPLE=warehouse-fulfillment
 make import-example EXAMPLE=sales-transactions

@@ -174,26 +174,11 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 			return
 		}
 		if spaceLocal {
-			platformError(w, fmt.Errorf("请在组织设置中签发个人 Token"))
+			platformError(w, fmt.Errorf("请在空间设置中签发个人 Token"))
 			return
 		}
 		endpoint = base + "/auth/databases/" + url.PathEscape(id) + "/token"
 		body, _ = json.Marshal(map[string]string{"username": in.Username, "password": in.Password, "resource": resource})
-	case "oauth_register":
-		if p.Provider.Type != "DEMO_OAUTH" {
-			platformError(w, management.ErrDenied)
-			return
-		}
-		endpoint = issuer + "/oauth/register"
-		body, _ = json.Marshal(map[string]any{"client_name": "DataScope Action workbench", "redirect_uris": []string{redirect}, "token_endpoint_auth_method": "none"})
-	case "oauth_token":
-		if p.Provider.Type != "DEMO_OAUTH" {
-			platformError(w, management.ErrDenied)
-			return
-		}
-		endpoint = issuer + "/oauth/token"
-		contentType = "application/x-www-form-urlencoded"
-		body = []byte(url.Values{"grant_type": {"authorization_code"}, "code": {in.Code}, "client_id": {in.ClientID}, "code_verifier": {in.Verifier}, "redirect_uri": {redirect}, "resource": {resource}}.Encode())
 	default:
 		platformError(w, management.ErrDenied)
 		return

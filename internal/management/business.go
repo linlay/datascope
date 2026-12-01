@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 )
 
 // BusinessAccount is a space identity projected onto a single source grant.
@@ -37,7 +36,7 @@ type SpaceAccount struct {
 }
 
 func (s *Store) SpaceAccounts(ctx context.Context, org string) ([]SpaceAccount, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT ID_,USERNAME_,NAME_,ACTIVE_,VERSION_, EXISTS(SELECT 1 FROM SPACE_SERVICE_IDENTITY WHERE ACCOUNT_=SPACE_ACCOUNT.ID_) FROM SPACE_ACCOUNT WHERE ORG_=? ORDER BY USERNAME_", org)
+	rows, err := s.DB.QueryContext(ctx, "SELECT ID_,USERNAME_,NAME_,ACTIVE_,VERSION_, EXISTS(SELECT 1 FROM SPACE_SERVICE_IDENTITY WHERE ACCOUNT_=SPACE_ACCOUNT.ID_) FROM SPACE_ACCOUNT WHERE ORG_=? AND ID_ IN (SELECT ACCOUNT_ FROM SPACE_SERVICE_IDENTITY) ORDER BY USERNAME_", org)
 	if err != nil {
 		return nil, err
 	}
@@ -51,41 +50,6 @@ func (s *Store) SpaceAccounts(ctx context.Context, org string) ([]SpaceAccount, 
 		out = append(out, a)
 	}
 	return out, rows.Err()
-}
-
-func saveSpaceAccount(ctx context.Context, tx *sql.Tx, org string, a SpaceAccount, password string) (int64, error) {
-	if strings.TrimSpace(a.Username) == "" || len(a.Username) > 128 || strings.TrimSpace(a.Name) == "" {
-		return 0, errors.New("需要空间账号和姓名")
-	}
-	hash := ""
-	if password != "" || a.Revision == 0 {
-		if len(password) < 6 {
-			return 0, errors.New("密码至少 6 字符")
-		}
-		var err error
-		hash, err = passwordHash(password)
-		if err != nil {
-			return 0, err
-		}
-	}
-	var id int64
-	if a.Revision == 0 {
-		err := tx.QueryRowContext(ctx, "INSERT INTO SPACE_ACCOUNT(ORG_,USERNAME_,NAME_,HASH_,ACTIVE_) VALUES(?,?,?,?,?) RETURNING ID_", org, a.Username, a.Name, hash, a.Active).Scan(&id)
-		return id, err
-	}
-	err := tx.QueryRowContext(ctx, "UPDATE SPACE_ACCOUNT SET NAME_=?,ACTIVE_=?,HASH_=COALESCE(NULLIF(?,''),HASH_),VERSION_=VERSION_+1 WHERE ORG_=? AND USERNAME_=? AND VERSION_=? AND ID_ NOT IN (SELECT ACCOUNT_ FROM SPACE_SERVICE_IDENTITY) RETURNING ID_", a.Name, a.Active, hash, org, a.Username, a.Revision).Scan(&id)
-	return id, err
-}
-
-func (s *Store) SaveSpaceAccount(ctx context.Context, org string, a SpaceAccount, password string) error {
-	return s.Change(ctx, "space_account.save", "", map[string]any{"organization_id": org, "username": a.Username, "active": a.Active}, func(tx *sql.Tx) error {
-		id, err := saveSpaceAccount(ctx, tx, org, a, password)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE SPACE_SOURCE_GRANT SET VERSION_=VERSION_+1 WHERE ACCOUNT_=?", id)
-		return err
-	})
 }
 
 const grantSelect = `SELECT A.ID_, G.SOURCE_, A.USERNAME_, A.NAME_, G.SUBJECT_, G.PERMISSIONS_, A.ACTIVE_, G.VERSION_
@@ -112,7 +76,7 @@ func (s *Store) BusinessAccounts(ctx context.Context, database string) ([]Busine
 	return s.businessGrants(ctx, " WHERE G.SOURCE_=? ORDER BY A.USERNAME_", database)
 }
 func (s *Store) BusinessAccountsInSpace(ctx context.Context, org, database string) ([]BusinessAccount, error) {
-	return s.businessGrants(ctx, " WHERE A.ORG_=? AND G.SOURCE_=? ORDER BY A.USERNAME_", org, database)
+	return s.businessGrants(ctx, " WHERE A.ORG_=? AND G.SOURCE_=? AND A.ID_ IN (SELECT ACCOUNT_ FROM SPACE_SERVICE_IDENTITY) ORDER BY A.USERNAME_", org, database)
 }
 func (s *Store) SpaceSourceGrants(ctx context.Context, org string, accountID int64) ([]BusinessAccount, error) {
 	return s.businessGrants(ctx, " WHERE A.ORG_=? AND A.ID_=? AND A.ACTIVE_=1 ORDER BY G.SOURCE_", org, accountID)
@@ -132,14 +96,6 @@ func (s *Store) businessGrants(ctx context.Context, where string, args ...any) (
 		out = append(out, a)
 	}
 	return out, rows.Err()
-}
-func (s *Store) AuthenticateBusiness(ctx context.Context, database, username, password string) (BusinessAccount, error) {
-	var hash string
-	err := s.DB.QueryRowContext(ctx, "SELECT A.HASH_ FROM SPACE_ACCOUNT A JOIN ORG_SOURCE O ON O.ORG_=A.ORG_ WHERE O.SOURCE_=? AND A.USERNAME_=? AND A.ACTIVE_=1", database, username).Scan(&hash)
-	if err != nil || !verify(password, hash) {
-		return BusinessAccount{}, ErrDenied
-	}
-	return s.BusinessAccount(ctx, database, username)
 }
 func saveSourceGrant(ctx context.Context, tx *sql.Tx, org string, a BusinessAccount, version int64) error {
 	for _, p := range a.Permissions {
@@ -179,54 +135,13 @@ func checkGrantChange(res sql.Result, err error) error {
 }
 func (s *Store) SaveSourceGrant(ctx context.Context, org string, a BusinessAccount, version int64) error {
 	return s.Change(ctx, "space_source_grant.save", a.DatabaseID, map[string]any{"organization_id": org, "username": a.Username, "permissions": a.Permissions, "business_user_id": a.BusinessUserID}, func(tx *sql.Tx) error {
+		var service bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SPACE_SERVICE_IDENTITY S JOIN SPACE_ACCOUNT A ON S.ACCOUNT_=A.ID_ WHERE S.ORG_=? AND A.USERNAME_=?)", org, a.Username).Scan(&service); err != nil {
+			return err
+		}
+		if !service {
+			return ErrDenied
+		}
 		return saveSourceGrant(ctx, tx, org, a, version)
 	})
-}
-
-// SaveBusinessAccount provisions an identity and its initial grant atomically for
-// configuration imports. Existing identities receive grants through SaveSourceGrant.
-func (s *Store) SaveBusinessAccount(ctx context.Context, a BusinessAccount, password string, version int64) (BusinessAccount, error) {
-	org, err := s.SourceOrganization(ctx, a.DatabaseID)
-	if err != nil {
-		return a, err
-	}
-	if org == LegacyOrganization {
-		if err = s.MigrateOrganizations(ctx); err != nil {
-			return a, err
-		}
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return a, err
-	}
-	defer tx.Rollback()
-	var revision int64
-	var priorHash, priorName string
-	var priorActive bool
-	err = tx.QueryRowContext(ctx, "SELECT VERSION_,HASH_,NAME_,ACTIVE_ FROM SPACE_ACCOUNT WHERE ORG_=? AND USERNAME_=?", org, a.Username).Scan(&revision, &priorHash, &priorName, &priorActive)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return a, err
-	}
-	if revision != 0 && version == 0 && !verify(password, priorHash) {
-		return a, errors.New("空间内已有同名账号，请通过空间账号授权")
-	}
-	identityChanged := password != "" || priorActive != a.Active || priorName != a.Name
-	if revision == 0 || version != 0 && identityChanged {
-		if _, err = saveSpaceAccount(ctx, tx, org, SpaceAccount{Username: a.Username, Name: a.Name, Active: a.Active, Revision: revision}, password); err != nil {
-			return a, err
-		}
-	}
-	if version > 0 && identityChanged {
-		if _, err = tx.ExecContext(ctx, "UPDATE SPACE_SOURCE_GRANT SET VERSION_=VERSION_+1 WHERE ACCOUNT_=(SELECT ID_ FROM SPACE_ACCOUNT WHERE ORG_=? AND USERNAME_=?) AND SOURCE_<>?", org, a.Username, a.DatabaseID); err != nil {
-			return a, err
-		}
-	}
-	if err = saveSourceGrant(ctx, tx, org, a, version); err != nil {
-		return a, err
-	}
-	if err = tx.Commit(); err != nil {
-		return a, err
-	}
-
-	return s.BusinessAccount(ctx, a.DatabaseID, a.Username)
 }

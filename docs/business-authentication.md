@@ -15,13 +15,13 @@
 
 ## 导出 gen-agent 连接器
 
-本地业务账号按空间创建，逐数据源配置业务能力及可选行权限身份编号。在「组织设置」下载空间连接器 ZIP、打开空间登录页取得个人 Token，导入客户端后填写 Token。空间端点为 `/mcp/spaces/<空间ID>`。客户端调用 `list_sources` 发现数据源，通过 `source_id` 指定工具操作目标。逐库本地账号和连接器请重新配置。企业 SSO、OneID 和静态密钥仍使用各库独立端点。
+在「空间设置」配置空间鉴权、下载连接器。个人 Token、企业 SSO 和 OneID 使用空间成员的数据库授权。匿名或共享 API Key 使用空间服务身份的显式授权。空间端点为 `/mcp/spaces/<空间ID>`。客户端通过 `list_sources` 发现可访问的数据源，再通过 `source_id` 指定目标。
 
 ## SSO 跳转登录
 
 选择“SSO / MCP OAuth → 企业 SSO（跳转登录）”，配置 `ENTERPRISE_OAUTH` 提供方，也可引用全局同类提供方。数据库仍保存 `mode: OAUTH`；连接器在 Platform 选择 `mcp`。未认证请求返回带 `resource_metadata` 的 401 挑战，资源发现元数据中的 `authorization_servers` 指向配置的企业 Issuer。Platform 继续发现该 Issuer 的授权与令牌端点，打开 SSO 登录页，完成授权码与 PKCE 流程后以访问令牌调用本库。DataScope 通过配置的 UserInfo 接口校验身份，再应用本库业务权限。
 
-企业 Issuer 必须提供 Platform 可发现的授权服务器元数据。配置中的登录授权、Token、UserInfo 地址及 Client ID 同时供 DataScope 自身的企业登录与本人确认使用；连接器的授权与令牌地址由 Platform 从 Issuer 发现。使用本地业务账号的连接器通过空间登录页获取个人 Token。
+企业 Issuer 必须提供 Platform 可发现的授权服务器元数据。配置中的登录授权、Token、UserInfo 地址及 Client ID 同时供 DataScope 自身的企业登录与本人确认使用；连接器的授权与令牌地址由 Platform 从 Issuer 发现。空间个人 Token 由成员登录后签发。
 
 ## OneID
 
@@ -98,7 +98,7 @@ authentication:
 
 普通 API Key 是随机共享秘密，使用摘要比较，不依赖公私钥。登录签发的个人 JWT 则使用 RSA 私钥签名与公钥验签。业务库的密钥对保存在各自 `data/databases/<ID>/auth/signing.pem` 和 `public.pem`，公钥通过 `/auth/databases/<ID>/oauth/jwks.json` 发布；平台管理令牌继续使用平台自己的签名密钥。升级到逐库密钥后，旧业务 Token 需重新登录获取。
 
-账号密码子方式沿用 BUSINESS_ACCOUNT 或 ENTERPRISE_ACCOUNT_API；Platform 可选择 `token` 的 Basic 类型，填写账号密码。也可先从本库账号接口获取短期业务 Token，再手动填入 Platform Bearer 表单。
+账号密码子方式沿用 企业账号接口 ENTERPRISE_ACCOUNT_API；Platform 可选择 `token` 的 Basic 类型，填写账号密码。也可先从本库账号接口获取短期业务 Token，再手动填入 Platform Bearer 表单。
 
 ## 业务工作台与本人确认
 
@@ -108,6 +108,6 @@ ONEID/TOKEN 不发布浏览器 OAuth 授权服务器元数据。切换模式后�
 
 ## 空间 MCP 鉴权
 
-空间所有者在「组织设置 → 空间 MCP 连接器」选择无需认证、SSO、企业 OneID、共享 API Key 或空间个人 Token，保存后下载连接器。每个空间使用一个地址。默认方式为空间个人 Token；成员通过「管理个人 Token」签发和撤销自己的凭据。
+空间所有者在「空间设置 → 空间 MCP 连接器」选择无需认证、SSO、企业 OneID、共享 API Key 或空间个人 Token，保存后下载连接器。每个空间使用一个地址。默认方式为空间个人 Token；成员通过「管理个人 Token」签发和撤销自己的凭据。
 
 空间所有者自动拥有本空间各库的权限，普通成员按数据库授权访问。匿名和共享密钥各自使用专用服务身份，由所有者为该身份显式授予本空间的数据库权限。数据源 MCP 开关、已开放工具和行权限继续生效。

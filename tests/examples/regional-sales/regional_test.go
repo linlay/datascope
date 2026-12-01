@@ -2,7 +2,6 @@ package regionalsales
 
 import (
 	"context"
-	"fmt"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -201,17 +200,6 @@ func TestInstallPreservesExistingConfigurationAndPasswords(t *testing.T) {
 	if !d.MCPEnabled || len(d.Config.Tables) != 27 || len(d.SQLExamples) != 10 {
 		t.Fatalf("incomplete install %+v", d)
 	}
-	account, err := m.AuthenticateBusiness(ctx, d.ID, "107078", "regional-test-password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fmt.Sprint(account.Permissions) != "[query knowledge.read]" {
-		t.Fatal(account)
-	}
-	account.Active = false
-	if _, err = m.SaveBusinessAccount(ctx, account, "changed-test-password", account.AuthVersion); err != nil {
-		t.Fatal(err)
-	}
 	d.Name = "自定义名称"
 	d.MCPEnabled = false
 	if err = c.Save(ctx, *d); err != nil {
@@ -229,11 +217,8 @@ func TestInstallPreservesExistingConfigurationAndPasswords(t *testing.T) {
 	if again.Revision != revision || again.Name != "自定义名称" || again.MCPEnabled {
 		t.Fatal("reinstall overwrote configuration")
 	}
-	saved, err := m.BusinessAccount(ctx, d.ID, "107078")
-	if err != nil || saved.Active {
-		t.Fatalf("reinstall reactivated account: %+v %v", saved, err)
-	}
-	if saved.AuthVersion != account.AuthVersion+1 {
-		t.Fatal("reinstall changed password/version")
+	accounts, err := m.BusinessAccounts(ctx, d.ID)
+	if err != nil || len(accounts) != 0 {
+		t.Fatalf("unexpected accounts: %v %v", accounts, err)
 	}
 }

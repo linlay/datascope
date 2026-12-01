@@ -28,7 +28,6 @@ func main() {
 func run() error {
 	file := flag.String("file", "", "配置包 YAML 路径")
 	check := flag.Bool("check", false, "只验证配置和查询，不导入")
-	passwordEnv := flag.String("password-env", "DATASCOPE_EXAMPLE_PASSWORD", "新账号初始密码的环境变量名；不接收明文命令行密码")
 	flag.Parse()
 	b, err := configbundle.Load(*file)
 	if err != nil {
@@ -47,7 +46,7 @@ func run() error {
 	}
 	ctx = guard.WithUser(audit.With(ctx, audit.Metadata{ActorID: u.ID, Source: "configuration-import"}), u)
 	c := &catalog.Catalog{Management: m, Audit: m.Audit, AsOf: store.DefaultAsOf, Timeout: 60 * time.Second}
-	result, err := configbundle.Import(ctx, &application.Service{Management: m, Catalog: c}, b, os.Getenv(*passwordEnv), *check)
+	result, err := configbundle.Import(ctx, &application.Service{Management: m, Catalog: c}, b, *check)
 	if err != nil {
 		return err
 	}

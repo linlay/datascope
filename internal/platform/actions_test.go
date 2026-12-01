@@ -29,8 +29,14 @@ func setupAction(t *testing.T, confirm bool) (*fixture, context.Context) {
 	d.Tools = append(d.Tools, "list_actions", "describe_action", "invoke_action")
 	d.Actions = []action.Definition{{Name: "rename_item", Title: "Rename", Description: "Rename owned item", Confirm: confirm, Parameters: map[string]action.Parameter{"id": {Type: "integer"}, "name": {Type: "string"}}, Script: "function run(args,ctx){if(!my.one`SELECT id FROM items WHERE id=${args.id}`)deny('invisible');const n=db.exec`UPDATE items SET name=${args.name} WHERE id=${args.id} AND owner_id=${ctx.userId}`;if(n!==1)deny('changed');return {id:args.id,name:args.name}}"}}
 	must(t, f.c.Save(f.ctx, *d))
-	a, e := f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "E1", Name: "Employee", BusinessUserID: 10, Active: true, Permissions: []string{"action"}}, "business-password", 0)
+	a, e := seedSourceIdentity(f.m, f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "E1", Name: "Employee", BusinessUserID: 10, Active: true, Permissions: []string{"action"}}, 0)
 	must(t, e)
+	f.confirmationToken = directoryTestToken(t, f, "default", a.Username)
+	org, e := f.m.SourceOrganization(f.ctx, "default")
+	must(t, e)
+	grants, e := f.m.DirectoryTokenGrants(f.ctx, org, f.confirmationToken)
+	must(t, e)
+	a = grants[0]
 	ctx := guard.WithBusiness(audit.With(context.Background(), audit.Metadata{Source: "test"}), a)
 	return f, ctx
 }
@@ -73,7 +79,7 @@ func TestActionPublicationControlsLiveAccess(t *testing.T) {
 			t.Fatal("unpublished action invoked", request)
 		}
 	}
-	if _, err = f.app.ConfirmAction(f.ctx, pending.ConfirmationToken, "business-password"); err == nil {
+	if _, err = f.app.ConfirmAction(f.ctx, pending.ConfirmationToken, f.confirmationToken); err == nil {
 		t.Fatal("unpublished action confirmed")
 	}
 	// Editors can still inspect and dry-run a draft before publishing it.
@@ -174,7 +180,7 @@ func TestActionConfirmationAndConcurrentReplay(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, e := f.app.ConfirmAction(context.Background(), out.ConfirmationToken, "business-password")
+			r, e := f.app.ConfirmAction(context.Background(), out.ConfirmationToken, f.confirmationToken)
 			success <- e == nil && r.Status == "done"
 		}()
 	}
@@ -194,7 +200,7 @@ func TestActionConfirmationAndConcurrentReplay(t *testing.T) {
 	if again.Status != "done" {
 		t.Fatal(again)
 	}
-	if _, e = f.app.ConfirmAction(ctx, out.ConfirmationToken, "business-password"); e == nil {
+	if _, e = f.app.ConfirmAction(ctx, out.ConfirmationToken, f.confirmationToken); e == nil {
 		t.Fatal("token replay")
 	}
 }
@@ -215,9 +221,7 @@ func TestActionExpiredChangedAndRevokedConfirmation(t *testing.T) {
 				d.Name = "Changed"
 				e = f.c.Save(f.ctx, *d)
 			case "account":
-				a, _ := guard.Business(ctx)
-				a.Permissions = nil
-				_, e = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+				e = f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: f.reader.ID, DatabaseID: "default"})
 			case "disabled":
 				d, err := f.c.Get("default")
 				must(t, err)
@@ -225,7 +229,7 @@ func TestActionExpiredChangedAndRevokedConfirmation(t *testing.T) {
 				e = f.c.Save(f.ctx, *d)
 			}
 			must(t, e)
-			if _, e = f.app.ConfirmAction(ctx, out.ConfirmationToken, "business-password"); e == nil {
+			if _, e = f.app.ConfirmAction(ctx, out.ConfirmationToken, f.confirmationToken); e == nil {
 				t.Fatal("stale confirmation accepted")
 			}
 			rows, e := f.st.Query(ctx, "SELECT name FROM items WHERE id=1", 1)
@@ -259,7 +263,7 @@ func TestActionHTTPConfirmationCannotBeInvokedByMCP(t *testing.T) {
 	if len(nonce) != 2 {
 		t.Fatal(body)
 	}
-	status, _, body = formRequest(t, client, "POST", out.ConfirmationURL, url.Values{"token": {out.ConfirmationToken}, "nonce": {nonce[1]}, "password": {"business-password"}})
+	status, _, body = formRequest(t, client, "POST", out.ConfirmationURL, url.Values{"token": {out.ConfirmationToken}, "nonce": {nonce[1]}, "password": {f.confirmationToken}})
 	if status != 200 || !strings.Contains(body, "done") {
 		t.Fatal(status, body)
 	}
@@ -301,7 +305,7 @@ func TestActionMCPToolsAndLiveRevocation(t *testing.T) {
 	must(t, f.c.Save(f.ctx, *d))
 	a := env.accounts["default"]
 	a.Permissions = []string{"action"}
-	a, e = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+	a, e = seedSourceIdentity(f.m, f.ctx, a, a.AuthVersion)
 	must(t, e)
 	session := spaceSession(t, env, "default")
 	defer session.Close()

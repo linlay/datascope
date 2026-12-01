@@ -128,7 +128,7 @@ func TestOrganizationSourceLifecycle(t *testing.T) {
 	must(t, err)
 	_, err = f.app.Call(ctx, "list_database_grants", application.Input{DatabaseID: db.ID})
 	must(t, err)
-	_, err = f.app.Call(ctx, "list_business_accounts", application.Input{DatabaseID: db.ID})
+	_, err = f.app.Call(ctx, "list_space_source_grants", application.Input{OrganizationID: member.OrganizationID, DatabaseID: db.ID})
 	must(t, err)
 	if _, err = f.app.Call(ctx, "list_database_grants", application.Input{DatabaseID: "default"}); !errors.Is(err, management.ErrDenied) {
 		t.Fatal("owner accessed foreign grants")

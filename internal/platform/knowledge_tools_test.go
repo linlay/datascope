@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -43,7 +41,7 @@ func TestKnowledgeOnlyAccountCanAuthorizeRefreshAndReadTools(t *testing.T) {
 	ctx := context.Background()
 	a := env.accounts["default"]
 	a.Permissions = []string{"knowledge.read"}
-	a, err := f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+	a, err := seedSourceIdentity(f.m, f.ctx, a, a.AuthVersion)
 	must(t, err)
 	_, err = f.app.Call(f.ctx, "save_knowledge", application.Input{DatabaseID: "default", ID: "guide", Name: "Guide", Content: "Knowledge without SQL access", Published: true})
 	must(t, err)
@@ -75,16 +73,6 @@ func TestKnowledgeOnlyAccountCanAuthorizeRefreshAndReadTools(t *testing.T) {
 	_, err = f.app.Call(f.ctx, "save_knowledge", application.Input{DatabaseID: "default", ID: "guide", Name: "Guide", Content: "Knowledge without SQL access", Published: true, Revision: 1})
 	must(t, err)
 
-	// Exercise the complete OAuth entry and refresh flow with no query/action grant.
-	tokens, realm, _ := employeeTokens(t, env, "default", "employee-default-password")
-	status, _, body := formRequest(t, http.DefaultClient, "POST", realm+"/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh"]}, "client_id": {tokens["client"]}, "resource": {env.resource + "/default"}})
-	if status != 200 {
-		t.Fatalf("knowledge-only refresh %d: %s", status, body)
-	}
-	var refreshed struct {
-		Access string `json:"access_token"`
-	}
-	must(t, json.Unmarshal([]byte(body), &refreshed))
 	session := spaceSession(t, env, "default")
 	list, err := knowledgeSearchMCP(t, session, map[string]any{})
 	must(t, err)
@@ -109,7 +97,7 @@ func TestKnowledgeOnlyAccountCanAuthorizeRefreshAndReadTools(t *testing.T) {
 	}
 	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{DatabaseID: "default", UserID: f.reader.ID, BusinessUserID: 10, Permissions: []string{"query"}}))
 	a.Permissions = []string{"query"}
-	_, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+	_, err = seedSourceIdentity(f.m, f.ctx, a, a.AuthVersion)
 	must(t, err)
 	if _, err = readKnowledgeMCP(t, session, "guide"); err == nil {
 		t.Fatal("revoked knowledge permission retained")
@@ -288,7 +276,7 @@ func TestKnowledgeToolsDisclosurePaginationAndLiveAccess(t *testing.T) {
 	a := env.accounts["default"]
 	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{DatabaseID: "default", UserID: f.reader.ID, BusinessUserID: 10, Permissions: []string{"query"}}))
 	a.Permissions = []string{"query"}
-	_, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+	_, err = seedSourceIdentity(f.m, f.ctx, a, a.AuthVersion)
 	must(t, err)
 	if _, err = readKnowledgeMCP(t, session, "guide-01"); err == nil {
 		t.Fatal("revoked permission retained")

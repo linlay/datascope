@@ -71,17 +71,10 @@ database:
   mcpPath: "academic_demo"
   authentication:
     type: "local"
-    source: "DATABASE"
-    provider:
-      id: "academic-accounts"
-      name: "本库教务账号"
-      type: "DEMO_OAUTH"
-      enabled: true
     access:
-      id: "database-auth"
-      name: "本库账号 OAuth"
-      mode: "OAUTH"
-      providerId: "academic-accounts"
+      id: space
+      name: 空间鉴权
+      mode: SPACE
   tools:
     - "list_tables"
     - "describe_table"

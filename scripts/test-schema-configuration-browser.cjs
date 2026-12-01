@@ -13,7 +13,7 @@ let browser;
   for(let i=0;i<100;i++){try{if((await fetch(base)).ok)break}catch{}await pause(100)}
   browser=await chromium.launch({headless:true,executablePath:process.env.DATASCOPE_CHROMIUM});
   const context=await browser.newContext({viewport:{width:1440,height:1000},locale:'zh-CN'});
-  let db={id:'schema_ui',name:'Schema UI',driver:'oracle',path:'',schema_identity_version:1,connection:{host:'fixture',port:1521,service_name:'FREEPDB1',schema:'',allowed_schemas:['A','B'],username:'reader'},revision:1,mcp_enabled:false,tools:['list_tables','describe_table','query'],config:{version:1,schemes:[{scheme:'NONE',name:'Public'}],tables:[]},discovery:{version:1,tables:[],annotations:{},reports:[]}};
+  let db={organization_id:'qa-space',id:'schema_ui',name:'Schema UI',driver:'oracle',path:'',schema_identity_version:1,connection:{host:'fixture',port:1521,service_name:'FREEPDB1',schema:'',allowed_schemas:['A','B'],username:'reader'},revision:1,mcp_enabled:false,tools:['list_tables','describe_table','query'],config:{version:1,schemes:[{scheme:'NONE',name:'Public'}],tables:[]},discovery:{version:1,tables:[],annotations:{},reports:[]}};
   const candidates=[{name:'A.RECORDS',schema:'A'},{name:'B.RECORDS',schema:'B'},...Array.from({length:21},(_,i)=>({name:`A.TABLE_${i}`,schema:'A'}))];
   const calls=[];
   await context.route('**/api/**',async route=>{
@@ -24,7 +24,8 @@ let browser;
    else if(path==='/api/databases/schema_ui')result=db;
    else if(path==='/api/management/call'){
     const call=request.postDataJSON();calls.push(call);const args=call.arguments;
-    if(call.action==='get_auth_config')result={revision:1,providers:[],policies:[],bindings:[]};
+    if (call.action==='list_organizations') result=[{id:'qa-space',name:'QA',owner_id:1,personal:false}];
+    else if (call.action==='get_auth_config')result={revision:1,providers:[],policies:[],bindings:[]};
     else if(call.action==='test_database_connection')result={connected:true,empty:true,table_count:0,schemas:['A','B']};
     else if(call.action==='list_schemas')result=['A','B'];
     else if(call.action==='list_table_candidates'){const matches=candidates.filter(t=>t.name.toLowerCase().includes((args.query||'').toLowerCase()));result={items:matches.slice(args.offset,args.offset+args.limit),total:matches.length};}
@@ -43,8 +44,9 @@ let browser;
   await page.getByRole('button',{name:'保存配置',exact:true}).click();
   await page.waitForFunction(()=>document.body.innerText.includes('Schema 范围已保存'));
   assert(calls.some(c=>c.action==='update_database'));
-  await page.getByRole('button',{name:'增加数据库',exact:true}).click();
-  const modal=page.getByRole('dialog',{name:'增加数据库',exact:true});
+  await page.getByRole('combobox',{name:'切换数据库'}).click();
+  await page.locator('.ant-select-dropdown:visible').getByText('新增数据库',{exact:true}).click();
+  const modal=page.getByRole('dialog',{name:/^新增数据库/});
   await modal.getByLabel('显示名称',{exact:true}).fill('Oracle no default');
   await modal.getByLabel('数据库类型',{exact:true}).click();await page.getByText('Oracle',{exact:true}).last().click();
   assert.equal(await modal.getByLabel('端口',{exact:true}).inputValue(),'1521');

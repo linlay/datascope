@@ -28,17 +28,22 @@ func TestDatabaseAuthenticationSelectionAndAccountTokens(t *testing.T) {
 	other.MCPPath = "other"
 	_, err = f.c.Create(f.ctx, other, "")
 	must(t, err)
-	account, err := f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "employee", Name: "Employee", BusinessUserID: 10, Active: true, Permissions: []string{"query"}}, "employee-password", 0)
+	_, err = seedSourceIdentity(f.m, f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "employee", Name: "Employee", BusinessUserID: 10, Active: true, Permissions: []string{"query"}}, 0)
 	must(t, err)
 	platformToken, err := f.m.NewSession(f.ctx, f.admin, "web", time.Hour)
 	must(t, err)
 	before, err := f.m.AuthConfig(f.ctx)
 	must(t, err)
+	providerConfig := enterpriseAccountTestProvider(t, "employee", "employee-password")
 	setMode := func(mode, provider string) {
 		t.Helper()
 		d, e := f.c.Get("default")
 		must(t, e)
 		d.Authentication = &catalog.Authentication{Type: "local", Access: &management.AuthPolicy{ID: "database-auth", Name: "This database", Mode: mode, ProviderID: provider, Permissions: []string{"query"}, BusinessUserID: 10}}
+		if mode == "ACCOUNT" {
+			d.Authentication.Source = "DATABASE"
+			d.Authentication.Provider = &providerConfig
+		}
 		_, e = f.app.Call(f.ctx, "save_database", application.Input{DatabaseID: d.ID, Database: d})
 		must(t, e)
 		p, e := f.m.ResolveAuth(f.ctx, "DATABASE", "default")
@@ -48,13 +53,13 @@ func TestDatabaseAuthenticationSelectionAndAccountTokens(t *testing.T) {
 		}
 		unchanged, e := f.m.ResolveAuth(f.ctx, "DATABASE", "other")
 		must(t, e)
-		if unchanged.Policy.Mode != "OAUTH" {
+		if unchanged.Policy.Mode != "SPACE" {
 			t.Fatal("changed another database")
 		}
 		_, e = f.m.Session(f.ctx, platformToken, "web")
 		must(t, e)
 	}
-	setMode("ACCOUNT", "business-account")
+	setMode("ACCOUNT", providerConfig.ID)
 	d, err := f.c.Get("default")
 	must(t, err)
 	if _, err = f.app.Call(f.readerContext(), "save_database", application.Input{DatabaseID: d.ID, Database: &catalog.Database{ID: d.ID, Driver: d.Driver, Path: d.Path, Authentication: &catalog.Authentication{Type: "local"}}}); err == nil {
@@ -140,19 +145,14 @@ func TestDatabaseAuthenticationSelectionAndAccountTokens(t *testing.T) {
 	if status, _ := loginToken("employee-password", ""); status != 400 {
 		t.Fatalf("NONE allowed password login: %d", status)
 	}
-	setMode("OAUTH", "demo-oauth")
-	setMode("ACCOUNT", "business-account")
+	setMode("SPACE", "")
+	setMode("ACCOUNT", providerConfig.ID)
 	if _, err = verifier.Verify(f.ctx, token, nil); err == nil {
 		t.Fatal("old token resurrected")
 	}
 	_, fresh := loginToken("employee-password", "")
 	_, err = verifier.Verify(f.ctx, fresh, nil)
 	must(t, err)
-	_, err = f.m.SaveBusinessAccount(f.ctx, account, "reset-password", account.AuthVersion)
-	must(t, err)
-	if _, err = verifier.Verify(f.ctx, fresh, nil); err == nil {
-		t.Fatal("password reset retained token")
-	}
 	after, err := f.m.AuthConfig(f.ctx)
 	must(t, err)
 	if before.Revision != after.Revision {

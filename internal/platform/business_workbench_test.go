@@ -56,6 +56,9 @@ func setupWorkbenchProxy(t *testing.T, mode string) (*fixture, *httptest.Server)
 		provider = ""
 	}
 	d.Authentication = &catalog.Authentication{Type: "local", Source: "GLOBAL", Access: &management.AuthPolicy{ID: "workbench", Name: "Workbench test", Mode: mode, ProviderID: provider, Permissions: []string{"query", "knowledge.read", "action"}, BusinessUserID: 10}}
+	if mode == "ACCOUNT" || mode == "OAUTH" {
+		d.Authentication = &catalog.Authentication{Type: "local", Access: &management.AuthPolicy{Mode: "SPACE", ID: "space", Name: "Space"}}
+	}
 	direct := d.Actions[0]
 	direct.Name = "rename_direct"
 	direct.Title = "Direct rename"

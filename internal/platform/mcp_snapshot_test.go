@@ -113,7 +113,7 @@ func TestMCPRequestSnapshotReadsOnceAndObservesChanges(t *testing.T) {
 	// Revoking anonymous access must also take effect without rebuilding h.
 	d, err = f.c.Get("default")
 	must(t, err)
-	d.Authentication.Access = &management.AuthPolicy{ID: "test-account", Name: "Test account", Mode: "ACCOUNT", ProviderID: "business-account"}
+	d.Authentication.Access = &management.AuthPolicy{ID: "test-account", Name: "Test account", Mode: "SPACE"}
 	must(t, f.c.Save(f.ctx, *d))
 	ping("/mcp/finance", 404)
 }

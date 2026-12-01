@@ -474,25 +474,11 @@ func (s *Service) confirmingAccount(ctx context.Context, database string, p acti
 		trusted = true
 	}
 	if !trusted || policy.Provider.Type != "ENTERPRISE_OAUTH" && policy.Policy.Mode != "ONEID" {
-		if policy.Provider.Type == "DEMO_OAUTH" {
-			a, e = s.Management.AuthenticateBusiness(ctx, database, p.Username, password)
-		} else {
-			a, e = s.Management.VerifyAccount(ctx, policy, database, p.Username, password)
-		}
+		a, e = s.Management.VerifyAccount(ctx, policy, database, p.Username, password)
 		if e != nil {
 			return management.BusinessAccount{}, e
 		}
 	}
 
-	if policy.Local() {
-		d, err := s.Catalog.GetContext(ctx, database)
-		if err != nil {
-			return management.BusinessAccount{}, err
-		}
-		_, err = s.Catalog.BusinessAccount(ctx, d, a.Username)
-		if err != nil {
-			return management.BusinessAccount{}, err
-		}
-	}
 	return a, nil
 }

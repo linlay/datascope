@@ -220,13 +220,10 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return s.Management.Organizations(ctx, u)
 	case "create_organization":
 		return s.Management.CreateTeam(ctx, in.Name, u.ID)
-	case "save_space_account", "save_space_source_grant", "list_space_source_grants", "list_space_accounts":
+	case "save_space_source_grant", "list_space_source_grants":
 		o, e := s.Management.Organization(ctx, in.OrganizationID)
 		if e != nil || (!u.SystemAdmin && o.Owner != u.ID) {
 			return nil, management.ErrDenied
-		}
-		if action == "list_space_accounts" {
-			return s.Management.SpaceAccounts(ctx, o.ID)
 		}
 		if action == "list_space_source_grants" {
 			return s.Management.BusinessAccountsInSpace(ctx, o.ID, in.DatabaseID)
@@ -235,9 +232,6 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			return nil, errors.New("需要业务账号")
 		}
 		a := *in.Account
-		if action == "save_space_account" {
-			return nil, s.Management.SaveSpaceAccount(ctx, o.ID, management.SpaceAccount{Username: a.Username, Name: a.Name, Active: a.Active, Revision: int64(in.Revision)}, in.Password)
-		}
 		if a.DatabaseID != in.DatabaseID || in.DatabaseID == "" {
 			return nil, management.ErrDenied
 		}
@@ -429,11 +423,6 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			return nil, e
 		}
 		return map[string]string{"api_key": key, "header_name": d.Authentication.Provider.HeaderName, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/" + d.MCPRoute()}, nil
-	case "list_business_accounts":
-		if err := require("grant"); err != nil {
-			return nil, err
-		}
-		return s.Management.BusinessAccounts(ctx, in.DatabaseID)
 	case "ensure_personal_database":
 		if u.SystemAdmin {
 			return nil, management.ErrDenied

@@ -15,7 +15,7 @@ python3 examples/shop/generate.py --db data/shop_demo.sqlite3 --expand-existing
 
 `rewrite.yml` 按可信业务身份过滤客户和订单，商品目录隐藏成本字段。
 `bundle.yml` 提供可选的一次性声明式导入，账号 SHOP001 对应业务身份 1。
-设置 `DATASCOPE_EXAMPLE_PASSWORD`（至少 12 字符）后运行：
+运行：
 
 ```sh
 make check-example EXAMPLE=shop

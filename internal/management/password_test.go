@@ -41,29 +41,4 @@ func TestPasswordMinimumLength(t *testing.T) {
 	if _, err = m.Authenticate(ctx, u.Username, "abcdef"); err != nil {
 		t.Fatal(err)
 	}
-	if err = m.UpdateRecords(ctx, "databases", "database.create", "test", func([]Record) ([]Record, error) { return []Record{{"test", `{"id":"test","revision":1}`}}, nil }); err != nil {
-		t.Fatal(err)
-	}
-	a := BusinessAccount{DatabaseID: "test", Username: "reader", Name: "Reader", BusinessUserID: 1, Active: true, Permissions: []string{"query"}}
-	if _, err = m.SaveBusinessAccount(ctx, a, "12345", 0); err == nil {
-		t.Fatal("business account creation accepted five characters")
-	}
-	a, err = m.SaveBusinessAccount(ctx, a, "123456", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = m.SaveBusinessAccount(ctx, a, "abcde", a.AuthVersion); err == nil {
-		t.Fatal("business password reset accepted five characters")
-	}
-	a, err = m.SaveBusinessAccount(ctx, a, "abcdef", a.AuthVersion)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Editing an existing business account can still leave its password unchanged.
-	if _, err = m.SaveBusinessAccount(ctx, a, "", a.AuthVersion); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = m.AuthenticateBusiness(ctx, a.DatabaseID, a.Username, "abcdef"); err != nil {
-		t.Fatal(err)
-	}
 }

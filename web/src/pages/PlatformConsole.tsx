@@ -47,7 +47,7 @@ export function PlatformConsole({audit}:{audit:boolean}) {
  const matches=(...values:(string|undefined)[])=>values.some(v=>v?.toLowerCase().includes(query.trim().toLowerCase()));
  const teams=directory?.organizations.filter(o=>!o.personal)??[];
  const personal=directory?.organizations.filter(o=>o.personal)??[];
- const categories: {key:Tab;label:string;count:number}[]=[{key:"teams",label:"组织工作区",count:teams.length},{key:"personal",label:"个人空间",count:personal.length},{key:"sources",label:"数据源",count:directory?.sources.length??0}];
+ const categories: {key:Tab;label:string;count:number}[]=[{key:"teams",label:"团队空间",count:teams.length},{key:"personal",label:"个人空间",count:personal.length},{key:"sources",label:"数据源",count:directory?.sources.length??0}];
  const resources = tab==="sources" ? (directory?.sources??[]).map(source=>{
   const org=orgByID.get(source.organization_id);
   return {id:source.id,name:source.name,org:source.organization_id,db:source.id,owner:org?.owner_username,detail:org?t(org.name):source.organization_id};
@@ -92,7 +92,7 @@ export function PlatformConsole({audit}:{audit:boolean}) {
        <span className="directory-icon">{tab==='sources'?<DatabaseOutlined/>:tab==='personal'?<UserOutlined/>:<ApartmentOutlined/>}</span>
        <strong>{resource.name}</strong><code>{resource.id}</code>
        <span className="resource-meta"><span>{t('所有者')}</span><b>{resource.owner||'—'}</b></span>
-       <span className="resource-meta"><span>{t(tab==='sources'?'组织工作区':'数据源')}</span><b>{resource.detail}</b></span>
+       <span className="resource-meta"><span>{t(tab==='sources'?'团队空间':'数据源')}</span><b>{resource.detail}</b></span>
        <span className="directory-action">{t(tab==='sources'?'进入数据源':'进入工作区')} <ArrowRightOutlined/></span>
       </button></li>)}
     </ul> : directory && <Empty/>}

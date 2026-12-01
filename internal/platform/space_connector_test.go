@@ -30,14 +30,9 @@ func TestSpaceConnector(t *testing.T) {
 	must(t, f.c.Save(f.ctx, *other))
 	must(t, f.m.MigrateOrganizations(f.ctx))
 	org := management.LegacyOrganization
-	a := management.SpaceAccount{Username: "shared", Name: "Shared", Active: true}
-	must(t, f.m.SaveSpaceAccount(f.ctx, org, a, "space-password"))
-	for id, subject := range map[string]int64{"default": 10, "other": 20} {
-		must(t, f.m.SaveSourceGrant(f.ctx, org, management.BusinessAccount{Username: a.Username, DatabaseID: id, BusinessUserID: subject, Permissions: []string{"query"}}, 0))
-	}
 	api := httptest.NewServer(adminapi.PlatformHandler(f.app, http.NotFoundHandler()))
 	defer api.Close()
-	code, body := request(t, http.DefaultClient, "POST", api.URL+"/api/spaces/"+org+"/token", map[string]any{"username": a.Username, "password": "space-password", "expires_in": 3600})
+	code, body := request(t, http.DefaultClient, "POST", api.URL+"/api/spaces/"+org+"/token", map[string]any{"username": "retired", "password": "space-password", "expires_in": 3600})
 	if code != 410 {
 		t.Fatalf("retired credential issuer: %d %s", code, body)
 	}
@@ -204,7 +199,10 @@ func TestIndependentSpaceAuthentication(t *testing.T) {
 	for _, a := range accounts {
 		if a.ID == anonymous.ServiceAccountID && a.Service {
 			name = a.Username
-			if err := f.m.SaveSpaceAccount(f.ctx, org, a, "new-password"); err == nil {
+			if err := func() error {
+				_, err := f.app.Call(f.ctx, "save_space_account", application.Input{OrganizationID: org, Password: "new-password"})
+				return err
+			}(); err == nil {
 				t.Fatal("set a service password")
 			}
 		}
@@ -329,10 +327,6 @@ func TestDirectoryTokenLifecycleAndSpaceDelegation(t *testing.T) {
 		t.Fatal(active)
 	}
 	must(t, f.m.ChangeMember(f.ctx, org, f.admin, f.reader.Username, "transfer_organization"))
-	a, err := f.m.BusinessAccount(f.ctx, "second", "E0001")
-	must(t, err)
-	a.Permissions = []string{"action"}
-	in := application.Input{OrganizationID: org, DatabaseID: "second", Account: &a, Revision: int(a.AuthVersion)}
 	if !f.m.Can(f.ctx, f.reader.ID, "second", "action.execute") || f.m.Can(f.ctx, f.reader.ID, "default", "action.execute") {
 		t.Fatal("owner permissions escaped space")
 	}
@@ -341,6 +335,12 @@ func TestDirectoryTokenLifecycleAndSpaceDelegation(t *testing.T) {
 	must(t, err)
 	_, err = f.app.Call(f.readerContext(), "rotate_space_api_key", config)
 	must(t, err)
+	accounts, err := f.m.SpaceAccounts(f.ctx, org)
+	must(t, err)
+	if len(accounts) != 1 {
+		t.Fatal(accounts)
+	}
+	in := application.Input{OrganizationID: org, DatabaseID: "second", Account: &management.BusinessAccount{Username: accounts[0].Username, DatabaseID: "second", Permissions: []string{"action"}}}
 	config.OrganizationID = management.LegacyOrganization
 	if _, err = f.app.Call(f.readerContext(), "configure_space_authentication", config); err == nil {
 		t.Fatal("changed another space")

@@ -18,7 +18,7 @@ python3 examples/create_sqlite.py --db data/securities_demo.sqlite3 examples/sec
 - `sql-examples.yml`：工作台查询示例。
 - `docs/`：数据字典、业务权限和操作案例。
 
-先在环境变量设置 `DATASCOPE_EXAMPLE_PASSWORD`（至少 12 字符），再执行：
+在仓库根目录执行：
 
 ```sh
 make check-example EXAMPLE=securities

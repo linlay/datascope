@@ -26,7 +26,7 @@
 
 1. 创建所需数据库。
 2. 在管理控制台添加该 SQLite 文件；可参考 `rewrite.yml`、SQL 示例、Action 和视图配置。
-3. 需要一次性导入整套配置时，使用平台的通用 `import-config` 工具。新业务账号的初始密码通过 `DATASCOPE_EXAMPLE_PASSWORD` 环境变量提供，至少 12 字符。
+3. 需要一次性导入整套配置时，使用平台的通用 `import-config` 工具。导入后在空间中为成员授予数据库权限。
 
 在仓库根目录执行：
 

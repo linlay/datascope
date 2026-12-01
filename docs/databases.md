@@ -169,7 +169,7 @@ make build-linux
 
 当前 Linux 发布目标为 x86_64（amd64）。输出位于 `bin/linux-amd64/`，包含 admin-api 与 mcp-server；前端位于 `web/dist/`。两个进程继续共享同机的管理库和审计库，按照原部署方式配置前端与反向代理。
 
-仅使用网络数据库时，在两个进程设置 `SQLITE_PATH=`，或传 `-db ''`。首次启动可保持空数据源列表，再从控制台登记。后续启动不要求存在 default 数据源或证券演示文件。首次初始化仍须配置 ADMIN_PASSWORD；示例账号只在显式导入时读取 DATASCOPE_EXAMPLE_PASSWORD。
+仅使用网络数据库时，在两个进程设置 `SQLITE_PATH=`，或传 `-db ''`。首次启动可保持空数据源列表，再从控制台登记。后续启动不要求存在 default 数据源或证券演示文件。首次初始化仍须配置 ADMIN_PASSWORD。
 
 ## 真实数据库验收
 

@@ -98,17 +98,10 @@ database:
       - 当前只有一个库存时点，不能据此还原历史库存周转、过去某天缺货或准确补货需求。
     authentication:
         type: local
-        source: DATABASE
-        provider:
-            id: regional-accounts
-            name: 本库业务账号
-            type: DEMO_OAUTH
-            enabled: true
         access:
-            id: database-auth
-            name: 本库账号 OAuth
-            mode: OAUTH
-            providerId: regional-accounts
+          id: space
+          name: 空间鉴权
+          mode: SPACE
     id: regional_sales_demo
     name: "区域销售演示数据库"
     driver: sqlite

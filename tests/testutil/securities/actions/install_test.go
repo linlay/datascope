@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -63,42 +61,18 @@ func platformFixture(t *testing.T) (*application.Service, context.Context) {
 	if e = c.Save(ctx, *d); e != nil {
 		t.Fatal(e)
 	}
-	for _, id := range []int64{1, 121, 175} {
-		_, e = m.SaveBusinessAccount(ctx, management.BusinessAccount{DatabaseID: "default", Username: fmt.Sprintf("E%04d", id), Name: "Demo", BusinessUserID: id, Permissions: []string{"query", "knowledge.read"}, Active: true}, "business-test-password", 0)
-		if e != nil {
-			t.Fatal(e)
-		}
-	}
 	return &application.Service{Management: m, Catalog: c}, ctx
 }
 func TestInstallIsExplicitIdempotentAndPreservesAccounts(t *testing.T) {
 	app, ctx := platformFixture(t)
-	accounts := []string{"E0001", "E0121", "E0175"}
-	before := map[string]management.BusinessAccount{}
-	for _, name := range accounts {
-		a, e := app.Management.BusinessAccount(ctx, "default", name)
-		if e != nil {
-			t.Fatal(e)
-		}
-		before[name] = a
-	}
-	result, e := demoactions.Install(ctx, app, "default", accounts, false)
+	result, e := demoactions.Install(ctx, app, "default", false)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if result.ActionCount != 18 || !result.ConfigChanged || len(result.GrantedAccounts) != 3 {
+	if result.ActionCount != 18 || !result.ConfigChanged {
 		t.Fatal(result)
 	}
-	for _, name := range accounts {
-		a, e := app.Management.AuthenticateBusiness(ctx, "default", name, "business-test-password")
-		if e != nil {
-			t.Fatal("password changed", e)
-		}
-		if !slices.Contains(a.Permissions, "action") || a.AuthVersion != before[name].AuthVersion+1 || a.BusinessUserID != before[name].BusinessUserID {
-			t.Fatal(a)
-		}
-	}
-	second, e := demoactions.Install(ctx, app, "default", accounts, false)
+	second, e := demoactions.Install(ctx, app, "default", false)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -113,10 +87,10 @@ func TestInstallIsExplicitIdempotentAndPreservesAccounts(t *testing.T) {
 	if e = app.Catalog.Save(ctx, *d); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = demoactions.Install(ctx, app, "default", accounts, false); e == nil {
+	if _, e = demoactions.Install(ctx, app, "default", false); e == nil {
 		t.Fatal("silently overwrote customized action")
 	}
-	if _, e = demoactions.Install(ctx, app, "default", accounts, true); e != nil {
+	if _, e = demoactions.Install(ctx, app, "default", true); e != nil {
 		t.Fatal(e)
 	}
 	records, e := app.Management.Records(ctx, "knowledge")
@@ -130,30 +104,49 @@ func TestInstallIsExplicitIdempotentAndPreservesAccounts(t *testing.T) {
 	if e = json.Unmarshal([]byte(records[0].Data), &guide); e != nil || !guide.Published {
 		t.Fatal("guide not published", e)
 	}
-	if _, e = demoactions.Install(context.Background(), app, "default", accounts, false); !errors.Is(e, management.ErrDenied) {
+	if _, e = demoactions.Install(context.Background(), app, "default", false); !errors.Is(e, management.ErrDenied) {
 		t.Fatal(e)
 	}
-	// A typo is detected before enabling writes or changing account versions.
-	if _, e = demoactions.Install(ctx, app, "default", []string{"missing"}, false); e == nil {
-		t.Fatal("missing account silently accepted")
-	}
+
 }
 func TestInstalledSecuritiesActionConfirmationAndReplay(t *testing.T) {
 	app, ctx := platformFixture(t)
-	if _, e := demoactions.Install(ctx, app, "default", []string{"E0001"}, false); e != nil {
+	if _, e := demoactions.Install(ctx, app, "default", false); e != nil {
 		t.Fatal(e)
 	}
-	a, e := app.Management.BusinessAccount(ctx, "default", "E0001")
+	if err := app.Management.MigrateOrganizations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	org, e := app.Management.SourceOrganization(ctx, "default")
 	if e != nil {
 		t.Fatal(e)
 	}
-	business := guard.WithBusiness(context.Background(), a)
+	admin, _ := guard.User(ctx)
+	user, e := app.Management.CreateUser(ctx, "E0001", "Reader", "member-test-password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = app.Management.ChangeMember(ctx, org, admin, user.Username, "add_member"); e != nil {
+		t.Fatal(e)
+	}
+	if e = app.Management.SaveGrant(ctx, admin.ID, management.Grant{UserID: user.ID, DatabaseID: "default", BusinessUserID: 1, Permissions: []string{"query", "action.execute"}}); e != nil {
+		t.Fatal(e)
+	}
+	token, e := app.Management.IssueDirectoryToken(ctx, org, user, "Securities", 3600)
+	if e != nil {
+		t.Fatal(e)
+	}
+	grants, e := app.Management.DirectoryTokenGrants(ctx, org, token)
+	if e != nil || len(grants) != 1 {
+		t.Fatal(grants, e)
+	}
+	business := guard.WithBusiness(context.Background(), grants[0])
 	args := map[string]any{"customer_no": "C00001359", "mobile": "13900001359", "reason": "test"}
 	out, e := app.InvokeAction(business, "default", "update_customer_mobile", "confirm-demo", args)
 	if e != nil || out.Status != "confirm_required" {
 		t.Fatal(out, e)
 	}
-	done, e := app.ConfirmAction(context.Background(), out.ConfirmationToken, "business-test-password")
+	done, e := app.ConfirmAction(context.Background(), out.ConfirmationToken, token)
 	if e != nil || done.Status != "done" {
 		t.Fatal(done, e)
 	}
@@ -168,7 +161,7 @@ func TestInstalledSecuritiesActionConfirmationAndReplay(t *testing.T) {
 
 func TestMigrateSecuritiesScriptsPreservesConfigurationAndIsIdempotent(t *testing.T) {
 	app, ctx := platformFixture(t)
-	if _, err := demoactions.Install(ctx, app, "default", []string{"E0001"}, false); err != nil {
+	if _, err := demoactions.Install(ctx, app, "default", false); err != nil {
 		t.Fatal(err)
 	}
 	d, err := app.Catalog.Get("default")

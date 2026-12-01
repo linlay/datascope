@@ -111,10 +111,10 @@ func (s *Store) initAuth() error {
 	if count != 0 {
 		return nil
 	}
-	cfg := AuthConfig{DefaultPolicyID: "demo-oauth", Providers: []AuthProvider{{ID: "platform-account", Name: "平台账号", Type: "PLATFORM_ACCOUNT", Enabled: true}, {ID: "business-account", Name: "数据源业务账号", Type: "BUSINESS_ACCOUNT", Enabled: true}, {ID: "demo-oauth", Name: "DataScope 演示 OAuth", Type: "DEMO_OAUTH", Enabled: true}}, Policies: []AuthPolicy{{ID: "platform-account", Name: "平台账号登录", Mode: "ACCOUNT", ProviderID: "platform-account"}, {ID: "demo-oauth", Name: "演示 OAuth", Mode: "OAUTH", ProviderID: "demo-oauth"}, {ID: "business-account", Name: "业务账号登录", Mode: "ACCOUNT", ProviderID: "business-account"}, {ID: "anonymous", Name: "匿名只读入口", Mode: "NONE", Permissions: []string{"query"}}}, Bindings: []AuthBinding{{TargetType: "API", TargetID: "platform", PolicyID: "platform-account"}}}
+	cfg := AuthConfig{DefaultPolicyID: "space", Providers: []AuthProvider{{ID: "platform-account", Name: "平台账号", Type: "PLATFORM_ACCOUNT", Enabled: true}}, Policies: []AuthPolicy{{ID: "space", Name: "空间鉴权", Mode: "SPACE"}, {ID: "platform-account", Name: "平台账号登录", Mode: "ACCOUNT", ProviderID: "platform-account"}, {ID: "anonymous", Name: "匿名只读入口", Mode: "NONE", Permissions: []string{"query"}}}, Bindings: []AuthBinding{{TargetType: "API", TargetID: "platform", PolicyID: "platform-account"}}}
 	ids, _ := s.sourceIDs()
 	for _, id := range ids {
-		cfg.Bindings = append(cfg.Bindings, AuthBinding{TargetType: "DATABASE", TargetID: id, PolicyID: "demo-oauth"})
+		cfg.Bindings = append(cfg.Bindings, AuthBinding{TargetType: "DATABASE", TargetID: id, PolicyID: "space"})
 	}
 	return s.SaveAuthConfig(context.Background(), cfg)
 }
@@ -178,6 +178,18 @@ func (s *Store) authConfig(ctx context.Context, includeDatabaseBindings bool) (A
 		return cfg, err
 	}
 	rows.Close()
+	retired := map[string]bool{"demo-oauth": true, "business-account": true}
+	for _, p := range cfg.Providers {
+		if p.Type == "DEMO_OAUTH" || p.Type == "BUSINESS_ACCOUNT" {
+			retired[p.ID] = true
+		}
+	}
+	cfg.Providers = slices.DeleteFunc(cfg.Providers, func(p AuthProvider) bool { return retired[p.ID] })
+	for i, p := range cfg.Policies {
+		if retired[p.ProviderID] {
+			cfg.Policies[i] = AuthPolicy{ID: p.ID, Name: "空间鉴权", Mode: "SPACE"}
+		}
+	}
 	if !includeDatabaseBindings {
 		return cfg, nil
 	}
@@ -264,6 +276,9 @@ func authProviderMatches(mode, provider string) bool {
 func validateAuth(cfg AuthConfig) error {
 	providers := map[string]AuthProvider{}
 	for _, p := range cfg.Providers {
+		if retiredDatabaseProvider(&p) {
+			return fmt.Errorf("认证提供方已停用: %s", p.ID)
+		}
 		if err := validateAuthProvider(p); err != nil {
 			return err
 		}
@@ -274,14 +289,14 @@ func validateAuth(cfg AuthConfig) error {
 	}
 	policies := map[string]AuthPolicy{}
 	for _, p := range cfg.Policies {
-		if !sourceID.MatchString(p.ID) || p.Name == "" || !slices.Contains([]string{"ACCOUNT", "OAUTH", "NONE", "ONEID", "TOKEN"}, p.Mode) {
+		if !sourceID.MatchString(p.ID) || p.Name == "" || !slices.Contains([]string{"SPACE", "ACCOUNT", "OAUTH", "NONE", "ONEID", "TOKEN"}, p.Mode) {
 			return fmt.Errorf("认证策略无效")
 		}
 		if _, ok := policies[p.ID]; ok {
 			return fmt.Errorf("认证策略重复")
 		}
 		provider, ok := providers[p.ProviderID]
-		if p.Mode != "NONE" {
+		if p.Mode != "NONE" && p.Mode != "SPACE" {
 			if !ok || !provider.Enabled {
 				return fmt.Errorf("策略引用不可用的认证提供方")
 			}
@@ -314,7 +329,7 @@ func validateAuth(cfg AuthConfig) error {
 		if !ok || seen[b.TargetType+"/"+b.TargetID] {
 			return fmt.Errorf("认证绑定重复或策略不存在")
 		}
-		if b.TargetType == "API" && (p.Mode == "NONE" || p.Mode == "ONEID" || p.Mode == "TOKEN" || providers[p.ProviderID].Type == "BUSINESS_ACCOUNT" || providers[p.ProviderID].Type == "DEMO_OAUTH") {
+		if b.TargetType == "API" && (p.Mode == "SPACE" || p.Mode == "NONE" || p.Mode == "ONEID" || p.Mode == "TOKEN" || providers[p.ProviderID].Type == "BUSINESS_ACCOUNT" || providers[p.ProviderID].Type == "DEMO_OAUTH") {
 			return fmt.Errorf("平台管理入口需要平台账号或企业认证")
 		}
 		if b.TargetType == "DATABASE" && providers[p.ProviderID].Type == "PLATFORM_ACCOUNT" {
@@ -454,6 +469,10 @@ func (s *Store) resolveAuth(ctx context.Context, kind, id string) (ResolvedAuth,
 		}
 		if source.Authentication != nil {
 			connection := *source.Authentication
+			if connection.Access != nil && (retiredDatabaseProvider(connection.Provider) || connection.Source != "DATABASE" && (connection.Access.ProviderID == "demo-oauth" || connection.Access.ProviderID == "business-account")) {
+				out.Policy = AuthPolicy{ID: "space", Name: "空间鉴权", Mode: "SPACE"}
+				return out, nil
+			}
 			if err := validateDatabaseAuth(connection, cfg.Providers); err != nil {
 				return out, err
 			}
@@ -473,6 +492,9 @@ func (s *Store) resolveAuth(ctx context.Context, kind, id string) (ResolvedAuth,
 			break
 		}
 	}
+	if kind == "DATABASE" && out.Policy.ID == "" && (key == "business-account" || key == "demo-oauth") {
+		out.Policy = AuthPolicy{ID: "space", Name: "空间鉴权", Mode: "SPACE"}
+	}
 	if out.Policy.ID == "" {
 		return out, ErrDenied
 	}
@@ -491,7 +513,13 @@ func (s *Store) ValidateDatabaseAuth(ctx context.Context, connection DatabaseAut
 	}
 	return validateDatabaseAuth(connection, cfg.Providers)
 }
+func retiredDatabaseProvider(p *AuthProvider) bool {
+	return p != nil && (p.Type == "BUSINESS_ACCOUNT" || p.Type == "DEMO_OAUTH")
+}
 func validateDatabaseAuth(connection DatabaseAuthConnection, providers []AuthProvider) error {
+	if retiredDatabaseProvider(connection.Provider) {
+		return errors.New("请选择空间鉴权或企业身份提供方")
+	}
 	if connection.Source != "" && connection.Source != "GLOBAL" && connection.Source != "DATABASE" {
 		return fmt.Errorf("认证配置来源无效")
 	}
@@ -512,19 +540,19 @@ func validateDatabaseAuth(connection DatabaseAuthConnection, providers []AuthPro
 	return validateBusinessAuth(*connection.Access, providers)
 }
 func validateBusinessAuth(p AuthPolicy, providers []AuthProvider) error {
-	if !slices.Contains([]string{"NONE", "ACCOUNT", "OAUTH", "ONEID", "TOKEN"}, p.Mode) {
+	if !slices.Contains([]string{"SPACE", "NONE", "ACCOUNT", "OAUTH", "ONEID", "TOKEN"}, p.Mode) {
 		return fmt.Errorf("认证方式无效")
 	}
 	if p.ID == "" || p.Name == "" || p.BusinessUserID < 0 {
 		return fmt.Errorf("业务认证策略无效")
 	}
-	if p.Mode == "NONE" && p.ProviderID != "" {
+	if (p.Mode == "NONE" || p.Mode == "SPACE") && p.ProviderID != "" {
 		return fmt.Errorf("无需认证时不能指定提供方")
 	}
 	if p.Mode == "TOKEN" && p.BusinessUserID <= 0 {
 		return fmt.Errorf("Token 策略需要正整数业务身份")
 	}
-	if p.Mode != "NONE" {
+	if p.Mode != "NONE" && p.Mode != "SPACE" {
 		valid := false
 		for _, provider := range providers {
 			if provider.ID != p.ProviderID || !provider.Enabled {
@@ -548,7 +576,7 @@ func (r ResolvedAuth) Fingerprint() string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 func (r ResolvedAuth) Local() bool {
-	return r.Provider.Type == "BUSINESS_ACCOUNT" || r.Provider.Type == "DEMO_OAUTH"
+	return r.Policy.Mode == "SPACE" || r.Provider.Type == "BUSINESS_ACCOUNT" || r.Provider.Type == "DEMO_OAUTH"
 }
 func externalID(provider, subject string) int64 {
 	sum := sha256.Sum256([]byte(provider + "/" + subject))
@@ -673,9 +701,7 @@ func (s *Store) VerifyAccount(ctx context.Context, r ResolvedAuth, database, use
 	if r.Policy.Mode != "ACCOUNT" {
 		return BusinessAccount{}, ErrDenied
 	}
-	if r.Provider.Type == "BUSINESS_ACCOUNT" {
-		return s.AuthenticateBusiness(ctx, database, username, password)
-	}
+
 	if r.Provider.Type != "ENTERPRISE_ACCOUNT_API" {
 		return BusinessAccount{}, ErrDenied
 	}

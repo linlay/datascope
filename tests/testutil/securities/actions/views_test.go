@@ -8,8 +8,10 @@ import (
 	"datascope-server/internal/mcpserver"
 	"datascope-server/internal/oauth"
 	"datascope-server/tests/testutil/securities/actions"
+	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -22,7 +24,7 @@ import (
 // rewriting, so field drift or unsupported subqueries fail before release.
 func TestSecuritiesViewQueriesAndInstallation(t *testing.T) {
 	app, ctx := platformFixture(t)
-	if _, err := demoactions.Install(ctx, app, "default", nil, false); err != nil {
+	if _, err := demoactions.Install(ctx, app, "default", false); err != nil {
 		t.Fatal(err)
 	}
 	d, err := app.Catalog.Get("default")
@@ -68,7 +70,7 @@ func TestSecuritiesViewBrowserHarness(t *testing.T) {
 		t.Skip("browser harness disabled")
 	}
 	app, ctx := platformFixture(t)
-	if _, err := demoactions.Install(ctx, app, "default", []string{"E0001", "E0121"}, false); err != nil {
+	if _, err := demoactions.Install(ctx, app, "default", false); err != nil {
 		t.Fatal(err)
 	}
 	if os.Getenv("DATASCOPE_VIEW_MASKING") == "1" {
@@ -78,7 +80,22 @@ func TestSecuritiesViewBrowserHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.Authentication = &catalog.Authentication{Type: "local", EmployeeDirectory: true, Source: "GLOBAL", Access: &management.AuthPolicy{ID: "views-browser", Name: "Views browser", Mode: "ACCOUNT", ProviderID: "business-account"}}
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]string
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in["password"] != "business-test-password" {
+			http.Error(w, "denied", 401)
+			return
+		}
+		id, ok := map[string]int{"E0001": 1, "E0121": 121}[in["username"]]
+		if !ok {
+			http.Error(w, "denied", 401)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"sub": in["username"], "username": in["username"], "employee_id": id})
+	}))
+	defer identity.Close()
+	provider := management.AuthProvider{ID: "browser-enterprise", Name: "Test enterprise", Enabled: true, Type: "ENTERPRISE_ACCOUNT_API", AccountURL: identity.URL, BusinessIDClaim: "employee_id", UsernameClaim: "username"}
+	d.Authentication = &catalog.Authentication{Type: "local", Source: "DATABASE", Provider: &provider, Access: &management.AuthPolicy{ID: "views-browser", Name: "Views browser", Mode: "ACCOUNT", ProviderID: provider.ID, Permissions: []string{"action", "query", "knowledge.read"}}}
 	if err = app.Catalog.Save(ctx, *d); err != nil {
 		t.Fatal(err)
 	}

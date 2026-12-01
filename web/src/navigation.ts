@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect } from 'react';
 import { Modal } from 'antd';
 
-export type WorkspacePage = 'data-runs' | 'sources' | 'database' | 'ddl' | 'tables' | 'actions' | 'views' | 'knowledge' | 'knowledge-workbench' | 'action-workbench' | 'view-workbench' | 'sql-workbench' | 'table' | 'mcp' | 'audit';
+export type WorkspacePage = 'space-settings' | 'data-runs' | 'sources' | 'database' | 'ddl' | 'tables' | 'actions' | 'views' | 'knowledge' | 'knowledge-workbench' | 'action-workbench' | 'view-workbench' | 'sql-workbench' | 'table' | 'mcp' | 'audit';
 export type Page = WorkspacePage | 'files' | 'platform' | 'platform-audit';
 export interface Route { page: Page; selection?: string; params: URLSearchParams }
 // Public paths describe the page's purpose; internal page keys remain stable.
 const pagePaths: Record<Page, string> = {
+ 'space-settings': 'space-settings',
  files: 'files',
  platform: 'platform',
  'platform-audit': 'platform-audit',

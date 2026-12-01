@@ -115,8 +115,10 @@ func TestYAMLUpgradePreservesAndStopsUsingLegacySQLite(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer m.Close()
-	if _,err:=m.AuthenticateBusiness(ctx,"source","E0001","legacy-password");err==nil{t.Fatal("retired source credential accepted")}
- source, e := m.Source(ctx, "source")
+	if _, err := m.BusinessAccount(ctx, "source", "E0001"); err == nil {
+		t.Fatal("retired source credential accepted")
+	}
+	source, e := m.Source(ctx, "source")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -137,7 +139,7 @@ func TestYAMLUpgradePreservesAndStopsUsingLegacySQLite(t *testing.T) {
 		t.Fatal(g, e)
 	}
 	auth, e := m.ResolveAuth(ctx, "DATABASE", "source")
-	if e != nil || auth.Provider.Type != "BUSINESS_ACCOUNT" {
+	if e != nil || auth.Policy.Mode != "SPACE" {
 		t.Fatal(auth, e)
 	}
 	var binds int
@@ -177,7 +179,7 @@ func TestYAMLUpgradePreservesAndStopsUsingLegacySQLite(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer second.Close()
-	if _, e = second.AuthenticateBusiness(ctx, "source", "E0001", "legacy-password"); e == nil {
+	if _, e = second.BusinessAccount(ctx, "source", "E0001"); e == nil {
 		t.Fatal("retired source credential accepted")
 	}
 	again, e := MigrateToYAML(ctx, global)
@@ -263,7 +265,7 @@ func TestConfigurationJournalRecoversRegistryAndAuth(t *testing.T) {
 		t.Fatal("journal did not recover registry", e)
 	}
 	auth, e := peer.ResolveAuth(context.Background(), "DATABASE", "one")
-	if e != nil || auth.Provider.Type != "BUSINESS_ACCOUNT" || auth.Revision != cfg.Revision+1 {
+	if e != nil || auth.Policy.Mode != "SPACE" || auth.Revision != cfg.Revision+1 {
 		t.Fatal(auth, e)
 	}
 	if _, e = os.Stat(peer.pendingPath()); !os.IsNotExist(e) {
@@ -300,9 +302,11 @@ func TestYAMLProcessPeer(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer m.Close()
-	ctx:=context.Background()
- if err:=m.Bootstrap(ctx,"admin","admin-password");err!=nil{t.Fatal(err)}
- a,e:=m.SaveBusinessAccount(ctx,BusinessAccount{DatabaseID:"source",Username:"E0001",Name:"Employee",BusinessUserID:10,Permissions:[]string{"query"},Active:true},"space-password",0)
+	ctx := context.Background()
+	if err := m.Bootstrap(ctx, "admin", "admin-password"); err != nil {
+		t.Fatal(err)
+	}
+	a, e := m.SaveBusinessAccount(ctx, BusinessAccount{DatabaseID: "source", Username: "E0001", Name: "Employee", BusinessUserID: 10, Permissions: []string{"query"}, Active: true}, "space-password", 0)
 	if e != nil {
 		t.Fatal(e)
 	}

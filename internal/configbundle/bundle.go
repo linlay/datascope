@@ -196,8 +196,8 @@ type Result struct {
 	SQLExamples int    `json:"sql_examples"`
 }
 
-// Import creates a new source. Existing sources are preserved in full, including auth and passwords.
-func Import(ctx context.Context, app *application.Service, b *Bundle, password string, check bool) (*Result, error) {
+// Import creates a new source. Existing sources are preserved in full, including authentication and permissions.
+func Import(ctx context.Context, app *application.Service, b *Bundle, check bool) (*Result, error) {
 	u, ok := guard.User(ctx)
 	if !ok || !u.SystemAdmin {
 		return nil, management.ErrDenied
@@ -206,7 +206,7 @@ func Import(ctx context.Context, app *application.Service, b *Bundle, password s
 		return nil, fmt.Errorf("缺少配置包")
 	}
 	d := b.Database
-	out := &Result{DatabaseID: d.ID, Checked: check, Tables: len(d.Config.Tables), Accounts: len(b.Accounts), SQLExamples: len(d.SQLExamples)}
+	out := &Result{DatabaseID: d.ID, Checked: check, Tables: len(d.Config.Tables), Accounts: 0, SQLExamples: len(d.SQLExamples)}
 	items, err := app.Catalog.List()
 	if err != nil {
 		return nil, err
@@ -222,9 +222,6 @@ func Import(ctx context.Context, app *application.Service, b *Bundle, password s
 		if d.Driver == "sqlite" && old.Path == d.Path {
 			return nil, fmt.Errorf("数据库文件已使用其他标识登记，保留现有登记")
 		}
-	}
-	if len(b.Accounts) > 0 && !check && len(password) < 12 {
-		return nil, fmt.Errorf("新建账号需要通过 -password-env 指定至少 12 字符的初始密码")
 	}
 	if d.Authentication != nil {
 		if err := app.Management.ValidateDatabaseAuth(ctx, d.Authentication.Connection()); err != nil {
@@ -281,12 +278,6 @@ func Import(ctx context.Context, app *application.Service, b *Bundle, password s
 	d.Discovery = created.Discovery
 	if _, err = app.Call(ctx, "save_database", application.Input{DatabaseID: d.ID, Database: &d}); err != nil {
 		return nil, err
-	}
-	for _, a := range b.Accounts {
-		account := management.BusinessAccount{DatabaseID: d.ID, Username: a.Username, Name: a.Name, BusinessUserID: a.BusinessUserID, Permissions: a.Permissions, Active: true}
-		if _, err = app.Management.SaveBusinessAccount(ctx, account, password, 0); err != nil {
-			return nil, err
-		}
 	}
 	for _, k := range b.Knowledge {
 		description := k.Description

@@ -74,8 +74,8 @@ export function McpManagement({ id, onSaved }: { id: string; onSaved: () => void
       }>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Text type="secondary">{t(!db.access || ['DEMO_OAUTH','BUSINESS_ACCOUNT'].includes(db.access.provider.type)
-            ? '开启后，此数据源可通过空间连接器访问。请在组织设置下载连接器并配置业务账号授权。'
-            : '可使用下方独立地址，也可在组织设置中开放此数据源并下载空间连接器。')}</Text>
+            ? '开启后，此数据源可通过空间连接器访问。请在空间设置下载连接器并配置业务账号授权。'
+            : '可使用下方独立地址，也可在空间设置中开放此数据源并下载空间连接器。')}</Text>
           {db.mcp_endpoint && <Text copyable className="mono">{db.mcp_endpoint}</Text>}
           <section className="mcp-capability-section" aria-label={t("Tools · 工具")} >
             <Text strong>{t("Tools · 工具")}</Text>

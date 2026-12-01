@@ -1,14 +1,12 @@
 package platform_test
 
 import (
-	"crypto/sha256"
+	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
@@ -57,7 +55,7 @@ func setupRealms(t *testing.T) *realmEnv {
 	must(t, err)
 	accounts := map[string]management.BusinessAccount{}
 	for database, id := range map[string]int64{"default": 10, "second": 20} {
-		account, e := f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: database, Username: "E0001", Name: "Employee", BusinessUserID: id, Active: true, Permissions: []string{"query", "knowledge.read"}}, "employee-"+database+"-password", 0)
+		account, e := seedSourceIdentity(f.m, f.ctx, management.BusinessAccount{DatabaseID: database, Username: "E0001", Name: "Employee", BusinessUserID: id, Active: true, Permissions: []string{"query", "knowledge.read"}}, 0)
 		must(t, e)
 		accounts[database] = account
 	}
@@ -108,76 +106,49 @@ func formRequest(t *testing.T, client *http.Client, method, endpoint string, val
 	must(t, e)
 	return resp.StatusCode, resp.Header, string(b)
 }
-func employeeTokens(t *testing.T, env *realmEnv, database, password string) (map[string]string, string, url.Values) {
-	t.Helper()
-	return employeeResourceTokens(t, env, database, password, env.resource+"/"+database)
-}
-func employeeResourceTokens(t *testing.T, env *realmEnv, database, password, resource string) (map[string]string, string, url.Values) {
-	t.Helper()
-	realm := env.issuer + "/auth/databases/" + database
-	status, b := request(t, http.DefaultClient, "POST", realm+"/oauth/register", map[string]any{"client_name": "Employee test", "redirect_uris": []string{"http://127.0.0.1/callback"}})
-	if status != 201 {
-		t.Fatalf("register %d: %s", status, b)
+
+// seedSourceIdentity represents a pre-existing grant for isolation and revocation tests.
+func seedSourceIdentity(m *management.Store, ctx context.Context, a management.BusinessAccount, revision int64) (management.BusinessAccount, error) {
+	if err := m.MigrateOrganizations(ctx); err != nil {
+		return a, err
 	}
-	// redirect_uris is an array; only extract client_id.
-	var registration struct {
-		ID string `json:"client_id"`
+	org, err := m.SourceOrganization(ctx, a.DatabaseID)
+	if err != nil {
+		return a, err
 	}
-	must(t, json.Unmarshal(b, &registration))
-	verifier := strings.Repeat("v", 43)
-	sum := sha256.Sum256([]byte(verifier))
-	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	params := url.Values{"client_id": {registration.ID}, "redirect_uri": {"http://127.0.0.1/callback"}, "response_type": {"code"}, "code_challenge_method": {"S256"}, "code_challenge": {challenge}, "resource": {resource}, "state": {"employee-state"}}
-	jar, e := cookiejar.New(nil)
-	must(t, e)
-	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	status, headers, body := formRequest(t, client, "GET", realm+"/oauth/authorize?"+params.Encode(), nil)
-	if status != 200 || !strings.Contains(body, "登录并授权") {
-		t.Fatalf("authorize %d: %s", status, body)
+	tx, err := m.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return a, err
 	}
-	var nonce string
-	endpoint, _ := url.Parse(realm + "/oauth/authorize")
-	for _, cookie := range jar.Cookies(endpoint) {
-		if strings.HasPrefix(cookie.Name, "oauth_login_") {
-			nonce = cookie.Value
-		}
+	defer tx.Rollback()
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO SPACE_ACCOUNT(ORG_,USERNAME_,NAME_,HASH_,ACTIVE_) VALUES(?,?,?,'!',?) ON CONFLICT(ORG_,USERNAME_) DO UPDATE SET NAME_=excluded.NAME_,ACTIVE_=excluded.ACTIVE_ RETURNING ID_`, org, a.Username, a.Name, a.Active).Scan(&id)
+	if err != nil {
+		return a, err
 	}
-	if password == "employee-"+database+"-password" {
-		// A failed submission must keep the same database authorization usable.
-		status, headers, body = formRequest(t, client, "POST", realm+"/oauth/authorize", url.Values{"nonce": {nonce}, "emp_no": {"E0001"}, "password": {"incorrect-password"}})
-		for _, want := range []string{`action="/auth/databases/` + database + `/oauth/authorize"`, `name="nonce" value="` + nonce + `"`, `value="E0001"`, "用户名或密码错误，请重新输入。"} {
-			if !strings.Contains(body, want) {
-				t.Fatalf("missing realm retry content %q: %s", want, body)
+	permissions, err := json.Marshal(a.Permissions)
+	if err != nil {
+		return a, err
+	}
+	if revision == 0 {
+		_, err = tx.ExecContext(ctx, "INSERT INTO SPACE_SOURCE_GRANT(ACCOUNT_,SOURCE_,SUBJECT_,PERMISSIONS_) VALUES(?,?,?,?)", id, a.DatabaseID, a.BusinessUserID, string(permissions))
+	} else {
+		var result sql.Result
+		result, err = tx.ExecContext(ctx, "UPDATE SPACE_SOURCE_GRANT SET SUBJECT_=?,PERMISSIONS_=?,VERSION_=VERSION_+1 WHERE ACCOUNT_=? AND SOURCE_=? AND VERSION_=?", a.BusinessUserID, string(permissions), id, a.DatabaseID, revision)
+		if err == nil {
+			n, e := result.RowsAffected()
+			if e != nil || n != 1 {
+				return a, fmt.Errorf("stale fixture grant")
 			}
 		}
-		if status != 401 || headers.Get("Location") != "" || headers.Get("Cache-Control") != "no-store" || strings.Contains(body, "incorrect-password") {
-			t.Fatalf("invalid realm retry response: %d %s", status, body)
-		}
 	}
-	status, headers, body = formRequest(t, client, "POST", realm+"/oauth/authorize", url.Values{"nonce": {nonce}, "emp_no": {"E0001"}, "password": {password}})
-	if password != "employee-"+database+"-password" {
-		if status != 401 {
-			t.Fatalf("wrong realm credentials accepted: %d %s", status, body)
-		}
-		return nil, "", nil
+	if err != nil {
+		return a, err
 	}
-	if status != 303 {
-		t.Fatalf("login %d: %s", status, body)
+	if err = tx.Commit(); err != nil {
+		return a, err
 	}
-	callback, e := url.Parse(headers.Get("Location"))
-	must(t, e)
-	if callback.Query().Get("iss") != realm || callback.Query().Get("state") != "employee-state" {
-		t.Fatalf("wrong issuer/state: %s", callback)
-	}
-	exchange := url.Values{"client_id": {registration.ID}, "redirect_uri": {"http://127.0.0.1/callback"}, "grant_type": {"authorization_code"}, "code": {callback.Query().Get("code")}, "code_verifier": {verifier}, "resource": {resource}}
-	status, _, body = formRequest(t, client, "POST", realm+"/oauth/token", exchange)
-	if status != 200 {
-		t.Fatalf("token %d: %s", status, body)
-	}
-	var tokens map[string]any
-	must(t, json.Unmarshal([]byte(body), &tokens))
-	result := map[string]string{"access": tokens["access_token"].(string), "refresh": tokens["refresh_token"].(string), "client": registration.ID}
-	return result, realm, exchange
+	return m.BusinessAccount(ctx, a.DatabaseID, a.Username)
 }
 func directoryTestToken(t *testing.T, f *fixture, db, username string) string {
 	t.Helper()
@@ -245,57 +216,6 @@ func TestBusinessAccountManagementAndKnowledge(t *testing.T) {
 	}
 }
 
-func TestBusinessRealmRevocationAndManagementBoundary(t *testing.T) {
-	env := setupRealms(t)
-	f := env.f
-	// The same name may also be a platform administrator's managed user, with
-	// independent credentials and no implicit business credential fallback.
-	_, e := f.m.CreateUser(f.ctx, "E0001", "Platform employee alias", "platform-alias-password")
-	must(t, e)
-	employeeTokens(t, env, "default", "platform-alias-password")
-	tokens, realm, _ := employeeTokens(t, env, "default", "employee-default-password")
-	a := env.accounts["default"]
-	input := application.Input{OrganizationID: management.LegacyOrganization, DatabaseID: "default", Account: &a, Revision: int(a.AuthVersion)}
-	a.DatabaseID = "second"
-	if _, e = f.app.Call(f.ctx, "save_space_source_grant", input); e == nil {
-		t.Fatal("cross-database account save accepted")
-	}
-	a = env.accounts["default"]
-	a.Active = false
-	_, e = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
-	must(t, e)
-	code, _, _ := formRequest(t, &http.Client{Transport: bearer{token: tokens["access"]}}, "POST", env.resource+"/default", nil)
-	if code != 404 {
-		t.Fatal("retired source endpoint accepted token")
-	}
-	code, _, _ = formRequest(t, http.DefaultClient, "POST", realm+"/oauth/token", url.Values{"client_id": {tokens["client"]}, "grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh"]}, "resource": {env.resource + "/default"}})
-	if code != 400 {
-		t.Fatal("disabled account retained refresh")
-	}
-	// Stale updates cannot overwrite a concurrent reset or permission change.
-	if _, e = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion); e == nil {
-		t.Fatal("stale account revision accepted")
-	}
-}
-
-func TestAuthenticationSettingsDoNotResurrectBusinessTokens(t *testing.T) {
-	env := setupRealms(t)
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	d, e := env.f.c.Get("default")
-	must(t, e)
-	original := *d.Authentication
-	d.Authentication.Label = "Temporary login label"
-	must(t, env.f.c.Save(env.f.ctx, *d))
-	d, e = env.f.c.Get("default")
-	must(t, e)
-	d.Authentication = &original
-	must(t, env.f.c.Save(env.f.ctx, *d))
-	code, _, _ := formRequest(t, &http.Client{Transport: bearer{token: tokens["access"]}}, "POST", env.resource+"/default", nil)
-	if code != 404 {
-		t.Fatal("retired source endpoint accepted token")
-	}
-}
-
 func TestBusinessMCPRejectsPlatformAuthentication(t *testing.T) {
 	env := setupRealms(t)
 	f := env.f
@@ -356,7 +276,7 @@ func TestBusinessEmployeeDirectoryValidation(t *testing.T) {
 		{DatabaseID: "default", Username: "E0001", Name: "在职员工", BusinessUserID: 1, Active: true, Permissions: []string{"query"}},
 		{DatabaseID: "default", Username: "E0002", Name: "离职员工", BusinessUserID: 2, Active: false, Permissions: []string{"query"}},
 	} {
-		_, e = f.m.SaveBusinessAccount(f.ctx, account, "initial-employee-password", 0)
+		_, e = seedSourceIdentity(f.m, f.ctx, account, 0)
 		must(t, e)
 	}
 	d, e := f.c.Get("default")
@@ -364,7 +284,7 @@ func TestBusinessEmployeeDirectoryValidation(t *testing.T) {
 	if !d.LocalAuthentication() || !d.Authentication.EmployeeDirectory {
 		t.Fatal("demo realm not migrated")
 	}
-	a, e := f.m.AuthenticateBusiness(f.ctx, "default", "E0001", "initial-employee-password")
+	a, e := f.m.BusinessAccount(f.ctx, "default", "E0001")
 	must(t, e)
 	if a.BusinessUserID != 1 {
 		t.Fatal("wrong employee mapping")
@@ -379,9 +299,9 @@ func TestBusinessEmployeeDirectoryValidation(t *testing.T) {
 	if _, e = f.c.BusinessAccount(f.ctx, d, "E0002"); e == nil {
 		t.Fatal("resigned employee accepted")
 	}
-	_, e = f.m.SaveBusinessAccount(f.ctx, a, "changed-employee-password", a.AuthVersion)
+	_, e = seedSourceIdentity(f.m, f.ctx, a, a.AuthVersion)
 	must(t, e)
-	_, e = f.m.AuthenticateBusiness(f.ctx, "default", "E0001", "changed-employee-password")
+	_, e = f.m.BusinessAccount(f.ctx, "default", "E0001")
 	must(t, e)
 	_, e = db.Exec("UPDATE employees SET status='resigned' WHERE employee_id=1")
 	must(t, e)
@@ -390,29 +310,12 @@ func TestBusinessEmployeeDirectoryValidation(t *testing.T) {
 	}
 }
 
-func TestRootAuthorizationRoutesToConfiguredDatabaseRealm(t *testing.T) {
+func TestRetiredDatabaseRealmRejectsCredentials(t *testing.T) {
 	env := setupRealms(t)
-	status, body := request(t, http.DefaultClient, "POST", env.issuer+"/oauth/register", map[string]any{"redirect_uris": []string{"http://127.0.0.1/callback"}})
-	if status != 201 {
-		t.Fatalf("register: %d %s", status, body)
-	}
-	var client struct {
-		ID string `json:"client_id"`
-	}
-	must(t, json.Unmarshal(body, &client))
-	params := url.Values{"client_id": {client.ID}, "redirect_uri": {"http://127.0.0.1/callback"}, "response_type": {"code"}, "code_challenge_method": {"S256"}, "code_challenge": {strings.Repeat("a", 43)}, "resource": {env.resource + "/default"}, "state": {"preserve-state"}}
-	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	status, headers, _ := formRequest(t, noRedirect, "GET", env.issuer+"/oauth/authorize?"+params.Encode(), nil)
-	if status != 303 {
-		t.Fatalf("root did not route employee login: %d", status)
-	}
-	target, e := url.Parse(headers.Get("Location"))
-	must(t, e)
-	if target.Scheme+"://"+target.Host+target.Path != env.issuer+"/auth/databases/default/oauth/authorize" || target.RawQuery != params.Encode() {
-		t.Fatalf("wrong realm or lost parameters: %s", target)
-	}
-	status, _, _ = formRequest(t, noRedirect, "GET", env.issuer+"/auth/databases/second/oauth/authorize?"+params.Encode(), nil)
-	if status != 400 {
-		t.Fatalf("realm accepted another database resource: %d", status)
+	for _, route := range []string{"register", "authorize", "token"} {
+		code, _, _ := formRequest(t, http.DefaultClient, "POST", env.issuer+"/auth/databases/default/oauth/"+route, url.Values{"username": {"E0001"}, "password": {"employee-default-password"}})
+		if code != 404 {
+			t.Fatalf("%s returned %d", route, code)
+		}
 	}
 }

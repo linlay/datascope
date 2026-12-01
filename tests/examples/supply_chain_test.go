@@ -102,7 +102,7 @@ func TestSupplyChainBusinessImports(t *testing.T) {
 		}
 		b.Database.Path = manifest.Connections[i].Path
 		app := &application.Service{Management: m, Catalog: c}
-		if _, err := configbundle.Import(guard.WithUser(ctx, admin), app, b, "supply-chain-test-password", false); err != nil {
+		if _, err := configbundle.Import(guard.WithUser(ctx, admin), app, b, false); err != nil {
 			t.Fatalf("bundle %s: %v", folder, err)
 		}
 	}

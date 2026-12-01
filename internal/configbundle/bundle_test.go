@@ -60,19 +60,16 @@ func TestDeclarativeExamplesImportAndPreserveExistingState(t *testing.T) {
 			ctx = guard.WithUser(ctx, u)
 			c := &catalog.Catalog{Management: m, Audit: a, AsOf: store.DefaultAsOf}
 			app := &application.Service{Management: m, Catalog: c}
-			if _, err = Import(context.Background(), app, b, "configuration-test-password", false); err == nil {
+			if _, err = Import(context.Background(), app, b, false); err == nil {
 				t.Fatal("missing administrator accepted")
 			}
-			if result, err := Import(ctx, app, b, "", true); err != nil || !result.Checked {
+			if result, err := Import(ctx, app, b, true); err != nil || !result.Checked {
 				t.Fatalf("check: %+v %v", result, err)
 			}
 			if sources, err := c.List(); err != nil || len(sources) != 0 {
 				t.Fatalf("check wrote config: %+v %v", sources, err)
 			}
-			if _, err = Import(ctx, app, b, "weak", false); err == nil {
-				t.Fatal("weak account password accepted")
-			}
-			if _, err = Import(ctx, app, b, "configuration-test-password", false); err != nil {
+			if _, err = Import(ctx, app, b, false); err != nil {
 				t.Fatal(err)
 			}
 			d, err := c.Get(b.Database.ID)
@@ -83,13 +80,8 @@ func TestDeclarativeExamplesImportAndPreserveExistingState(t *testing.T) {
 				t.Fatalf("incomplete import: %+v", d)
 			}
 			accounts, err := m.BusinessAccounts(ctx, d.ID)
-			if err != nil || len(accounts) != len(b.Accounts) {
+			if err != nil || len(accounts) != 0 {
 				t.Fatalf("accounts: %+v %v", accounts, err)
-			}
-			account := accounts[0]
-			account.Active = false
-			if _, err = m.SaveBusinessAccount(ctx, account, "updated-account-password", account.AuthVersion); err != nil {
-				t.Fatal(err)
 			}
 			d.MCPEnabled = false
 			d.Name = "管理员自定义名称"
@@ -101,20 +93,16 @@ func TestDeclarativeExamplesImportAndPreserveExistingState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result, err := Import(ctx, app, b, "", false); err != nil || !result.Preserved {
+			if result, err := Import(ctx, app, b, false); err != nil || !result.Preserved {
 				t.Fatalf("preserve: %+v %v", result, err)
 			}
 			after, err := c.Get(d.ID)
 			if err != nil || !reflect.DeepEqual(before, after) {
 				t.Fatalf("existing configuration overwritten: %v", err)
 			}
-			saved, err := m.BusinessAccount(ctx, d.ID, account.Username)
-			if err != nil || saved.Active || saved.AuthVersion != account.AuthVersion+1 {
-				t.Fatalf("account overwritten: %+v %v", saved, err)
-			}
 			other := *b
 			other.Database.Path = filepath.Join(dir, "other.sqlite3")
-			if _, err = Import(ctx, app, &other, "configuration-test-password", false); err == nil {
+			if _, err = Import(ctx, app, &other, false); err == nil {
 				t.Fatal("same ID accepted a different database target")
 			}
 		})

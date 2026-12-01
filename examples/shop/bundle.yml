@@ -70,17 +70,10 @@ database:
       ```
     authentication:
         type: local
-        source: DATABASE
-        provider:
-            id: shop-accounts
-            name: 本库业务账号
-            type: DEMO_OAUTH
-            enabled: true
         access:
-            id: database-auth
-            name: 本库账号 OAuth
-            mode: OAUTH
-            providerId: shop-accounts
+          id: space
+          name: 空间鉴权
+          mode: SPACE
     id: shop_demo
     name: 商店演示库
     driver: sqlite

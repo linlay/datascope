@@ -35,14 +35,15 @@ import (
 )
 
 type fixture struct {
-	dir           string
-	m             *management.Store
-	a             *audit.Store
-	c             *catalog.Catalog
-	app           *application.Service
-	st            *store.Store
-	admin, reader management.User
-	ctx           context.Context
+	confirmationToken string
+	dir               string
+	m                 *management.Store
+	a                 *audit.Store
+	c                 *catalog.Catalog
+	app               *application.Service
+	st                *store.Store
+	admin, reader     management.User
+	ctx               context.Context
 }
 
 func setup(t *testing.T) *fixture {
@@ -374,10 +375,9 @@ func TestOAuthMCPManagementKnowledgeAndLiveRevocation(t *testing.T) {
 	if _, e = as.SignEmployeeForResource(ctx, f.reader.ID, base+"/default"); e == nil {
 		t.Fatal("platform account obtained a business token")
 	}
-	account, e := f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "E0001", Name: "Employee", BusinessUserID: 10, Active: true, Permissions: []string{"query", "knowledge.read"}}, "employee-default-password", 0)
+	account, e := seedSourceIdentity(f.m, f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "E0001", Name: "Employee", BusinessUserID: 10, Active: true, Permissions: []string{"query", "knowledge.read"}}, 0)
 	must(t, e)
-	tokens, _, _ := employeeTokens(t, &realmEnv{f: f, issuer: issuer, resource: base}, "default", "employee-default-password")
-	token := tokens["access"]
+	token := directoryTestToken(t, f, "default", "E0001")
 	session := spaceSession(t, &realmEnv{f: f, resource: base}, "default")
 	list, e := session.ListTools(ctx, nil)
 	must(t, e)
@@ -514,7 +514,7 @@ func TestOAuthMCPManagementKnowledgeAndLiveRevocation(t *testing.T) {
 	}
 	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{DatabaseID: "default", UserID: f.reader.ID}))
 	account.Permissions = []string{}
-	_, e = f.m.SaveBusinessAccount(f.ctx, account, "", account.AuthVersion)
+	_, e = seedSourceIdentity(f.m, f.ctx, account, account.AuthVersion)
 	must(t, e)
 	out, e = callMCP(t, session, "query", map[string]any{"sql": "SELECT * FROM items"})
 	if e == nil && !out.IsError {

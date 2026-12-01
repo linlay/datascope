@@ -30,8 +30,7 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
  useNavigationBlocker(false,t('请先核对上一请求的结果。新请求可能再次写入，不会自动重试上一请求。'),busy && attempted);
  const submitted = useRef(false);
- const active = useRef(true), pending = useRef(false), popup = useRef<Window | null>(null);
- const oauth = useRef<{ state: string; verifier: string; clientID: string }>();
+ const active = useRef(true), pending = useRef(false);
  const post = <T,>(body: Record<string, unknown>, bearer = token) => platformRequest<T>(path, { method: 'POST', headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify(body) });
  const work = async (fn: () => Promise<void>) => {
   if (pending.current) return;
@@ -48,40 +47,13 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
  useEffect(() => {
   active.current = true;
   void work(async () => { const value = await platformRequest<Info>(path); if (active.current) setInfo(value); });
-  return () => { active.current = false; viewSequence.current++; oauth.current = undefined; popup.current?.close(); };
- }, [path]);
- useEffect(() => {
-  const receive = (event: MessageEvent) => {
-   const state = oauth.current;
-   if (!state || event.origin !== window.location.origin || event.source !== popup.current || event.data?.type !== 'datascope-business-oauth' || event.data.state !== state.state) return;
-   oauth.current = undefined;
-   void work(async () => {
-    if (!event.data.code || event.data.error) throw new Error(t('业务 OAuth 授权失败，请重新登录'));
-    const value = await post<{ access_token: string }>({ operation: 'oauth_token', code: event.data.code, client_id: state.clientID, verifier: state.verifier }, '');
-    if (active.current) setToken(value.access_token);
-   });
-  };
-  window.addEventListener('message', receive); return () => window.removeEventListener('message', receive);
+  return () => { active.current = false; viewSequence.current++; };
  }, [path]);
  const login = () => work(async () => {
   const credential = password; setPassword('');
   const value = await post<{ access_token: string }>({ operation: 'account_token', username, password: credential }, '');
   setPassword(''); if (active.current) setToken(value.access_token);
  });
- const authorize = () => {
-  if (!info || pending.current) return;
-  popup.current?.close(); popup.current = window.open('about:blank', 'datascope-business-oauth', 'width=640,height=780');
-  if (!popup.current) { setError(t('请允许打开业务登录窗口')); return; }
-  void work(async () => {
-   const verifier = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
-   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-   const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-   const client = await post<{ client_id: string }>({ operation: 'oauth_register' }, '');
-   const state = crypto.randomUUID(); oauth.current = { state, verifier, clientID: client.client_id };
-   const query = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: info.redirect_uri, resource: info.resource, scope: 'sql:query', code_challenge: challenge, code_challenge_method: 'S256', state });
-   if (active.current && popup.current) popup.current.location.href = `${info.authorization_url}?${query}`;
-  });
- };
  const load = () => work(async () => {
   const out = await call<{ actions: ActionDescription[] }>('list_actions'); setActions(out.actions); setResult(undefined);
   const name=readRoute().selection;
@@ -142,7 +114,6 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
     <Typography.Text>{info?.mode} · {info?.provider_type}</Typography.Text>
     {info?.mode === 'NONE' ? <Typography.Text>{t('按当前库无需认证入口的身份和能力执行。')}</Typography.Text> : <>
      {info?.mode === 'ACCOUNT' && !info.space_token && <Space wrap><Input aria-label={t('业务用户名')} placeholder={t('业务用户名')} autoComplete="off" disabled={busy} value={username} onChange={e => setUsername(e.target.value)} /><Input.Password aria-label={t('业务账号密码')} placeholder={t('业务账号密码')} autoComplete="off" disabled={busy} value={password} onChange={e => setPassword(e.target.value)} /><Button disabled={busy || !username || !password} onClick={() => void login()}>{t('获取业务 Token')}</Button></Space>}
-     {info?.provider_type === 'DEMO_OAUTH' && <Button disabled={busy} onClick={authorize}>{t('使用业务账号 OAuth 登录')}</Button>}
      <Input.Password aria-label={t('本人业务 Token')} placeholder={t('粘贴本人业务 Token')} autoComplete="off" disabled={busy} value={token} onChange={e => setToken(e.target.value)} />
      <Button size="small" disabled={busy || !token} onClick={() => { setToken(''); setPassword(''); }}>{t('清除业务 Token')}</Button>
     </>}

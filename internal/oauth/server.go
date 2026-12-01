@@ -51,8 +51,8 @@ func hash(s string) string {
 }
 
 type Config struct {
-	Catalog                                        *catalog.Catalog
-	AccountDatabase                                string
+	Catalog *catalog.Catalog
+
 	Management                                     *management.Store
 	DatabaseForResource                            func(string) (string, error)
 	Issuer, Resource, KeyPath, StatePath, Password string
@@ -179,11 +179,10 @@ func oauthError(w http.ResponseWriter, code string) {
 }
 func (s *Server) Handler(next http.Handler) http.Handler {
 	m := http.NewServeMux()
-	if s.cfg.AccountDatabase == "" && s.cfg.Catalog != nil {
+	if s.cfg.Catalog != nil {
 		m.HandleFunc("GET /auth/databases/{database}/login-info", s.accountLoginInfo)
 		m.HandleFunc("POST /auth/databases/{database}/token", s.accountToken)
 		m.HandleFunc("/auth/databases/{database}/", s.realmHandler)
-		m.HandleFunc("GET /.well-known/oauth-authorization-server/auth/databases/{database}", s.realmMetadata)
 	}
 	m.HandleFunc("GET /.well-known/oauth-authorization-server", s.metadata)
 	m.HandleFunc("GET /oauth/jwks.json", func(w http.ResponseWriter, r *http.Request) {
@@ -199,9 +198,6 @@ func (s *Server) Handler(next http.Handler) http.Handler {
 func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 	i := s.cfg.Issuer
 	scopes := []string{"sql:query", "sql:debug"}
-	if s.cfg.AccountDatabase != "" {
-		scopes = []string{"sql:query"}
-	}
 	jsonOut(w, 200, map[string]any{"issuer": i, "authorization_endpoint": i + "/oauth/authorize", "token_endpoint": i + "/oauth/token", "registration_endpoint": i + "/oauth/register", "jwks_uri": i + "/oauth/jwks.json", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "token_endpoint_auth_methods_supported": []string{"none"}, "code_challenge_methods_supported": []string{"S256"}, "scopes_supported": scopes, "authorization_response_iss_parameter_supported": true})
 }
 func (s *Server) JWKS() any {
@@ -268,10 +264,6 @@ func (s *Server) allowsResource(resource string) bool {
 		if !s.cfg.ResourceAllowed(resource) {
 			return false
 		}
-		if s.cfg.AccountDatabase != "" {
-			d, e := s.localDatabase()
-			return e == nil && d.MCPEnabled && d.LocalAuthentication() && s.databaseForResource(resource) == d.ID
-		}
 		return true
 	}
 	return resource == s.cfg.Resource
@@ -301,11 +293,8 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, "invalid_request")
 		return
 	}
-	if s.redirectRealm(w, r) {
-		return
-	}
 	nonce := random()
-	g := grant{Realm: s.cfg.AccountDatabase, AuthConfig: s.authConfig(), Client: c.ID, Redirect: q.Get("redirect_uri"), Resource: q.Get("resource"), Challenge: q.Get("code_challenge"), Scope: scope, Family: q.Get("state"), Expires: time.Now().Add(10 * time.Minute).Unix()}
+	g := grant{AuthConfig: s.authConfig(), Client: c.ID, Redirect: q.Get("redirect_uri"), Resource: q.Get("resource"), Challenge: q.Get("code_challenge"), Scope: scope, Family: q.Get("state"), Expires: time.Now().Add(10 * time.Minute).Unix()}
 	if e = s.putGrant(nonce, "login", g); e != nil {
 		http.Error(w, "login unavailable", 500)
 		return
@@ -325,15 +314,8 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, nonce strin
 	if s.cfg.DebugLogin && s.cfg.Management == nil {
 		users, _ = s.store.Users(r.Context())
 	}
-	label := "DataScope"
-	if d, e := s.localDatabase(); e == nil {
-		label = d.Name
-		if d.Authentication != nil && d.Authentication.Label != "" {
-			label = d.Authentication.Label
-		}
-	}
 	w.WriteHeader(status)
-	loginPage.Execute(w, map[string]any{"Heading": label, "LoginPath": s.loginPath(), "Nonce": nonce, "Debug": s.cfg.DebugLogin && s.cfg.Management == nil, "Users": users, "Username": username, "Error": message})
+	loginPage.Execute(w, map[string]any{"Heading": "DataScope", "LoginPath": s.loginPath(), "Nonce": nonce, "Debug": s.cfg.DebugLogin && s.cfg.Management == nil, "Users": users, "Username": username, "Error": message})
 }
 
 func loginCookieName(nonce string) string {
@@ -394,9 +376,6 @@ button:hover{background:#0062c4}
 </html>`))
 
 func (s *Server) employee(ctx context.Context, emp string) (store.UserSummary, error) {
-	if s.cfg.AccountDatabase != "" {
-		return s.businessEmployee(ctx, emp)
-	}
 	if s.cfg.Management != nil {
 		u, e := s.cfg.Management.ByUsername(ctx, emp)
 		if e != nil || !u.Active {
@@ -459,15 +438,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		var account management.User
 		var err error
-		if s.cfg.AccountDatabase != "" {
-			u, err = s.authenticateBusiness(r.Context(), emp, r.PostForm.Get("password"))
-			if ev != nil {
-				ev.DatabaseID = s.cfg.AccountDatabase
-				if business, err := s.cfg.Management.BusinessAccount(r.Context(), s.cfg.AccountDatabase, emp); err == nil {
-					ev.SubjectID = business.BusinessUserID
-				}
-			}
-		} else {
+		{
 			policy, pe := s.cfg.Management.ResolveAuth(r.Context(), "API", "platform")
 			err = pe
 			if err == nil {
@@ -493,9 +464,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			s.renderLogin(w, r, nonce, pending, emp, "用户名或密码错误，请重新输入。", http.StatusUnauthorized)
 			return
 		}
-		if s.cfg.AccountDatabase == "" {
-			u, e = s.employee(r.Context(), account.Username)
-		}
+		u, e = s.employee(r.Context(), account.Username)
 	} else {
 		a := sha256.Sum256([]byte(r.PostForm.Get("password")))
 		b := sha256.Sum256([]byte(s.cfg.Password))
@@ -759,13 +728,10 @@ func (v *Verifier) Verify(ctx context.Context, token string, r *http.Request) (*
 	}
 	if v.DatabaseID != "" && (v.Management != nil || v.Catalog != nil && v.Catalog.Management != nil) {
 		scopes := strings.Fields(c.Scope)
-		var a management.BusinessAccount
-		var err error
-		if c.Business != nil {
-			a, err = v.accountIdentity(ctx, *c.Business, c.Identity, c.AuthConfig)
-		} else {
-			a, err = v.businessToken(ctx, c.Sub, c.Identity, c.AuthConfig, c.Version, scopes)
+		if c.Business == nil {
+			return nil, bad
 		}
+		a, err := v.accountIdentity(ctx, *c.Business, c.Identity, c.AuthConfig)
 		if err != nil {
 			return nil, bad
 		}
@@ -869,18 +835,6 @@ func ctxWithOAuth(ctx context.Context) context.Context {
 	return audit.With(ctx, audit.Metadata{Source: "oauth", Tool: "login"})
 }
 func (s *Server) userResourceAllowed(ctx context.Context, id int64, resource string) bool {
-	if s.cfg.AccountDatabase != "" {
-		d, e := s.localDatabase()
-		if e != nil || s.databaseForResource(resource) != d.ID {
-			return false
-		}
-		account, err := s.cfg.Management.BusinessAccountID(ctx, d.ID, id)
-		if err != nil {
-			return false
-		}
-		a, e := s.cfg.Catalog.BusinessAccount(ctx, d, account.Username)
-		return e == nil && (slices.Contains(a.Permissions, "query") || slices.Contains(a.Permissions, "action") || slices.Contains(a.Permissions, "knowledge.read"))
-	}
 	if s.cfg.Management == nil {
 		return true
 	}

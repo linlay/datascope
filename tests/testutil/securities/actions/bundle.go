@@ -168,7 +168,7 @@ func MigrateScripts(ctx context.Context, app *application.Service, id string, ch
 
 // Install preserves custom actions, query policies, existing capabilities and
 // passwords. Different definitions with an existing name require explicit replace.
-func Install(ctx context.Context, app *application.Service, id string, accounts []string, replace bool) (InstallResult, error) {
+func Install(ctx context.Context, app *application.Service, id string, replace bool) (InstallResult, error) {
 	result := InstallResult{DatabaseID: id, GrantedAccounts: []string{}}
 	u, ok := guard.User(ctx)
 	if !ok || !u.SystemAdmin {
@@ -184,15 +184,6 @@ func Install(ctx context.Context, app *application.Service, id string, accounts 
 	bundle, e := Load()
 	if e != nil {
 		return result, e
-	}
-	// Validate every grant before making any configuration change.
-	pending := []management.BusinessAccount{}
-	for _, name := range accounts {
-		a, e := app.Catalog.BusinessAccount(ctx, d, name)
-		if e != nil {
-			return result, fmt.Errorf("业务账号 %s 不可用: %w", name, e)
-		}
-		pending = append(pending, a)
 	}
 	merged := append([]action.Definition{}, d.Actions...)
 	for _, a := range bundle.Actions {
@@ -261,20 +252,6 @@ func Install(ctx context.Context, app *application.Service, id string, accounts 
 			return result, e
 		}
 		result.ConfigChanged = true
-	}
-	org, e := app.Management.SourceOrganization(ctx, id)
-	if e != nil {
-		return result, e
-	}
-	for _, a := range pending {
-		if slices.Contains(a.Permissions, "action") {
-			continue
-		}
-		a.Permissions = append(a.Permissions, "action")
-		if _, e = app.Call(ctx, "save_space_source_grant", application.Input{OrganizationID: org, DatabaseID: id, Account: &a, Revision: int(a.AuthVersion)}); e != nil {
-			return result, e
-		}
-		result.GrantedAccounts = append(result.GrantedAccounts, a.Username)
 	}
 	saved, e := app.Catalog.Get(id)
 	if e != nil {

@@ -13,7 +13,6 @@ make init-channel-operations
 # 指定新输出及固定种子：
 python3 examples/channel-operations/generate.py --db /tmp/channel-operations.sqlite3 --seed 20261113
 
-# 设置 DATASCOPE_EXAMPLE_PASSWORD，至少 12 字符，再显式校验和导入：
 make check-example EXAMPLE=channel-operations
 make import-example EXAMPLE=channel-operations
 ```

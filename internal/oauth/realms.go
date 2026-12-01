@@ -3,39 +3,14 @@ package oauth
 import (
 	"context"
 	"datascope-server/internal/audit"
-	"datascope-server/internal/catalog"
 	"datascope-server/internal/management"
-	"datascope-server/internal/store"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
-func (s *Server) realm(database string) (*Server, error) {
-	if s.cfg.Catalog == nil {
-		return nil, fmt.Errorf("未配置业务认证来源")
-	}
-	d, e := s.cfg.Catalog.Get(database)
-	if e != nil || !d.MCPEnabled || !d.LocalAuthentication() {
-		return nil, fmt.Errorf("业务认证来源未开启")
-	}
-	p, e := s.cfg.Management.ResolveAuth(context.Background(), "DATABASE", d.ID)
-	if e != nil || p.Provider.Type != "DEMO_OAUTH" {
-		return nil, management.ErrDenied
-	}
-	scoped := *s
-	scoped.cfg = s.cfg
-	scoped.cfg.AccountDatabase = d.ID
-	scoped.cfg.Issuer = d.AuthorizationIssuer(s.cfg.Issuer)
-	scoped.key, e = s.databaseKey(context.Background(), d.ID)
-	if e != nil {
-		return nil, e
-	}
-	return &scoped, nil
-}
 func (s *Server) realmHandler(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/auth/databases/"+r.PathValue("database")+"/oauth/jwks.json" && r.Method == "GET" {
 		d, err := s.cfg.Catalog.Get(r.PathValue("database"))
@@ -51,72 +26,23 @@ func (s *Server) realmHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	scoped, e := s.realm(r.PathValue("database"))
-	if e != nil {
-		http.Error(w, e.Error(), 404)
-		return
-	}
-	prefix := "/auth/databases/" + r.PathValue("database")
-	http.StripPrefix(prefix, scoped.Handler(http.NotFoundHandler())).ServeHTTP(w, r)
-}
-func (s *Server) realmMetadata(w http.ResponseWriter, r *http.Request) {
-	scoped, e := s.realm(r.PathValue("database"))
-	if e != nil {
-		http.NotFound(w, r)
-		return
-	}
-	scoped.metadata(w, r)
-}
-func (s *Server) localDatabase() (*catalog.Database, error) {
-	if s.cfg.Catalog == nil || s.cfg.AccountDatabase == "" {
-		return nil, fmt.Errorf("未配置业务认证来源")
-	}
-	return s.cfg.Catalog.Get(s.cfg.AccountDatabase)
-}
-func (s *Server) businessEmployee(ctx context.Context, username string) (store.UserSummary, error) {
-	d, e := s.localDatabase()
-	if e != nil {
-		return store.UserSummary{}, e
-	}
-	a, e := s.cfg.Catalog.BusinessAccount(ctx, d, username)
-	if e != nil {
-		return store.UserSummary{}, e
-	}
-	return store.UserSummary{ID: a.ID, EmpNo: a.Username, Name: a.Name, Status: "active", AuthVersion: a.AuthVersion}, nil
-}
-func (s *Server) authenticateBusiness(ctx context.Context, username, password string) (store.UserSummary, error) {
-	a, e := s.cfg.Management.AuthenticateBusiness(ctx, s.cfg.AccountDatabase, username, password)
-	if e != nil {
-		return store.UserSummary{}, e
-	}
-	u, e := s.businessEmployee(ctx, a.Username)
-	if e != nil || u.AuthVersion != a.AuthVersion {
-		return store.UserSummary{}, management.ErrDenied
-	}
-	return u, nil
+	http.NotFound(w, r)
 }
 func (s *Server) identity() string {
-	if s.cfg.AccountDatabase != "" {
-		return "database:" + s.cfg.AccountDatabase
-	}
 	if s.cfg.Management != nil {
 		return "platform"
 	}
 	return "employee"
 }
 func (s *Server) authConfig() string {
-	if s.cfg.AccountDatabase == "" && s.cfg.Management != nil {
+	if s.cfg.Management != nil {
 		p, e := s.cfg.Management.ResolveAuth(context.Background(), "API", "platform")
 		if e != nil {
 			return "invalid"
 		}
 		return p.Fingerprint()
 	}
-	d, e := s.localDatabase()
-	if e != nil {
-		return ""
-	}
-	return d.AuthenticationVersion()
+	return ""
 }
 func (s *Server) loginPath() string {
 	// The issuer already includes both the public deployment prefix and, for
@@ -125,29 +51,6 @@ func (s *Server) loginPath() string {
 	u, _ := url.Parse(s.cfg.Issuer)
 	return strings.TrimRight(u.EscapedPath(), "/") + "/oauth/authorize"
 }
-func (v *Verifier) businessToken(ctx context.Context, sub, identity, config string, version int64, scopes []string) (management.BusinessAccount, error) {
-	if v.Catalog == nil {
-		return management.BusinessAccount{}, management.ErrDenied
-	}
-	d, e := v.Catalog.Get(v.DatabaseID)
-	if e != nil || !d.MCPEnabled || !d.LocalAuthentication() || identity != "database:"+d.ID || config != d.AuthenticationVersion() {
-		return management.BusinessAccount{}, management.ErrDenied
-	}
-	p, e := v.Catalog.Management.ResolveAuth(ctx, "DATABASE", d.ID)
-	if e != nil || p.Provider.Type != "DEMO_OAUTH" {
-		return management.BusinessAccount{}, management.ErrDenied
-	}
-	a, e := v.Catalog.BusinessAccount(ctx, d, sub)
-	if e != nil || a.AuthVersion != version {
-		return management.BusinessAccount{}, management.ErrDenied
-	}
-	for _, scope := range scopes {
-		if scope != "sql:query" {
-			return management.BusinessAccount{}, management.ErrDenied
-		}
-	}
-	return a, nil
-}
 func (s *Server) databaseForResource(resource string) string {
 	if s.cfg.DatabaseForResource == nil {
 		return ""
@@ -155,20 +58,8 @@ func (s *Server) databaseForResource(resource string) string {
 	database, _ := s.cfg.DatabaseForResource(resource)
 	return database
 }
-func (s *Server) redirectRealm(w http.ResponseWriter, r *http.Request) bool {
-	if s.cfg.Catalog == nil || s.cfg.AccountDatabase != "" {
-		return false
-	}
-	d, e := s.cfg.Catalog.Get(s.databaseForResource(r.URL.Query().Get("resource")))
-	if e != nil || !d.LocalAuthentication() {
-		return false
-	}
-	http.Redirect(w, r, d.AuthorizationIssuer(s.cfg.Issuer)+"/oauth/authorize?"+r.URL.RawQuery, http.StatusSeeOther)
-	return true
-}
-
 func (s *Server) authConfigMatches(g grant) bool {
-	return g.Realm == s.cfg.AccountDatabase && g.AuthConfig == s.authConfig()
+	return g.Realm == "" && g.AuthConfig == s.authConfig()
 }
 func databaseIdentity(identity string) bool {
 	return strings.HasPrefix(identity, "database:")
@@ -187,7 +78,7 @@ func (s *Server) accountLoginInfo(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 503, map[string]string{"error": "暂时无法读取业务认证配置"})
 		return
 	}
-	if p.Policy.Mode != "ACCOUNT" {
+	if p.Policy.Mode != "ACCOUNT" || p.Provider.Type != "ENTERPRISE_ACCOUNT_API" {
 		jsonOut(w, 400, map[string]string{"error": "当前数据库未启用账号密码登录，请联系管理员"})
 		return
 	}
@@ -253,9 +144,6 @@ func (s *Server) accountToken(w http.ResponseWriter, r *http.Request) {
 	result := error(management.ErrDenied)
 	defer func() { _ = auditor.Finish(ev, result) }()
 	a, err := s.cfg.Management.VerifyAccount(r.Context(), p, d.ID, in.Username, in.Password)
-	if err == nil && p.Local() {
-		a, err = s.cfg.Catalog.BusinessAccount(r.Context(), d, in.Username)
-	}
 	if err != nil {
 		jsonOut(w, 401, map[string]string{"error": "账号或密码错误"})
 		return
@@ -289,12 +177,8 @@ func (v *Verifier) accountIdentity(ctx context.Context, a management.BusinessAcc
 	if err != nil || p.Policy.Mode != "ACCOUNT" {
 		return a, management.ErrDenied
 	}
-	if p.Local() {
-		current, err := v.Catalog.BusinessAccount(ctx, d, a.Username)
-		if err != nil || current.ID != a.ID || current.AuthVersion != a.AuthVersion {
-			return a, management.ErrDenied
-		}
-		return current, nil
+	if p.Provider.Type != "ENTERPRISE_ACCOUNT_API" {
+		return a, management.ErrDenied
 	}
 	return a, nil
 }

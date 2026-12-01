@@ -1,7 +1,7 @@
-import { SaveButton, useSaveModalProps } from './IconButton';
+import { SaveButton } from './IconButton';
 import { ExportOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Checkbox, Tooltip, Typography, message } from 'antd';
+import { Alert, Button, Card, Form, Input, InputNumber, Modal, Radio, Select, Space, Checkbox, Tooltip, Typography, message } from 'antd';
 import { databases, managementCall, type AuthConfig, type AuthPolicy, type AuthProvider, type Database } from '../api';
 import { useAuth } from '../Auth';
 import { useI18n } from '../ui/preferences';
@@ -10,9 +10,9 @@ import { HelpTip } from './HelpTip';
 
 
 type Authentication = NonNullable<Database['authentication']>;
-const providerTypes = (mode: AuthPolicy['mode']) => mode === 'OAUTH' ? ['DEMO_OAUTH', 'ENTERPRISE_OAUTH'] : mode === 'ONEID' ? ['ONEID'] : mode === 'TOKEN' ? ['STATIC_TOKEN', 'BUSINESS_ACCOUNT', 'ENTERPRISE_ACCOUNT_API'] : ['BUSINESS_ACCOUNT', 'ENTERPRISE_ACCOUNT_API'];
-const providerLabel = (type: string) => ({ STATIC_TOKEN: 'Token / API Key', ONEID: '企业 OneID（客户端 ID Token）', BUSINESS_ACCOUNT: '账号密码 / 业务 Token', ENTERPRISE_ACCOUNT_API: '企业账号接口', DEMO_OAUTH: '本库业务账号 · OAuth', ENTERPRISE_OAUTH: '企业 SSO（跳转登录）' }[type] || type);
-const providerMode = (type: string): AuthPolicy['mode'] => ['BUSINESS_ACCOUNT', 'ENTERPRISE_ACCOUNT_API'].includes(type) ? 'ACCOUNT' : type === 'STATIC_TOKEN' ? 'TOKEN' : type === 'ONEID' ? 'ONEID' : 'OAUTH';
+const providerTypes = (mode: AuthPolicy['mode']) => mode === 'OAUTH' ? ['ENTERPRISE_OAUTH'] : mode === 'ONEID' ? ['ONEID'] : mode === 'TOKEN' ? ['STATIC_TOKEN', 'ENTERPRISE_ACCOUNT_API'] : ['ENTERPRISE_ACCOUNT_API'];
+const providerLabel = (type: string) => ({ STATIC_TOKEN: 'Token / API Key', ONEID: '企业 OneID（客户端 ID Token）', ENTERPRISE_ACCOUNT_API: '企业账号接口', ENTERPRISE_OAUTH: '企业 SSO（跳转登录）' }[type] || type);
+const providerMode = (type: string): AuthPolicy['mode'] => ['ENTERPRISE_ACCOUNT_API'].includes(type) ? 'ACCOUNT' : type === 'STATIC_TOKEN' ? 'TOKEN' : type === 'ONEID' ? 'ONEID' : 'OAUTH';
 const oneIDFields = [['issuer', '身份签发方（Issuer）'], ['audience', '接收方（Audience）']] as const;
 const oauthFields = [
  ['issuer', '认证服务标识（Issuer）'], ['authorize_url', '登录授权地址'], ['token_url', 'Token 地址'], ['userinfo_url', '用户信息地址'], ['client_id', '应用标识（Client ID）'],
@@ -23,36 +23,32 @@ const optionalFields = [
 ] as const;
 
 export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved: () => void }) {
- const saveModalProps = useSaveModalProps();
  const t = useI18n();
  const { user } = useAuth();
  const canManage = user.system_admin || !!db.can_remove;
- const [optionsOpen, setOptionsOpen] = useState(false);
  const [issuedKey,setIssuedKey]=useState('');
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState('');
- const [form] = Form.useForm();
  const [providers, setProviders] = useState<AuthConfig['providers']>([]);
  const [draft, setDraft] = useState<Authentication>();
  const current: Authentication = draft || db.authentication || { type: 'local' };
- const selected = current.access || db.access?.policy || { id: 'database-auth', name: '本库业务认证', mode: 'OAUTH' as const, permissions: ['query'] };
- const mode = selected.mode;
+ const selected = current.access || db.access?.policy || { id: 'database-auth', name: '本库业务认证', mode: 'SPACE' as const };
+ const mode = draft ? selected.mode : db.access?.policy.mode ?? selected.mode;
  const source = current.source || 'GLOBAL';
  const displayMode = mode === 'ACCOUNT' ? 'TOKEN' : mode;
  const available = providers.filter(p => p.enabled && providerTypes(displayMode).includes(p.type));
  const selectedProvider = source === 'DATABASE' ? current.provider : providers.find(p => p.id === selected.provider_id) || (db.access?.provider.id === selected.provider_id ? db.access?.provider : undefined);
- const usesAccounts = mode === 'ACCOUNT' && selectedProvider?.type === 'BUSINESS_ACCOUNT' || mode === 'OAUTH' && selectedProvider?.type === 'DEMO_OAUTH';
  const enterprise = selectedProvider?.type === 'ENTERPRISE_OAUTH' || selectedProvider?.type === 'ENTERPRISE_ACCOUNT_API';
  const dirty = !!draft;
- const savedLocal = ['DEMO_OAUTH', 'BUSINESS_ACCOUNT'].includes(db.access?.provider.type || '');
  useEffect(() => { if (!canManage) return; let live = true; managementCall<AuthProvider[]>('list_database_auth_providers',{database_id:db.id}).then(rows => { if (live) setProviders(rows); }).catch(e => { if (live) setError(e.message); }); return () => { live = false; }; }, [canManage, db.id]);
- useEffect(() => { setDraft(undefined); setOptionsOpen(false); setError(''); }, [db.id, db.revision]);
+ useEffect(() => { setDraft(undefined); setError(''); }, [db.id, db.revision]);
  useEffect(()=>setIssuedKey(''),[db.id]);
- const newProvider = (nextMode: AuthPolicy['mode'], type = nextMode === 'OAUTH' ? 'DEMO_OAUTH' : providerTypes(nextMode)[0]): AuthProvider => ({ id: 'database-provider', name: db.name + '业务认证', type, enabled: true, subject_claim: 'sub', business_id_claim: 'employee_id' });
+ const newProvider = (nextMode: AuthPolicy['mode'], type = providerTypes(nextMode)[0]): AuthProvider => ({ id: 'database-provider', name: db.name + '业务认证', type, enabled: true, subject_claim: 'sub', business_id_claim: 'employee_id' });
  const globalProvider = (nextMode: AuthPolicy['mode']) => providers.find(p => p.enabled && providerTypes(nextMode).includes(p.type) && p.id === selected.provider_id) || providers.find(p => p.enabled && p.type === providerTypes(nextMode)[0]) || providers.find(p => p.enabled && providerTypes(nextMode).includes(p.type));
  const update = (patch: Partial<Authentication>) => { setDraft({ ...current, access: { ...selected }, ...patch }); setError(''); };
  const patchPolicy = (patch: Partial<AuthPolicy>) => update({ access: { ...selected, ...patch } });
  const changeMode = (nextMode: AuthPolicy['mode']) => {
+  if(nextMode==='SPACE'){update({source:'GLOBAL',provider:undefined,access:{id:'database-auth',name:'空间鉴权',mode:'SPACE'}});return;}
   let nextSource = source;
   let provider = nextMode === 'NONE' ? undefined : source === 'DATABASE' ? (current.provider && providerTypes(nextMode).includes(current.provider.type) ? current.provider : newProvider(nextMode)) : globalProvider(nextMode);
   if (nextMode !== 'NONE' && !provider) { nextSource = 'DATABASE'; provider = newProvider(nextMode); }
@@ -90,27 +86,19 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
    else message.success(t('API Key 已撤销'));
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  };
- const openOptions = () => { form.setFieldsValue(db.authentication || { label: '', employee_directory: false }); setError(''); setOptionsOpen(true); };
- const saveOptions = async () => {
-  try {
-   const values = await form.validateFields(); setBusy(true); setError('');
-   await databases.save({ ...db, authentication: { ...db.authentication, ...values, type: 'local' } });
-   setOptionsOpen(false); onSaved(); message.success(t('业务认证设置已保存，请重新授权连接器'));
-  } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
- };
  const endpoint = new URL(db.mcp_endpoint || `/mcp/${db.mcp_path || db.id}`, window.location.origin);
  const metadataURL = `${endpoint.origin}/.well-known/oauth-protected-resource${endpoint.pathname}`;
  const oneIDHelp = mode === 'ONEID' && <HelpTip label={t(source === 'DATABASE' ? '认证服务' : '认证提供方')}>{t('Platform 选择 oneid，客户端直接发送自身的 ID Token，无需为本库跳转 SSO 登录。服务端验签后直接使用业务身份字段作为员工编号；姓名默认读取 name。')}</HelpTip>;
  return <>
   <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
    <Card className="database-authentication-card" title={t('业务认证')} extra={<Space wrap>
-    {canManage && <><Button disabled={!dirty || busy} onClick={() => { setDraft(undefined); setError(''); }}>{t('取消')}</Button><SaveButton type="primary" loading={busy} disabled={!dirty || mode !== 'NONE' && !selectedProvider?.enabled} onClick={() => void saveMode()} /></>}
+    {canManage && <><Button disabled={!dirty || busy} onClick={() => { setDraft(undefined); setError(''); }}>{t('取消')}</Button><SaveButton type="primary" loading={busy} disabled={!dirty || mode !== 'SPACE' && mode !== 'NONE' && !selectedProvider?.enabled} onClick={() => void saveMode()} /></>}
     {db.access?.policy.mode === 'OAUTH' && db.access.provider.type === 'ENTERPRISE_OAUTH' && <Tooltip title={metadataURL}><Typography.Link href={metadataURL} target="_blank" rel="noreferrer" aria-label={t('已生效的发现地址')}>{t('发现地址')} <ExportOutlined /></Typography.Link></Tooltip>}
    </Space>}>
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-     {error && !optionsOpen && <Alert type="error" showIcon title={error} />}
-     <Radio.Group aria-label={t('认证方式')} value={displayMode} disabled={!canManage || busy} onChange={e => changeMode(e.target.value)} options={[{ value: 'NONE', label: t('无需认证（none）') }, { value: 'OAUTH', label: t('SSO / MCP OAuth（mcp）') }, { value: 'ONEID', label: t('企业 OneID（oneid）') }, { value: 'TOKEN', label: 'Token / API Key（token）' }]} />
-     {mode !== 'NONE' && <>
+     {error && <Alert type="error" showIcon title={error} />}
+     <Radio.Group aria-label={t('认证方式')} value={displayMode} disabled={!canManage || busy} onChange={e => changeMode(e.target.value)} options={[{value:'SPACE',label:t('空间鉴权')},{ value: 'NONE', label: t('无需认证（none）') }, { value: 'OAUTH', label: t('SSO / MCP OAuth（mcp）') }, { value: 'ONEID', label: t('企业 OneID（oneid）') }, { value: 'TOKEN', label: 'Token / API Key（token）' }]} />
+     {mode !== 'NONE' && mode !== 'SPACE' && <>
       <Space wrap><Typography.Text>{t('配置来源')}</Typography.Text><Radio.Group aria-label={t('配置来源')} value={source} disabled={!canManage || busy} onChange={e => changeSource(e.target.value)} options={[{ value: 'GLOBAL', label: t('使用全局提供方') }, { value: 'DATABASE', label: t('本库独立配置') }]} /></Space>
       {source === 'GLOBAL' ? <Space wrap>
        <Typography.Text>{t('认证提供方')}</Typography.Text>
@@ -139,12 +127,10 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
        <Button danger disabled={dirty||busy||db.access?.policy.mode!=='TOKEN'} onClick={()=>Modal.confirm({title:t('撤销 API Key'),content:t('撤销后，该密钥不能继续访问本数据库。'),onOk:()=>manageKey('revoke_database_api_key')})}>{t('撤销 API Key')}</Button>
       </Space>}
      </Space>}
-     {(mode === 'NONE' || !usesAccounts) && <Space wrap>
+     {mode !== 'SPACE' && <Space wrap>
       {(mode === 'NONE' || mode === 'TOKEN') && <><Typography.Text>{t(mode === 'TOKEN' ? 'Token 业务身份' : '匿名业务身份')}</Typography.Text><InputNumber aria-label={t(mode === 'TOKEN' ? 'Token 业务身份' : '匿名业务身份')} min={0} precision={0} disabled={!canManage || busy} value={selected.business_user_id || 0} onChange={value => patchPolicy({ business_user_id: value || 0 })} /></>}
       <Checkbox.Group disabled={!canManage || busy} value={selected.permissions || []} options={[{ value: 'query', label: t('查询') }, { value: 'knowledge.read', label: t('知识查询') }, { value: 'raw_query', label: t('原始查询') }, { value: 'action', label: t('执行动作') }]} onChange={permissions => patchPolicy({ permissions: permissions as string[] })} />
      </Space>}
-     {usesAccounts && canManage && <Button disabled={busy || dirty || !savedLocal} onClick={openOptions}>{t('登录选项')}</Button>}
-     {usesAccounts && db.mcp_enabled && <Button href={`#/business-login?space=${encodeURIComponent(db.organization_id || '')}`} target="_blank" rel="noreferrer">{t('登录并获取个人 Token')}</Button>}
     </Space>
    </Card>
   </Space>
@@ -154,13 +140,6 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
     <Input.Password aria-label="API Key" value={issuedKey} readOnly autoComplete="off" />
     <Button onClick={()=>void navigator.clipboard.writeText(issuedKey).then(()=>message.success(t('API Key 已复制'))).catch(()=>message.error(t('复制失败，请手动复制')))}>{t('复制 API Key')}</Button>
    </Space>
-  </Modal>
-  <Modal {...saveModalProps} title={t('登录选项')} open={optionsOpen} onCancel={() => setOptionsOpen(false)} onOk={() => void saveOptions()} confirmLoading={busy} destroyOnHidden>
-   {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
-   <Form className="configuration-form" form={form} layout="horizontal" labelAlign="left" labelWrap>
-    <Form.Item name="label" label={<span className="configuration-label-text">{t('登录页名称')}</span>}><Input maxLength={40} placeholder={db.name} /></Form.Item>
-    {db.driver === 'sqlite' && <Form.Item name="employee_directory" label={<span className="configuration-label-text">{t('校验演示库员工目录')}</span>} valuePropName="checked" tooltip={t('仅用于证券演示库，校验工号、员工编号和在职状态。')}><Switch /></Form.Item>}
-   </Form>
   </Modal>
  </>;
 }

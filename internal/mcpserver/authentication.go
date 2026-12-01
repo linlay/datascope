@@ -47,9 +47,6 @@ func policyAuthentication(next http.Handler, c *catalog.Catalog, d *catalog.Data
 				return
 			}
 			a, e = c.Management.VerifyAccount(r.Context(), p, d.ID, username, password)
-			if e == nil && p.Provider.Type == "BUSINESS_ACCOUNT" {
-				a, e = c.BusinessAccount(r.Context(), d, username)
-			}
 		case "OAUTH", "ONEID", "TOKEN":
 			token := ""
 			parts := strings.Fields(r.Header.Get("Authorization"))
@@ -59,11 +56,7 @@ func policyAuthentication(next http.Handler, c *catalog.Catalog, d *catalog.Data
 			if p.Policy.Mode == "TOKEN" && p.Provider.HeaderName != "" {
 				token = r.Header.Get(p.Provider.HeaderName)
 			}
-			if p.Provider.Type == "DEMO_OAUTH" && p.Policy.Mode == "OAUTH" {
-				a, e = verifyDatabaseBearer(r, c, d, issuer, resource, token)
-			} else {
-				a, e = p.VerifyBearer(r.Context(), d.ID, token)
-			}
+			a, e = p.VerifyBearer(r.Context(), d.ID, token)
 		default:
 			e = management.ErrDenied
 		}

@@ -31,13 +31,13 @@ func TestActionConfirmationSharesMemoryAcrossServices(t *testing.T) {
 	}
 	info, username, err := apiApp.ConfirmationInfo(context.Background(), preview.ConfirmationToken)
 	must(t, err)
-	if info.Status != "confirm_required" || username != "E1" {
+	if info.Status != "confirm_required" || username != f.reader.Username {
 		t.Fatal(info, username)
 	}
 	if _, err = apiApp.ConfirmAction(context.Background(), preview.ConfirmationToken, "incorrect"); err == nil {
 		t.Fatal("IPC bypassed business authentication")
 	}
-	confirmed, err := apiApp.ConfirmAction(context.Background(), preview.ConfirmationToken, "business-password")
+	confirmed, err := apiApp.ConfirmAction(context.Background(), preview.ConfirmationToken, f.confirmationToken)
 	must(t, err)
 	if confirmed.Status != "done" {
 		t.Fatal(confirmed)

@@ -72,17 +72,10 @@ database:
   mcpPath: "channel_operations_demo"
   authentication:
     type: "local"
-    source: "DATABASE"
-    provider:
-      id: "channel-accounts"
-      name: "本库运营账号"
-      type: "DEMO_OAUTH"
-      enabled: true
     access:
-      id: "database-auth"
-      name: "本库账号 OAuth"
-      mode: "OAUTH"
-      providerId: "channel-accounts"
+      id: space
+      name: 空间鉴权
+      mode: SPACE
   tools:
     - "list_tables"
     - "describe_table"

@@ -69,7 +69,7 @@ func TestActionLibraryStoragePermissionsAndConfirmation(t *testing.T) {
 	raw, err = yaml.Marshal(document)
 	must(t, err)
 	must(t, os.WriteFile(path, raw, 0600))
-	if _, err = f.app.ConfirmAction(context.Background(), preview.ConfirmationToken, "business-password"); err == nil {
+	if _, err = f.app.ConfirmAction(context.Background(), preview.ConfirmationToken, f.confirmationToken); err == nil {
 		t.Fatal("confirmation accepted a changed library")
 	}
 	preview, err = f.app.InvokeAction(business, d.ID, "rename_item", "library-fresh", args)
@@ -77,7 +77,7 @@ func TestActionLibraryStoragePermissionsAndConfirmation(t *testing.T) {
 	if preview.Status != "confirm_required" {
 		t.Fatal(preview)
 	}
-	result, err := f.app.ConfirmAction(context.Background(), preview.ConfirmationToken, "business-password")
+	result, err := f.app.ConfirmAction(context.Background(), preview.ConfirmationToken, f.confirmationToken)
 	must(t, err)
 	if result.Status != "done" {
 		t.Fatal(result)

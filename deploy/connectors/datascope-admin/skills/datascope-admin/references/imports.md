@@ -2,7 +2,7 @@
 
 ## 从文件创建数据源
 
-调用 `datascope_manage` 的 `database.import_file`，需要是目标组织成员，可选 organization_id 和 request_id。客户端从用户选定的文件读取字节，编码为无换行的标准 Base64 后传入 `content_base64`。文件内容可由客户端代码直接传给工具，无需粘贴到聊天。原文件最多 20 MiB。format 支持 `csv`、`tsv`、`xlsx`、`json`、`jsonl`、`ndjson`、`jsonld`、`sqlite`。XLSX 的每个非空可见工作表按原名建表，首个非空行为表头，单元格按显示文本保存。CSV 和 TSV 首行是表头，分别使用逗号和制表符。JSON 支持单个对象或对象数组；JSONL 和 NDJSON 每行一个对象；JSON-LD 支持节点对象、对象数组及顶层 `@graph` 数组。JSON 系列格式将顶层字段作为 data 表的列，缺失值为 NULL，嵌套对象和数组保留为 JSON 文本，不加载远程上下文。文本文件使用 UTF-8。CSV 使用 UTF-8，第一行是列名，列名唯一。导入后表名为 `data`，各列为文本。SQLite 使用已写回磁盘的完整数据库文件。
+调用 `datascope_manage` 的 `database.import_file`，需要是目标空间成员，可选 organization_id 和 request_id。客户端从用户选定的文件读取字节，编码为无换行的标准 Base64 后传入 `content_base64`。文件内容可由客户端代码直接传给工具，无需粘贴到聊天。原文件最多 20 MiB。format 支持 `csv`、`tsv`、`xlsx`、`json`、`jsonl`、`ndjson`、`jsonld`、`sqlite`。XLSX 的每个非空可见工作表按原名建表，首个非空行为表头，单元格按显示文本保存。CSV 和 TSV 首行是表头，分别使用逗号和制表符。JSON 支持单个对象或对象数组；JSONL 和 NDJSON 每行一个对象；JSON-LD 支持节点对象、对象数组及顶层 `@graph` 数组。JSON 系列格式将顶层字段作为 data 表的列，缺失值为 NULL，嵌套对象和数组保留为 JSON 文本，不加载远程上下文。文本文件使用 UTF-8。CSV 使用 UTF-8，第一行是列名，列名唯一。导入后表名为 `data`，各列为文本。SQLite 使用已写回磁盘的完整数据库文件。
 
 例如，CSV 内容为 `id`、换行、`1`、换行时，调用参数为
 

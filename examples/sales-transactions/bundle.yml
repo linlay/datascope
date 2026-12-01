@@ -17,7 +17,7 @@ database:
 
     显式执行 make advance-supply-chain-demo 只推进一次：订单 001 补齐发货与回款，订单 019 取消，一行 2026-11-15 库存快照修订。再次运行导入查看变化。数据不会随时间自动增长，change_seq 记录每个对象的最新版本，不是完整历史事件表。
 
-    TX001（业务身份 1）可只读查询此小库全部演示数据，无业务写入动作。账号密码由配置导入时的 DATASCOPE_EXAMPLE_PASSWORD 提供。此账号不能配置抽取；抽取由有 source.write 权限的平台管理员操作。
+    TX001（业务身份 1）可只读查询此小库全部演示数据，无业务写入动作。此账号不能配置抽取；抽取由有 source.write 权限的平台管理员操作。
   driver: sqlite
   path: ../../data/supply-chain/sales_transactions_demo.sqlite3
   mcpEnabled: true
@@ -25,16 +25,9 @@ database:
   tools: [list_tables, describe_table, query]
   authentication:
     type: local
-    source: DATABASE
-    provider:
-      id: sales-transactions-accounts
-      name: 本库业务账号
-      type: DEMO_OAUTH
-      enabled: true
     access:
-      id: database-auth
-      name: 本库账号 OAuth
-      mode: OAUTH
-      providerId: sales-transactions-accounts
+      id: space
+      name: 空间鉴权
+      mode: SPACE
 policyFile: rewrite.yml
 sqlExamplesFile: sql-examples.yml

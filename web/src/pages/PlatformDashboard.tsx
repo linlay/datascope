@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Modal, Select, Skeleton, Space, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { managementCall } from '../api';
-import { Organizations, type Organization } from '../components/Organizations';
+import type { Organization } from '../components/Organizations';
 import { navigate } from '../navigation';
 import { usePreferences } from '../ui/preferences';
 
@@ -17,7 +17,7 @@ interface Summary {
 }
 const issueCopy={
  source:['数据源连续检查失败','排查连接'],oidc:['OIDC 登录失败集中出现','查看认证日志'],
- owner:['团队所有者已停用','交接所有权'],quota:['组织登记配额已满','核对配额']
+ owner:['团队所有者已停用','交接所有权'],quota:['空间登记配额已满','核对配额']
 };
 function LoginChart({data,hours}:{data:Summary & {activity:NonNullable<Summary["activity"]>};hours:number}){
  const {t,language}=usePreferences();
@@ -45,7 +45,7 @@ export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promis
  const {t,language}=usePreferences();
  const [hours,setHours]=useState(24),[revision,setRevision]=useState(0);
  const [data,setData]=useState<Summary>(),[error,setError]=useState('');
- const [owner,setOwner]=useState<Organization>(),[quota,setQuota]=useState<Issue>();
+ const [quota,setQuota]=useState<Issue>();
  const refresh=()=>setRevision(v=>v+1);
  useEffect(()=>{
   let current=true;setData(undefined);setError('');
@@ -58,7 +58,7 @@ export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promis
  const attempts=data?.activity?data.activity.success+data.activity.failed:0;
  const open=(item:Issue)=>{
   if(item.kind==='source'&&item.source)void enter(item.source.organization_id,item.source.id);
-  if(item.kind==='owner')setOwner(item.organization);
+  if(item.kind==='owner' && item.organization)navigate('space-settings','permissions',{organization:item.organization.id,database:''});
   if(item.kind==='quota')setQuota(item);
   if(item.kind==='oidc'&&data)navigate('platform-audit',undefined,{kind:'auth.login',tool:'oidc',status:'failed',scope:'__platform__',from:new Date(Date.parse(data.as_of)-15*60000).toISOString(),to:data.as_of});
  };
@@ -77,7 +77,7 @@ export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promis
   {error?<Alert type="error" title={error} action={<Button onClick={refresh}>{t('刷新')}</Button>}/>:!data?<Skeleton active/>:<>
    {!!data.issues.length && issueList}
    <div className="platform-kpis">{[
-    [t('团队组织'),format(data.teams)],[t('个人空间'),format(data.personal)],[t('已登记数据源'),format(data.sources)],
+    [t('团队空间'),format(data.teams)],[t('个人空间'),format(data.personal)],[t('已登记数据源'),format(data.sources)],
     [t('活跃用户'),data.activity?format(data.activity.users):'—'],[t('登录成功率'),attempts&&data.activity?(data.activity.success/attempts).toLocaleString(language,{style:'percent',maximumFractionDigits:1}):'—']
    ].map(([label,value])=><div key={label} title={label===t('活跃用户')?t('周期内成功登录的去重平台用户'):undefined}><span>{label}</span><strong>{value}</strong></div>)}</div>
    <div className="platform-charts"><Card title={t('平台登录趋势')} extra={<Typography.Text type="secondary">{t('登录次数')}</Typography.Text>}>{data.activity?<LoginChart data={{...data,activity:data.activity}} hours={hours}/>:<Alert type="warning" title={t('登录统计暂不可用')}/>}</Card>
@@ -85,7 +85,6 @@ export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promis
     <dl>{['检查成功','检查失败','暂无结果'].map((label,i)=><div key={label}><dt><i style={{background:['var(--checked)','var(--failed)','var(--unobserved)'][i]}}/>{t(label)}</dt><dd>{format(checkCounts[i])}</dd></div>)}</dl></div></Card></div>
    {!data.issues.length && issueList}
   </>}
-  {owner&&<Organizations org={owner} close={()=>{setOwner(undefined);refresh()}} reload={async()=>{refresh()}}/>}
   {quota&&data&&<Modal open title={t('核对配额')} onCancel={()=>setQuota(undefined)} footer={<Button onClick={()=>{if(quota.organization)void enter(quota.organization.id)}}>{t('进入工作区')}</Button>}>
    <h3>{quota.organization?.name}</h3><p>{t('已登记数据源')}　{quota.count??0} / {data.source_limit}</p>
    <p>{t('累计登记容量')}　{format(quota.bytes??0)} / {format(data.byte_limit)} B</p></Modal>}

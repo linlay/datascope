@@ -13,7 +13,6 @@ make init-academic
 # 也可生成另一份快照（2026-09-02 至 2026-12-27）：
 python3 examples/academic/generate.py --db /tmp/academic-september.sqlite3 --as-of 2026-09-10 --seed 20261113
 
-# 先设置 DATASCOPE_EXAMPLE_PASSWORD（至少 12 字符），再显式导入：
 make check-example EXAMPLE=academic
 make import-example EXAMPLE=academic
 ```

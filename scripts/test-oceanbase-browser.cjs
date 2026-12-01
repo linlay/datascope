@@ -13,18 +13,20 @@ let browser;
   for (let i=0;i<100;i++) { try { if ((await fetch(base)).ok) break; } catch {} await pause(100); }
   browser = await chromium.launch({headless:true, executablePath:process.env.DATASCOPE_CHROMIUM});
   const context = await browser.newContext({viewport:{width:1440,height:1000},locale:'zh-CN'});
-  let db = {id:'ob_ui',name:'OceanBase UI',driver:'oceanbase',revision:1,mcp_enabled:false,connection:{host:'fixture',port:2883,database:'business',schema:'business',allowed_schemas:['business','sales'],username:'reader@tenant#cluster'},config:{version:1,schemes:[],tables:[]},discovery:{tables:[],reports:[],annotations:{}}};
+  let db = {organization_id:'qa-space',id:'ob_ui',name:'OceanBase UI',driver:'oceanbase',revision:1,mcp_enabled:false,connection:{host:'fixture',port:2883,database:'business',schema:'business',allowed_schemas:['business','sales'],username:'reader@tenant#cluster'},config:{version:1,schemes:[],tables:[]},discovery:{tables:[],reports:[],annotations:{}}};
   const calls=[];let created;
   await context.route('**/api/**', async route => {
    const req=route.request(); const path=new URL(req.url()).pathname; let result=[];
    if(path==='/api/auth/me') result={id:1,username:'admin',name:'Admin',active:true,system_admin:true};
    else if(path==='/api/auth/method') result={mode:'ACCOUNT',type:'PLATFORM_ACCOUNT'};
    else if(path==='/api/databases'&&req.method()==='POST') { created=req.postDataJSON(); result={...db,...created,id:'ob_new',revision:1}; }
-   else if(path==='/api/databases') result=[db];
+   else if(path==='/api/databases') result=created?[db,{...db,...created,id:'ob_new',revision:1}]:[db];
+   else if(path==='/api/databases/ob_new') result={...db,...created,id:'ob_new',revision:1};
    else if(path==='/api/databases/ob_ui') result=db;
    else if(path==='/api/management/call') {
     const call=req.postDataJSON(); calls.push(call);
-    if(call.action==='get_auth_config') result={revision:1,providers:[],policies:[],bindings:[]};
+    if (call.action==='list_organizations') result=[{id:'qa-space',name:'QA',owner_id:1,personal:false}];
+    else if (call.action==='get_auth_config') result={revision:1,providers:[],policies:[],bindings:[]};
     else if(call.action==='update_database') { db={...db,...call.arguments.database,revision:db.revision+1}; result=db; }
     else if(call.action==='test_database_connection') result={connected:true,empty:true,table_count:0,schemas:['business','sales']};
     else if(call.action==='get_database'||call.action==='get_discovery') result=db;
@@ -32,7 +34,7 @@ let browser;
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
   });
   const page=await context.newPage();page.setDefaultTimeout(15000);
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors=[];page.on('pageerror',e=>errors.push(e.stack));
   await page.goto(base+'/#/database?database=ob_ui');
   const schema=page.getByLabel('默认 Schema（可选）',{exact:true});
   await schema.fill('sales');
@@ -40,8 +42,9 @@ let browser;
   await page.getByText('Schema 范围已保存',{exact:true}).waitFor();
   const saved=calls.find(c=>c.action==='update_database').arguments.database.connection;
   assert.equal(saved.schema,'sales'); assert.equal(saved.database,'sales');
-  await page.getByRole('button',{name:'增加数据库',exact:true}).click();
-  const modal=page.getByRole('dialog',{name:'增加数据库',exact:true});
+  await page.getByRole('combobox',{name:'切换数据库'}).click();
+  await page.locator('.ant-select-dropdown:visible').getByText('新增数据库',{exact:true}).click();
+  const modal=page.getByRole('dialog',{name:/^新增数据库/});
   await modal.getByLabel('显示名称',{exact:true}).fill('OceanBase acceptance');
   await modal.getByLabel('数据库类型',{exact:true}).click();
   await page.getByText('OceanBase（MySQL 模式）',{exact:true}).last().click();
@@ -62,7 +65,7 @@ let browser;
   assert.equal(tested.database.connection.tls_mode,'disable');
   assert.equal(tested.password,'fixture-password');
   if(process.env.DATASCOPE_SCREENSHOT) await page.screenshot({path:process.env.DATASCOPE_SCREENSHOT,animations:'disabled'});
-  await modal.getByRole('button',{name:'增加数据库',exact:true}).click();
+  await modal.getByRole('button',{name:'新增数据库',exact:true}).click();
   await modal.waitFor({state:'hidden'});
   assert.equal(created.driver,'oceanbase');
   assert.equal(created.connection.port,2883);

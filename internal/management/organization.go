@@ -277,7 +277,7 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 func (s *Store) CreateTeam(ctx context.Context, name string, user int64) (Organization, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 80 {
-		return Organization{}, errors.New("组织名称需要 1 至 80 个字符")
+		return Organization{}, errors.New("空间名称需要 1 至 80 个字符")
 	}
 	o := Organization{ID: audit.ID(), Name: name, Owner: user}
 	_, err := s.DB.ExecContext(ctx, "INSERT INTO ORGANIZATION VALUES(?,?,?,0)", o.ID, o.Name, user)

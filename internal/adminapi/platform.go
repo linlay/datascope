@@ -79,7 +79,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				return
 			}
 			if action == "token" && r.Method == "POST" {
-				writeJSON(w, http.StatusGone, map[string]string{"error": "请登录 DataScope，在组织设置的个人 Token 中签发目录账号凭据"})
+				writeJSON(w, http.StatusGone, map[string]string{"error": "请登录 DataScope，在空间设置的个人 Token 中签发目录账号凭据"})
 				return
 			}
 			http.NotFound(w, r)
@@ -407,15 +407,28 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				platformError(w, e)
 				return
 			}
-			accounts, e := m.BusinessAccounts(ctx, id)
+			grants, e := m.Grants(ctx, id)
+			if e != nil {
+				platformError(w, e)
+				return
+			}
+			org, e := m.SourceOrganization(ctx, id)
 			if e != nil {
 				platformError(w, e)
 				return
 			}
 			out := []map[string]any{}
-			for _, a := range accounts {
-				if _, e := app.Catalog.BusinessAccount(ctx, d, a.Username); e == nil {
-					out = append(out, map[string]any{"id": a.BusinessUserID, "emp_no": a.Username, "name": a.Name, "status": "active", "role_code": "", "roles": "业务账号"})
+			for _, g := range grants {
+				if g.BusinessUserID <= 0 || !m.Member(ctx, org, g.UserID) {
+					continue
+				}
+				u, e := m.User(ctx, g.UserID)
+				if e != nil || !u.Active {
+					continue
+				}
+				a := management.BusinessAccount{DatabaseID: id, Username: u.Username, Active: true, BusinessUserID: g.BusinessUserID}
+				if _, e = app.Catalog.CheckSourceIdentity(ctx, d, a); e == nil {
+					out = append(out, map[string]any{"id": g.BusinessUserID, "emp_no": u.Username, "name": u.Name, "status": "active", "role_code": "", "roles": "空间成员"})
 				}
 			}
 			writeJSON(w, 200, out)

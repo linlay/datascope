@@ -14,7 +14,6 @@
 
 ```sh
 make init-regional-sales
-# 在 .env 中设置 DATASCOPE_EXAMPLE_PASSWORD（至少12字符）后：
 make check-example EXAMPLE=regional-sales
 make import-example EXAMPLE=regional-sales
 ```
@@ -77,7 +76,7 @@ python3 examples/regional-sales/generate.py --db /tmp/regional-small.sqlite3 --o
 
 ## 权限与登录
 
-独立业务账号，与平台管理账号及证券库账号完全隔离。
+以下编号可用于配置空间成员的行权限。
 
 | 账号 | 业务员工ID | 范围 |
 |---|---:|---|
@@ -88,7 +87,7 @@ python3 examples/regional-sales/generate.py --db /tmp/regional-small.sqlite3 --o
 | 107078 | 107078 | 上海中心销售员甲，仅本人的客户/订单/回款/目标 |
 | 900330 | 900330 | 同公司销售员乙，仅本人的客户/订单/回款/目标 |
 
-新账号初始密码由导入时 DATASCOPE_EXAMPLE_PASSWORD 提供。重复导入保留同目标已有库的全部配置，包括 OneID/SSO、账号密码、停用状态和自定义策略。
+导入保留已有数据源配置。示例业务编号可用于成员行权限。
 
 - 地区、公司权限从 employee_scopes 读取；销售员按单据历史归属过滤，不按客户当前经理重算历史归属。
 - 所有订单、发货、退货、回款、退款明细表独立配置权限，单表、子查询、CTE、UNION 均须经过 query 改写。

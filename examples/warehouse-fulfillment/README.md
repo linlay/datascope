@@ -10,4 +10,4 @@
 
 统一使用 `make init-supply-chain-demo` 创建两个库，不单独生成互不相关的仓储数据。完整创建、接入、抽取顺序、增量推进和核对步骤见销售交易库 README。
 
-`make import-example EXAMPLE=warehouse-fulfillment` 使用通用配置导入器登记此库，创建只读业务账号 **WMS001**（业务身份 1）。初始密码通过 `DATASCOPE_EXAMPLE_PASSWORD` 提供，不写入仓库。来源不提供 Action，导入配置不自动开启抽取计划。
+`make import-example EXAMPLE=warehouse-fulfillment` 使用通用配置导入器登记此库。示例业务编号 1 可用于行权限。来源不提供 Action，导入配置不自动开启抽取计划。

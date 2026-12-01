@@ -64,7 +64,7 @@ export default function BusinessLogin({ space, database }: { space: string; data
   try { await navigator.clipboard.writeText(token); message.success(t('Token 已复制')); }
   catch { message.error(t('复制失败，请显示 Token 后手动复制')); }
  };
- if(!database)return <main className="business-login"><Card title={t('空间个人 Token')}><Typography.Paragraph>{t('登录控制台，在当前空间的组织设置中管理个人 Token。')}</Typography.Paragraph><Button href="#/">{t('登录')}</Button></Card></main>;
+ if(!database)return <main className="business-login"><Card title={t('空间个人 Token')}><Typography.Paragraph>{t('登录控制台，在当前空间的空间设置中管理个人 Token。')}</Typography.Paragraph><Button href="#/">{t('登录')}</Button></Card></main>;
  return <main className="business-login">
   <Card>
    <Typography.Text type="secondary">DataScope · {t('业务登录')}</Typography.Text>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Divider, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Typography } from 'antd';
+import { Alert, Button, Divider, Form, Input, InputNumber, Modal, Radio, Select, Space, Typography } from 'antd';
 import { OneIDKeyInput } from '../components/OneIDConfiguration';
 import { managementCall, type AuthProvider } from '../api';
 import { buildConnectorZip } from '../connectorZip';
@@ -84,27 +84,22 @@ export function SpaceBusinessAccounts({
       <Modal open={!!issuedKey} title={t('API Key 已生成')} onCancel={()=>setIssuedKey('')} onOk={()=>setIssuedKey('')}><Input.Password readOnly value={issuedKey}/><Button onClick={()=>void navigator.clipboard.writeText(issuedKey).catch(()=>setError(t('复制失败，请手动复制')))}>{t('复制 API Key')}</Button></Modal>
       {(active?.mode==='ONEID' || active?.mode==='OAUTH') && <Typography.Text>{t('空间按平台用户的数据库权限开放已开启 MCP 的本空间数据源。')}</Typography.Text>}
       {!draft && <Space wrap><Typography.Text copyable>{endpoint}</Typography.Text><Button onClick={download}>{t('下载连接器 ZIP')}</Button></Space>}
-      {!draft && (active.mode==='NONE' || active.mode==='TOKEN') && serviceAccount && <AccountGrants key={serviceAccount.id} org={org} sources={sources} accounts={accounts} refresh={refresh} service={serviceAccount}/>}
-      <details><summary>{t('独立业务账号')}</summary><AccountGrants org={org} sources={sources} accounts={accounts} refresh={refresh}/></details>
+      {!draft && (active.mode==='NONE' || active.mode==='TOKEN') && serviceAccount && <ServiceGrants key={serviceAccount.id} org={org} sources={sources} service={serviceAccount}/>}
       {error && <Alert type="error" title={error} />}
     </>
   );
 }
 
-function AccountGrants({org,accounts,sources,service,refresh}:{org:Item;accounts:SpaceAccount[];sources:Item[];service?:SpaceAccount;refresh:()=>Promise<void>}) {
+function ServiceGrants({org,sources,service}:{org:Item;sources:Item[];service:SpaceAccount}) {
   const t=useI18n();
-  const [username, setUsername] = useState<string>();
   const [source, setSource] = useState<string>();
   const [grants, setGrants] = useState<Grant[]>();
-  const [editing, setEditing] = useState<SpaceAccount | null>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [permissions, setPermissions] = useState<string[]>([]);
   const [subject, setSubject] = useState<number | null>(null);
   const [generation, setGeneration] = useState(0);
-  const [form] = Form.useForm();
-  const account = service ?? accounts.find((a) => a.username === username);
-  const selected = account?.username;
+  const selected = service.username;
   const grant = grants?.find((a) => a.username === selected);
   useEffect(() => {
     let live = true;
@@ -125,33 +120,6 @@ function AccountGrants({org,accounts,sources,service,refresh}:{org:Item;accounts
     setPermissions(grant?.permissions ?? []);
     setSubject(grant?.business_user_id || null);
   }, [grant, selected, source]);
-  const edit = (current?: SpaceAccount) => {
-    form.resetFields();
-    form.setFieldsValue(current ?? { active: true, revision: 0 });
-    setError('');
-    setEditing(current ?? null);
-  };
-  async function saveAccount() {
-    try {
-      const { password, ...values } = await form.validateFields();
-      setBusy(true);
-      await managementCall('save_space_account', {
-        organization_id: org.id,
-        account: values,
-        password: password || '',
-        revision: values.revision,
-      });
-      await refresh();
-      setGeneration((n) => n + 1);
-      setUsername(values.username);
-      setEditing(undefined);
-      setError('');
-    } catch (e) {
-      if (e instanceof Error) setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
   async function saveGrant() {
     setBusy(true);
     try {
@@ -170,25 +138,7 @@ function AccountGrants({org,accounts,sources,service,refresh}:{org:Item;accounts
     }
   }
   return <Space orientation="vertical" style={{width:'100%'}}>
-      {service ? <Typography.Text>{service.name}</Typography.Text> : <>
-      <Select
-        placeholder={t('选择业务账号')}
-        value={username}
-        onChange={setUsername}
-        options={accounts.filter(a=>!a.service).map((a) => ({
-          value: a.username,
-          label: a.name + ' (' + a.username + ')' + (a.active ? '' : ' · ' + t('已禁用')),
-        }))}
-      />
-      <Space>
-        <Button onClick={() => edit()}>{t('创建业务账号')}</Button>
-        <Button disabled={!account || account.service} onClick={() => edit(account)}>
-          {t('编辑 / 重置密码')}
-        </Button>
-      </Space>
-      </>}
-      {account && (
-        <>
+      <Typography.Text>{service.name}</Typography.Text>
           <Select
             placeholder={t('选择数据源')}
             value={source}
@@ -227,34 +177,6 @@ function AccountGrants({org,accounts,sources,service,refresh}:{org:Item;accounts
               </Button>
             </>
           )}
-        </>
-      )}
       {error && <Alert type="error" title={error}/>}
-      <Modal
-        open={editing !== undefined}
-        title={t('空间业务账号')}
-        onCancel={() => setEditing(undefined)}
-        onOk={saveAccount}
-        confirmLoading={busy}
-      >
-        <Form form={form} layout="vertical">
-          <Form.Item name="revision" hidden>
-            <InputNumber />
-          </Form.Item>
-          <Form.Item name="username" label={t('工号 / 账号')} rules={[{ required: true }]}>
-            <Input disabled={!!editing} />
-          </Form.Item>
-          <Form.Item name="name" label={t('姓名')} rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="password" label={t('密码')} rules={[{ required: !editing, min: 6 }]}>
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
-          <Form.Item name="active" valuePropName="checked" label={t('启用账号')}>
-            <Switch />
-          </Form.Item>
-        </Form>
-        {error && <Alert type="error" title={error} />}
-      </Modal>
     </Space>;
 }

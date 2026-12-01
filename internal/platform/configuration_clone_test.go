@@ -72,7 +72,7 @@ func prepareClone(t *testing.T, f *fixture) *catalog.Database {
 	must(t, err)
 	_, err = f.app.Call(f.ctx, "save_knowledge", application.Input{DatabaseID: d.ID, ID: "old", Name: "Old", Content: "target only"})
 	must(t, err)
-	_, err = f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: d.ID, Username: "own", Name: "Own", BusinessUserID: 99, Active: true, Permissions: []string{"query"}}, "own-account-password", 0)
+	_, err = seedSourceIdentity(f.m, f.ctx, management.BusinessAccount{DatabaseID: d.ID, Username: "own", Name: "Own", BusinessUserID: 99, Active: true, Permissions: []string{"query"}}, 0)
 	must(t, err)
 	return d
 }
@@ -203,7 +203,7 @@ func TestConfigurationCloneAPIAtomicPreservation(t *testing.T) {
 	if saved.Config.Validate() != nil {
 		t.Fatal("invalid resulting policies")
 	}
-	account, err := f.m.AuthenticateBusiness(f.ctx, target.ID, "own", "own-account-password")
+	account, err := f.m.BusinessAccount(f.ctx, target.ID, "own")
 	must(t, err)
 	if account.BusinessUserID != 99 {
 		t.Fatal("identity changed")

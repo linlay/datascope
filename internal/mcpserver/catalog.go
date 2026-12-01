@@ -134,7 +134,7 @@ func ManagedHTTPHandler(c *catalog.Catalog, identity *store.Store, opts Options,
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		if selectedAuth != nil && selectedAuth.Provider.Type != "DEMO_OAUTH" {
+		if selectedAuth != nil {
 			h = policyAuthentication(h, c, d, *selectedAuth, endpointResource, issuer, endpoint)
 		}
 

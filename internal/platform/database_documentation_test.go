@@ -86,7 +86,7 @@ func TestDatabaseDocumentationMCPResourceScopeAndLiveUpdates(t *testing.T) {
 	must(t, f.c.Save(f.ctx, *d))
 	a := env.accounts["default"]
 	a.Permissions = []string{"knowledge.read"}
-	a, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+	a, err = seedSourceIdentity(f.m, f.ctx, a, a.AuthVersion)
 	must(t, err)
 	session := spaceSession(t, env, "default")
 	ctx := context.Background()
@@ -129,7 +129,7 @@ func TestDatabaseDocumentationMCPResourceScopeAndLiveUpdates(t *testing.T) {
 		t.Fatal("cleared resource remains readable")
 	}
 	a.Permissions = nil
-	_, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+	_, err = seedSourceIdentity(f.m, f.ctx, a, a.AuthVersion)
 	must(t, err)
 	if list, err := session.ListResources(ctx, nil); err != nil || len(list.Resources) != 0 {
 		t.Fatal("revoked account can read resources")

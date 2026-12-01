@@ -119,15 +119,16 @@ func TestAuthenticationCloneOptInPreservesTargetAuthorization(t *testing.T) {
 			d, err := f.c.Get("default")
 			must(t, err)
 			provider := &management.AuthProvider{ID: "own-provider", Name: "Own", Type: "ENTERPRISE_ACCOUNT_API", Enabled: true, AccountURL: "https://identity.example.test/account", SecretEnv: "DATASCOPE_AUTH_CLONE_TEST"}
-			d.Authentication = &catalog.Authentication{Type: "local", EmployeeDirectory: true, Source: sourceKind, Access: &management.AuthPolicy{ID: "source-policy", Name: "Source", Mode: "ACCOUNT", ProviderID: "business-account", Permissions: []string{"action", "raw_query"}, BusinessUserID: 20}}
+			d.Authentication = &catalog.Authentication{Type: "local", EmployeeDirectory: true, Source: sourceKind, Access: &management.AuthPolicy{ID: "source-policy", Name: "Source", Mode: "SPACE", Permissions: []string{"action", "raw_query"}, BusinessUserID: 20}}
 			if sourceKind == "DATABASE" {
+				d.Authentication.Access.Mode = "ACCOUNT"
 				d.Authentication.Provider = provider
 				d.Authentication.Access.ProviderID = provider.ID
 			}
 			must(t, f.c.Save(f.ctx, *d))
 			target, err := f.c.Get("target")
 			must(t, err)
-			target.Authentication = &catalog.Authentication{Type: "local", Source: "GLOBAL", Access: &management.AuthPolicy{ID: "target-policy", Name: "Target", Mode: "OAUTH", ProviderID: "demo-oauth", Permissions: []string{"query"}, BusinessUserID: 99}}
+			target.Authentication = &catalog.Authentication{Type: "local", Source: "GLOBAL", Access: &management.AuthPolicy{ID: "target-policy", Name: "Target", Mode: "NONE", Permissions: []string{"query"}, BusinessUserID: 99}}
 			must(t, f.c.Save(f.ctx, *target))
 			target, err = f.c.Get("target")
 			must(t, err)
@@ -148,7 +149,7 @@ func TestAuthenticationCloneOptInPreservesTargetAuthorization(t *testing.T) {
 				t.Fatal("auth version not revoked")
 			}
 			auth := got.Authentication
-			if auth.Source != sourceKind || auth.EmployeeDirectory || auth.Access.Mode != "ACCOUNT" || !reflect.DeepEqual(auth.Access.Permissions, []string{"query"}) || auth.Access.BusinessUserID != 99 || got.Path != target.Path {
+			if auth.Source != sourceKind || auth.EmployeeDirectory || auth.Access.Mode != d.Authentication.Access.Mode || !reflect.DeepEqual(auth.Access.Permissions, []string{"query"}) || auth.Access.BusinessUserID != 99 || got.Path != target.Path {
 				t.Fatalf("target identity/grants changed: %+v", auth)
 			}
 			if sourceKind == "DATABASE" && auth.Provider.SecretEnv != provider.SecretEnv {
@@ -187,7 +188,7 @@ func TestActionReadOnlyReceiptLookupCannotRepeatWrites(t *testing.T) {
 	if got.Status != "confirm_required" || got.ConfirmationToken != first.ConfirmationToken {
 		t.Fatal(got)
 	}
-	_, err = f.app.ConfirmAction(ctx, first.ConfirmationToken, "business-password")
+	_, err = f.app.ConfirmAction(ctx, first.ConfirmationToken, f.confirmationToken)
 	must(t, err)
 	got, err = f.app.ActionResult(ctx, "default", "rename_item", "lookup")
 	must(t, err)

@@ -16,7 +16,7 @@ func TestPublicLoginPaths(t *testing.T) {
 		{"prefixed database", "https://example.com/datascope/auth/databases/db1", "db1", "/datascope/auth/databases/db1/oauth/authorize"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Server{cfg: Config{Issuer: tc.issuer, AccountDatabase: tc.database}}
+			s := &Server{cfg: Config{Issuer: tc.issuer}}
 			if got := s.loginPath(); got != tc.path {
 				t.Fatalf("login path = %q, want %q", got, tc.path)
 			}
