@@ -70,6 +70,7 @@ docker run -d --name datascope \
 | `DOCUMENTSERVER_PUBLIC_ORIGIN` | 启用直连。浏览器访问编辑器的源地址，如 `https://online-office.qiuer.net`。直连优先于 document-hub 配置。 |
 | `DOCUMENTSERVER_INTERNAL_ORIGIN` | DataScope 下载编辑结果时访问 Document Server 的源地址，默认使用公开地址。同一容器网络可填写 `http://onlyoffice-documentserver`。 |
 | `DATASCOPE_OFFICE_CALLBACK_BASE_URL` | **Document Server 访问 DataScope** 的地址，用于读取原件和提交保存回调。若部署在同一容器网络，且 DataScope 服务名为 `datascope`，可填写 `http://datascope:8080`。经反向代理访问时需包含 DataScope 路径前缀。 |
+| `ONLYOFFICE_JWT_SECRET` | 直接填写 Document Server 使用的 HS256 共享密钥。建议通过部署平台的 Secret 注入。非空时优先使用此值。 |
 | `ONLYOFFICE_JWT_SECRET_FILE` | DataScope 容器中可读取的密钥文件路径。挂载与 Document Server 的编辑配置和回调共用的 HS256 密钥，如 `/run/secrets/onlyoffice_jwt_secret`。 |
 
 Document Server 应能访问回调基址下的 `/api/workbook-service/`，包括网络和 Document Server 的出站访问策略。编辑器保存或最后一个编辑者关闭后，DataScope 校验回调、取回 XLSX 并更新已存版本。

@@ -20,6 +20,8 @@ In the database workspace, regular users see their own organizations and authori
 
 In **Add database**, choose **Upload file** and upload an .xlsx, .csv or .tsv file. **Table data** opens the new source. Both **Preview** and **Edit** open the editable workbook and require a configured direct ONLYOFFICE connection, raw query access and configuration write access. **Database** displays the SQLite tables. Users with raw query access only open this view directly.
 
+Deployment administrators can set `ONLYOFFICE_JWT_SECRET` in DataScope to the JWT secret used by Document Server. If the value is empty, DataScope reads the file specified by `ONLYOFFICE_JWT_SECRET_FILE`. Restart DataScope after updating the configuration.
+
 When the editor submits a save, the visible worksheets synchronize automatically. If an existing sheet is renamed or removed, or its headers become incompatible, the workbook is saved and **Database** shows the error alongside the last successful table data. Correct the workbook and save again to retry. CSV and TSV files become a worksheet named data. Fields are stored as text, preserving leading zeros. Files exceeding workbook row, cell length or size limits remain available in full in the database view. For older SQLite imports, upload the original XLSX, CSV or TSV file again to enable editing. Existing personal workbooks remain accessible through their original links.
 
 ## Getting started

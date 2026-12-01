@@ -19,10 +19,23 @@ import (
 )
 
 func TestLocalWorkbookOwnerAndSave(t *testing.T) {
-	f := setup(t)
 	const key = "local-workbook-test-signing-key"
-	keyfile := filepath.Join(t.TempDir(), "secret")
-	must(t, os.WriteFile(keyfile, []byte(key), 0600))
+	t.Run("file", func(t *testing.T) {
+		keyfile := filepath.Join(t.TempDir(), "secret")
+		must(t, os.WriteFile(keyfile, []byte(key), 0600))
+		t.Setenv("ONLYOFFICE_JWT_SECRET", "")
+		t.Setenv("ONLYOFFICE_JWT_SECRET_FILE", keyfile)
+		checkWorkbookOwnerAndSave(t, key)
+	})
+	t.Run("environment", func(t *testing.T) {
+		t.Setenv("ONLYOFFICE_JWT_SECRET", key)
+		t.Setenv("ONLYOFFICE_JWT_SECRET_FILE", filepath.Join(t.TempDir(), "unmounted"))
+		checkWorkbookOwnerAndSave(t, key)
+	})
+}
+
+func checkWorkbookOwnerAndSave(t *testing.T, key string) {
+	f := setup(t)
 	workbook := excelize.NewFile()
 	defer workbook.Close()
 	must(t, workbook.SetCellValue("Sheet1", "A1", "saved"))
@@ -40,7 +53,6 @@ func TestLocalWorkbookOwnerAndSave(t *testing.T) {
 	defer office.Close()
 	t.Setenv("DOCUMENTSERVER_PUBLIC_ORIGIN", office.URL)
 	t.Setenv("DOCUMENTSERVER_INTERNAL_ORIGIN", office.URL)
-	t.Setenv("ONLYOFFICE_JWT_SECRET_FILE", keyfile)
 	server := httptest.NewUnstartedServer(nil)
 	t.Setenv("DATASCOPE_OFFICE_CALLBACK_BASE_URL", "http://"+server.Listener.Addr().String())
 	server.Config.Handler = adminapi.PlatformHandler(f.app, http.NotFoundHandler())

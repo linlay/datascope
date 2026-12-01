@@ -47,7 +47,9 @@ func newWorkbookOffice(m *management.Store) *workbookOffice {
 	if err == nil && base.User == nil && base.Host != "" && (base.Scheme == "http" || base.Scheme == "https") && base.RawQuery == "" && base.Fragment == "" {
 		office.callbackBase = base.String()
 	}
-	if key, err := os.ReadFile(os.Getenv("ONLYOFFICE_JWT_SECRET_FILE")); err == nil {
+	if secret := strings.TrimSpace(os.Getenv("ONLYOFFICE_JWT_SECRET")); secret != "" {
+		office.secret = []byte(secret)
+	} else if key, err := os.ReadFile(os.Getenv("ONLYOFFICE_JWT_SECRET_FILE")); err == nil {
 		office.secret = bytes.TrimSpace(key)
 	}
 	return office
