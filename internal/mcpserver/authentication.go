@@ -37,16 +37,7 @@ func policyAuthentication(next http.Handler, c *catalog.Catalog, d *catalog.Data
 		case "ACCOUNT":
 			parts := strings.Fields(r.Header.Get("Authorization"))
 			if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
-				v := &oauth.Verifier{Catalog: c, Management: c.Management, DatabaseID: d.ID, Issuer: d.AuthorizationIssuer(issuer), Resource: resource}
-				info, err := v.Verify(r.Context(), parts[1], r)
-				e = err
-				if err == nil {
-					var ok bool
-					a, ok = info.Extra["business_account"].(management.BusinessAccount)
-					if !ok {
-						e = management.ErrDenied
-					}
-				}
+				a, e = verifyDatabaseBearer(r, c, d, issuer, resource, parts[1])
 				break
 			}
 			username, password, ok := r.BasicAuth()
@@ -68,7 +59,11 @@ func policyAuthentication(next http.Handler, c *catalog.Catalog, d *catalog.Data
 			if p.Policy.Mode == "TOKEN" && p.Provider.HeaderName != "" {
 				token = r.Header.Get(p.Provider.HeaderName)
 			}
-			a, e = p.VerifyBearer(r.Context(), d.ID, token)
+			if p.Provider.Type == "DEMO_OAUTH" && p.Policy.Mode == "OAUTH" {
+				a, e = verifyDatabaseBearer(r, c, d, issuer, resource, token)
+			} else {
+				a, e = p.VerifyBearer(r.Context(), d.ID, token)
+			}
 		default:
 			e = management.ErrDenied
 		}
@@ -85,4 +80,17 @@ func policyAuthentication(next http.Handler, c *catalog.Catalog, d *catalog.Data
 		audit.SetRequestBusinessIdentity(r.Context(), a.ID, a.BusinessUserID, a.Username)
 		next.ServeHTTP(w, r.WithContext(guard.WithBusiness(r.Context(), a)))
 	})
+}
+
+func verifyDatabaseBearer(r *http.Request, c *catalog.Catalog, d *catalog.Database, issuer, resource, token string) (management.BusinessAccount, error) {
+	verifier := oauth.Verifier{Catalog: c, Management: c.Management, DatabaseID: d.ID, Issuer: d.AuthorizationIssuer(issuer), Resource: resource}
+	info, err := verifier.Verify(r.Context(), token, r)
+	if err != nil {
+		return management.BusinessAccount{}, err
+	}
+	a, ok := info.Extra["business_account"].(management.BusinessAccount)
+	if !ok {
+		return a, management.ErrDenied
+	}
+	return a, nil
 }

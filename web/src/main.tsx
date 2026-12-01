@@ -18,8 +18,10 @@ function Entry() {
  }, []);
  const route = hash.split('?')[0];
  if (route === '#/business-login') {
-  const space = new URLSearchParams(hash.split('?')[1] || '').get('space') || '';
-  return <Suspense fallback={null}><BusinessLogin key={space} space={space} /></Suspense>;
+  const params = new URLSearchParams(hash.split('?')[1]);
+  const space = params.get('space') || '';
+  const database = params.get('database') || '';
+  return <Suspense fallback={null}><BusinessLogin key={JSON.stringify([space,database])} space={space} database={database} /></Suspense>;
  }
  return <AuthBoundary><Suspense fallback={null}><App /></Suspense></AuthBoundary>;
 }

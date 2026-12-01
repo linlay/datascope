@@ -4,12 +4,13 @@ import { managementCall } from '../api';
 import { useI18n } from '../ui/preferences';
 import { permissionLabels } from './PlatformDatabasePermissions';
 import { SpaceBusinessAccounts, type SpaceAccount } from '../pages/BusinessAccounts';
+import type { ConnectorOption } from '../connectorZip';
 import { useAuth } from '../Auth';
 
 export interface Organization { id: string; name: string; owner_id: number; personal: boolean; owner_username?:string }
 interface Member {id:number; username:string; name:string}
 interface Source {creator?:string;bytes:number;id:string; name:string; grants:{user_id:number; permissions:string[]; business_user_id:number}[]}
-interface Settings {business_accounts:SpaceAccount[];mcp_endpoint:string;members:Member[]; sources:Source[]; permissions:string[]}
+interface Settings {connector_options:ConnectorOption[];business_accounts:SpaceAccount[];mcp_endpoint:string;members:Member[]; sources:Source[]; permissions:string[]}
 
 export function Organizations({org,initialSource,close,reload}:{org:Organization;initialSource?:string;close:()=>void;reload:(id?:string)=>Promise<void>}) {
  const t=useI18n();
@@ -41,7 +42,7 @@ export function Organizations({org,initialSource,close,reload}:{org:Organization
  return <Modal open title={org.name} onCancel={close} footer={null}>
  <Space orientation="vertical" style={{width:'100%'}}><Space.Compact><Input placeholder={t('新组织名称')} value={name} maxLength={80} onChange={e=>setName(e.target.value)}/><Button loading={busy} disabled={!name.trim()} onClick={()=>void run('create_organization',{name})}>{t('创建组织')}</Button></Space.Compact>
  {manages&&settings&&<>
- <SpaceBusinessAccounts key={org.id} org={org} accounts={settings.business_accounts} sources={settings.sources} endpoint={settings.mcp_endpoint} refresh={refresh}/>
+ <SpaceBusinessAccounts key={org.id} org={org} options={settings.connector_options ?? []} accounts={settings.business_accounts} sources={settings.sources} endpoint={settings.mcp_endpoint} refresh={refresh}/>
  {!org.personal&&<><Divider>{t('组织成员')}</Divider>
  <Space.Compact><Input placeholder={t('平台用户名')} value={account} onChange={e=>setAccount(e.target.value)}/><Button disabled={busy||!account.trim()} onClick={()=>void run('add_member',{username:account.trim()})}>{t('添加成员')}</Button></Space.Compact></>}
  <Select style={{width:'100%'}} placeholder={t('选择成员')} value={member} onChange={setMember} options={settings.members.map(m=>({value:m.id,label:m.name+' ('+m.username+')'}))}/>

@@ -54,7 +54,32 @@ func (s *Service) organizationSettings(ctx context.Context, u management.User, i
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
+	published, err := s.Management.SpaceAuthSources(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	type option struct {
+		Source    string `json:"source"`
+		Profile   string `json:"profile"`
+		Mode      string `json:"mode"`
+		Provider  string `json:"provider"`
+		Header    string `json:"header,omitempty"`
+		Published bool   `json:"published"`
+	}
+	options := []option{}
+	for _, src := range sources {
+		d, err := s.Catalog.GetContext(ctx, src.ID)
+		if err != nil || !d.MCPEnabled {
+			continue
+		}
+		p, err := s.Management.ResolveAuth(ctx, "DATABASE", src.ID)
+		if err != nil {
+			continue
+		}
+		key := p.SpaceProfile(src.ID)
+		options = append(options, option{src.ID, key, p.Policy.Mode, p.Provider.Name, p.Provider.HeaderName, published[src.ID] == key})
+	}
+	return map[string]any{"connector_options": options, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
 }
 
 var probeSlots = make(chan struct{}, 8)

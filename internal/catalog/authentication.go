@@ -87,3 +87,34 @@ func (c *Catalog) CheckSourceIdentity(ctx context.Context, d *Database, a manage
 	}
 	return a, nil
 }
+
+// SpaceRealmForResource resolves only published database-bound token issuers.
+func (c *Catalog) SpaceRealmForResource(base, resource string) (string, bool) {
+	suffix, ok := strings.CutPrefix(resource, strings.TrimRight(base, "/")+"/spaces/")
+	if !ok || c.Management == nil {
+		return "", false
+	}
+	org, key, ok := strings.Cut(suffix, "/auth/")
+	if !ok || org == "" || len(key) != 64 {
+		return "", false
+	}
+	ctx := context.Background()
+	published, err := c.Management.SpaceAuthSources(ctx, org)
+	if err != nil {
+		return "", false
+	}
+	for id, saved := range published {
+		if saved != key {
+			continue
+		}
+		d, e := c.GetContext(ctx, id)
+		if e != nil || !d.MCPEnabled {
+			continue
+		}
+		p, e := c.Management.ResolveAuth(ctx, "DATABASE", id)
+		if e == nil && (p.Provider.Type == "DEMO_OAUTH" || p.Policy.Mode == "ACCOUNT") && p.SpaceProfile(id) == key {
+			return id, true
+		}
+	}
+	return "", false
+}

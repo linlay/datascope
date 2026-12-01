@@ -2,6 +2,7 @@ package platform_test
 
 import (
 	"datascope-server/internal/adminapi"
+	"datascope-server/internal/application"
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/management"
 	"datascope-server/internal/mcpserver"
@@ -80,4 +81,201 @@ func TestSpaceConnector(t *testing.T) {
 	if _, err = session.ListTools(f.ctx, nil); err == nil {
 		t.Fatal("disabled account retained access")
 	}
+}
+
+func TestPublishedSpaceProfiles(t *testing.T) {
+	f := setup(t)
+	must(t, f.m.MigrateOrganizations(f.ctx))
+	org := management.LegacyOrganization
+	provider, sign := oneIDFixture(t)
+	h, err := mcpserver.ManagedHTTPHandler(f.c, f.st, mcpserver.Options{Management: f.m, Application: f.app}, "none", "", "", "/mcp")
+	must(t, err)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	publish := func(p management.ResolvedAuth, enabled bool) string {
+		t.Helper()
+		input := application.Input{OrganizationID: org, DatabaseID: "default", ID: p.SpaceProfile("default"), Enabled: &enabled}
+		if _, e := f.app.Call(f.readerContext(), "publish_space_auth", input); e == nil {
+			t.Fatal("reader changed publication")
+		}
+		_, e := f.app.Call(f.ctx, "publish_space_auth", input)
+		must(t, e)
+		return server.URL + "/mcp/spaces/" + org + "/auth/" + input.ID
+	}
+	configure := func(mode string, provider *management.AuthProvider) management.ResolvedAuth {
+		t.Helper()
+		d, e := f.c.Get("default")
+		must(t, e)
+		a := &catalog.Authentication{Type: "local", Access: &management.AuthPolicy{ID: "profile", Name: "Profile", Mode: mode, Permissions: []string{"query"}, BusinessUserID: 10}}
+		if provider != nil {
+			a.Source = "DATABASE"
+			a.Provider = provider
+			a.Access.ProviderID = provider.ID
+		}
+		d.Authentication = a
+		d.MCPEnabled = true
+		must(t, f.c.Save(f.ctx, *d))
+		p, e := f.m.ResolveAuth(f.ctx, "DATABASE", d.ID)
+		must(t, e)
+		return p
+	}
+	probe := func(url, token string, want int) {
+		t.Helper()
+		r, e := http.NewRequest("POST", url, nil)
+		must(t, e)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, e := http.DefaultClient.Do(r)
+		must(t, e)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("status %d want %d", res.StatusCode, want)
+		}
+	}
+	assertSource := func(url, token string, visible bool) {
+		t.Helper()
+		session := connectMCP(t, url, token)
+		defer session.Close()
+		out, e := callMCP(t, session, "list_sources", map[string]any{})
+		must(t, e)
+		raw, _ := json.Marshal(out)
+		if strings.Contains(string(raw), "default") != visible {
+			t.Fatal(string(raw))
+		}
+	}
+	p := configure("ONEID", &provider)
+	url := publish(p, true)
+	probe(url, sign(map[string]any{"aud": "wrong"}, "RS256"), 401)
+	token := sign(nil, "RS256")
+	assertSource(url, token, false)
+	_, err = f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "employee", Name: "Employee", Active: true, BusinessUserID: 10, Permissions: []string{"query"}}, "employee-password", 0)
+	must(t, err)
+	assertSource(url, token, true)
+	// Publishing a second source with the same provider must reuse the endpoint
+	// while still requiring a separate, matching grant.
+	original, err := f.c.Get("default")
+	must(t, err)
+	second := *original
+	second.ID = "second"
+	second.Name = "Second"
+	second.MCPPath = "second"
+	created, err := f.c.Create(f.ctx, second, "")
+	must(t, err)
+	created.MCPEnabled = true
+	created.Tools = append(created.Tools, "raw_query")
+	must(t, f.c.Save(f.ctx, *created))
+	must(t, f.m.MigrateOrganizations(f.ctx))
+	p2, err := f.m.ResolveAuth(f.ctx, "DATABASE", "second")
+	must(t, err)
+	if p2.SpaceProfile("second") != p.SpaceProfile("default") {
+		t.Fatal("matching providers must share a profile")
+	}
+	must(t, f.m.PublishSpaceAuth(f.ctx, org, "second", p2.SpaceProfile("second"), true))
+	session := connectMCP(t, url, token)
+	defer session.Close()
+	listSecond := func(want bool) {
+		t.Helper()
+		out, e := callMCP(t, session, "list_sources", map[string]any{})
+		must(t, e)
+		raw, _ := json.Marshal(out)
+		if strings.Contains(string(raw), "second") != want {
+			t.Fatalf("second source visibility: %s", raw)
+		}
+	}
+	listSecond(false)
+	must(t, f.m.SaveSourceGrant(f.ctx, org, management.BusinessAccount{DatabaseID: "second", Username: "employee", BusinessUserID: 10, Permissions: []string{"query", "raw_query"}}, 0))
+	listSecond(true)
+	out, e := callMCP(t, session, "raw_query", map[string]any{"source_id": "second", "sql": "SELECT id FROM items"})
+	if e == nil && !out.IsError {
+		t.Fatal("source policy permission exceeded")
+	}
+	must(t, f.m.PublishSpaceAuth(f.ctx, org, "second", p2.SpaceProfile("second"), false))
+	listSecond(false)
+	assertSource(url, sign(map[string]any{"employee_id": 20}, "RS256"), false)
+	probe(strings.Replace(url, "/spaces/"+org+"/", "/spaces/other/", 1), token, 404)
+	publish(p, false)
+	probe(url, token, 404)
+	anonymous := configure("NONE", nil)
+	anonURL := publish(anonymous, true)
+	assertSource(anonURL, "", true)
+	const secret = "test-profile-key-with-16-characters"
+	t.Setenv("DATASCOPE_AUTH_PROFILE_KEY", secret)
+	key := management.AuthProvider{ID: "key", Name: "API key", Type: "STATIC_TOKEN", Enabled: true, SecretEnv: "DATASCOPE_AUTH_PROFILE_KEY"}
+	p = configure("TOKEN", &key)
+	probe(anonURL, "", 404)
+	url = publish(p, true)
+	probe(url, "", 401)
+	assertSource(url, secret, true)
+	sso := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/userinfo" || r.Header.Get("Authorization") != "Bearer staff-login" {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"sub": "staff-10", "username": "employee", "employee_id": 10})
+	}))
+	defer sso.Close()
+	cfg := enterpriseConfig(t, f, "OAUTH", sso.URL)
+	enterprise := cfg.Providers[len(cfg.Providers)-1]
+	p = configure("OAUTH", &enterprise)
+	url = publish(p, true)
+	probe(url, "wrong", 401)
+	assertSource(url, "staff-login", true)
+}
+
+func TestSpaceOAuthAndAccountRealms(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	publish := func() string {
+		t.Helper()
+		p, e := f.m.ResolveAuth(f.ctx, "DATABASE", "default")
+		must(t, e)
+		key := p.SpaceProfile("default")
+		must(t, f.m.PublishSpaceAuth(f.ctx, "legacy", "default", key, true))
+		return env.resource + "/spaces/legacy/auth/" + key
+	}
+	verify := func(url, token string) {
+		t.Helper()
+		session := connectMCP(t, url, token)
+		defer session.Close()
+		out, e := callMCP(t, session, "query", map[string]any{"sql": "SELECT id FROM items ORDER BY id"})
+		must(t, e)
+		raw, _ := json.Marshal(out)
+		if out.IsError || !strings.Contains(string(raw), `"row_count":2`) {
+			t.Fatal(string(raw))
+		}
+	}
+	url := publish()
+	req, e := http.NewRequest("POST", url, nil)
+	must(t, e)
+	res, e := http.DefaultClient.Do(req)
+	must(t, e)
+	res.Body.Close()
+	if res.StatusCode != 401 || !strings.Contains(res.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
+		t.Fatal(res.Status, res.Header)
+	}
+	code, b := request(t, http.DefaultClient, "GET", strings.Replace(url, "/mcp/spaces/", "/.well-known/oauth-protected-resource/mcp/spaces/", 1), nil)
+	if code != 200 || !strings.Contains(string(b), env.issuer+"/auth/databases/default") {
+		t.Fatalf("metadata %d %s", code, b)
+	}
+	tokens, _, _ := employeeResourceTokens(t, env, "default", "employee-default-password", url)
+	verify(url, tokens["access"])
+	d, e := f.c.Get("default")
+	must(t, e)
+	d.Authentication = &catalog.Authentication{Type: "local", Access: &management.AuthPolicy{ID: "account", Name: "Account", Mode: "ACCOUNT", ProviderID: "business-account", Permissions: []string{"query"}}}
+	must(t, f.c.Save(f.ctx, *d))
+	url = publish()
+	code, b = request(t, http.DefaultClient, "GET", env.issuer+"/auth/databases/default/login-info?space=legacy", nil)
+	if code != 200 || !strings.Contains(string(b), url) {
+		t.Fatalf("login info %d %s", code, b)
+	}
+	code, b = request(t, http.DefaultClient, "POST", env.issuer+"/auth/databases/default/token", map[string]string{"username": "E0001", "password": "employee-default-password", "resource": url})
+	if code != 200 {
+		t.Fatalf("login %d %s", code, b)
+	}
+	var token struct {
+		Access string `json:"access_token"`
+	}
+	must(t, json.Unmarshal(b, &token))
+	verify(url, token.Access)
 }

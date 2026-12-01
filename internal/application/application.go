@@ -216,6 +216,22 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			}
 		}
 		return nil, s.Management.SaveSourceGrant(ctx, o.ID, a, int64(in.Revision))
+	case "publish_space_auth":
+		o, err := s.Management.Organization(ctx, in.OrganizationID)
+		if err != nil || (!u.SystemAdmin && o.Owner != u.ID) || in.Enabled == nil {
+			return nil, management.ErrDenied
+		}
+		if *in.Enabled {
+			d, err := s.Catalog.GetContext(ctx, in.DatabaseID)
+			if err != nil || !d.MCPEnabled {
+				return nil, errors.New("请先开启数据源 MCP")
+			}
+			p, err := s.Management.ResolveAuth(ctx, "DATABASE", d.ID)
+			if err != nil || p.SpaceProfile(d.ID) != in.ID {
+				return nil, errors.New("认证配置已变更，请刷新")
+			}
+		}
+		return nil, s.Management.PublishSpaceAuth(ctx, o.ID, in.DatabaseID, in.ID, *in.Enabled)
 	case "organization_settings":
 		return s.organizationSettings(ctx, u, in.OrganizationID)
 	case "add_member", "remove_member", "transfer_organization":

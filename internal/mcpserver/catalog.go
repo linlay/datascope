@@ -34,9 +34,26 @@ func ManagedHTTPHandler(c *catalog.Catalog, identity *store.Store, opts Options,
 		// Stateless HTTP requests share no configuration snapshots. Long-lived
 		// stdio transports keep resolving their live configuration on each call.
 		r = r.WithContext(management.WithRequestSnapshot(r.Context()))
-		if org, ok := strings.CutPrefix(r.URL.Path, strings.TrimRight(path, "/")+"/spaces/"); ok && c.Management != nil {
-			serveSpace(w, r, c, opts, org)
-			return
+		if c.Management != nil {
+			spacePrefix := strings.TrimRight(path, "/") + "/spaces/"
+			if rest, ok := strings.CutPrefix(r.URL.Path, spacePrefix); ok {
+				if strings.Contains(rest, "/") {
+					serveSpaceProfile(w, r, c, opts, rest, resource, issuer)
+				} else {
+					serveSpace(w, r, c, opts, rest)
+				}
+				return
+			}
+			for _, prefix := range []string{metadataRoot + spacePrefix, publicMeta + "/spaces/"} {
+				if rest, ok := strings.CutPrefix(r.URL.Path, prefix); ok {
+					if r.Method != "GET" {
+						http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+						return
+					}
+					serveSpaceProfile(w, r, c, opts, rest, resource, issuer)
+					return
+				}
+			}
 		}
 		if r.URL.Path == "/healthz" {
 			w.Header().Set("Content-Type", "application/json")

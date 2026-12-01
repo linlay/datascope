@@ -5,10 +5,10 @@ import { useI18n } from '../ui/preferences';
 import { appURL } from '../api';
 import { publicRequest } from '../businessLoginRequest';
 
-interface LoginInfo { space_id: string; name: string; mcp_endpoint: string; expires_in: number }
+interface LoginInfo { space_id?: string; database_id?: string; name: string; mcp_endpoint: string; expires_in: number }
 interface Token { access_token: string; expires_in: number; token_type: string }
 
-export default function BusinessLogin({ space }: { space: string }) {
+export default function BusinessLogin({ space, database }: { space: string; database?: string }) {
  const t = useI18n();
  const [form] = Form.useForm();
  const lifetime = Form.useWatch('lifetime', form) ?? 3600;
@@ -22,18 +22,18 @@ export default function BusinessLogin({ space }: { space: string }) {
  const [remaining, setRemaining] = useState(0);
  const [expired, setExpired] = useState(false);
  const request = useRef<AbortController>();
- const endpoint = appURL(`/api/spaces/${encodeURIComponent(space)}`);
+ const endpoint = appURL(database ? `/auth/databases/${encodeURIComponent(database)}` : `/api/spaces/${encodeURIComponent(space)}`);
  useEffect(() => {
   const controller = new AbortController();
   if (!space) { setError(t('请从空间设置打开登录链接')); setLoading(false); return; }
-  void publicRequest<LoginInfo>(`${endpoint}/login-info`, undefined, controller.signal)
+  void publicRequest<LoginInfo>(`${endpoint}/login-info${database ? '?space=' + encodeURIComponent(space) : ''}`, undefined, controller.signal)
    .then(data => {
-    if (data.space_id !== space || typeof data.name !== 'string' || typeof data.mcp_endpoint !== 'string' || !data.mcp_endpoint || !Number.isFinite(data.expires_in) || data.expires_in <= 0) throw new Error('业务登录接口返回无效数据，请检查部署路径和反向代理配置');
+    if ((database ? data.database_id !== database : data.space_id !== space) || typeof data.name !== 'string' || typeof data.mcp_endpoint !== 'string' || !data.mcp_endpoint || !Number.isFinite(data.expires_in) || data.expires_in <= 0) throw new Error('业务登录接口返回无效数据，请检查部署路径和反向代理配置');
     setInfo(data);
    }).catch(e => { if (!controller.signal.aborted) setError(e.message); })
    .finally(() => { if (!controller.signal.aborted) setLoading(false); });
   return () => { controller.abort(); request.current?.abort(); };
- }, [space]);
+ }, [space, database, endpoint]);
  useEffect(() => {
   if (!token || !expiresAt) return;
   const tick = () => {
@@ -67,7 +67,7 @@ export default function BusinessLogin({ space }: { space: string }) {
   <Card>
    <Typography.Text type="secondary">DataScope · {t('业务登录')}</Typography.Text>
    <Typography.Title level={2}>{info?.name || space || t('业务登录')}</Typography.Title>
-   <Typography.Paragraph type="secondary">{t('使用本空间的业务账号登录，获取个人访问 Token。')}</Typography.Paragraph>
+   <Typography.Paragraph type="secondary">{database ? t('使用数据源业务账号登录') : t('使用本空间的业务账号登录，获取个人访问 Token。')}</Typography.Paragraph>
    {loading ? <Spin /> : <>
     {error && <Alert type="error" showIcon title={t(error)} style={{ marginBottom: 16 }} />}
     {expired && <Alert type="warning" showIcon title={t('Token 已过期，请重新登录')} style={{ marginBottom: 16 }} />}

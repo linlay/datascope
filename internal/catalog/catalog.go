@@ -232,6 +232,9 @@ func (d Database) MCPRoute() string {
 // AllowsMCPResource accepts only configured, enabled endpoints on the pinned
 // public resource URL. An arbitrary URL or a renamed/disabled route is rejected.
 func (c *Catalog) AllowsMCPResource(base, resource string) bool {
+	if _, ok := c.SpaceRealmForResource(base, resource); ok {
+		return true
+	}
 	items, err := c.List()
 	if err != nil {
 		return false

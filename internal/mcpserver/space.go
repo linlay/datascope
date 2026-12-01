@@ -59,6 +59,17 @@ func serveSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts
 		http.Error(w, "无法读取空间授权", 500)
 		return
 	}
+	local := grants[:0]
+	for _, grant := range grants {
+		p, e := c.Management.ResolveAuth(ctx, "DATABASE", grant.DatabaseID)
+		if e == nil && p.Local() {
+			local = append(local, grant)
+		}
+	}
+	serveSpaceAccounts(w, r, c, opts, local)
+}
+func serveSpaceAccounts(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, grants []management.BusinessAccount) {
+	ctx := r.Context()
 	opts.Catalog = c
 	opts.Management = c.Management
 	opts.Managed = true
@@ -72,10 +83,6 @@ func serveSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts
 		src := grant.DatabaseID
 		d, e := c.GetContext(ctx, src)
 		if e != nil || !d.MCPEnabled {
-			continue
-		}
-		policy, e := c.Management.ResolveAuth(ctx, "DATABASE", src)
-		if e != nil || !policy.Local() {
 			continue
 		}
 		a, e := c.CheckSourceIdentity(ctx, d, grant)

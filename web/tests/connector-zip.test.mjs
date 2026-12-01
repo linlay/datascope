@@ -28,3 +28,26 @@ test('remote endpoints require HTTPS and cannot carry credentials', () => {
   assert.throws(() => buildConnectorZip(space, new URL('http://remote.test/mcp')), /HTTPS/);
   assert.throws(() => buildConnectorZip(space, new URL('https://remote.test/mcp?token=secret')), /查询参数/);
 });
+
+test('space profiles produce distinct connector manifests and credential contracts', () => {
+  const filesFor = (mode, header) => {
+    const url = new URL(endpoint.href + '/auth/' + mode);
+    const files = unzipSync(buildConnectorZip(space, url, { mode, header }).bytes);
+    const json = name => files[name] && JSON.parse(strFromU8(files[name]));
+    const server = json('mcp.json').mcpServers.main;
+    assert.equal(server.url, url.href);
+    return { manifest: json('connector.json'), schema: json('token-schema.json'), headers: server.headers };
+  };
+  const ids = new Set();
+  for (const [mode, expected] of Object.entries({ OAUTH: 'mcp', ONEID: 'oneid', NONE: 'none', ACCOUNT: 'token', TOKEN: 'token' })) {
+    const { manifest, schema, headers } = filesFor(mode, 'X-API-Key');
+    ids.add(manifest.id);
+    assert.equal(manifest.authMode, expected);
+    assert.equal(Boolean(schema), expected === 'token');
+    if (mode === 'TOKEN') assert.deepEqual(headers, { 'X-API-Key': '${API_KEY}' });
+    if (mode === 'ACCOUNT') assert.deepEqual(headers, { Authorization: 'Bearer ${BUSINESS_TOKEN}' });
+    if (mode === 'ONEID') assert.deepEqual(headers, { Authorization: 'Bearer ${ONEID_TOKEN}' });
+    if (mode === 'OAUTH' || mode === 'NONE') assert.equal(headers, undefined);
+  }
+  assert.equal(ids.size, 5);
+});

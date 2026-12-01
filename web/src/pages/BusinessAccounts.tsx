@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Divider, Form, Input, InputNumber, Modal, Select, Space, Switch, Typography } from 'antd';
 import { managementCall } from '../api';
-import { buildConnectorZip } from '../connectorZip';
+import { buildConnectorZip, type ConnectorOption } from '../connectorZip';
 import { useI18n } from '../ui/preferences';
 
 export type SpaceAccount = { id: number; username: string; name: string; active: boolean; revision: number };
@@ -12,12 +12,14 @@ export function SpaceBusinessAccounts({
   accounts,
   sources,
   endpoint,
+  options,
   refresh,
 }: {
   org: Item;
   accounts: SpaceAccount[];
   sources: Item[];
   endpoint: string;
+  options: ConnectorOption[];
   refresh: () => Promise<void>;
 }) {
   const t = useI18n();
@@ -96,9 +98,26 @@ export function SpaceBusinessAccounts({
       setBusy(false);
     }
   }
+  const [connectorSource, setConnectorSource] = useState('');
+  const selected = options.find(o => o.source === connectorSource);
+  const downloadable = connectorSource === '' || selected?.published === true;
+  const connectorEndpoint = selected ? endpoint + '/auth/' + selected.profile : endpoint;
+  const modeLabels = { NONE: '无需认证', ONEID: '企业 OneID（oneid）', TOKEN: 'Token / API Key', OAUTH: 'SSO / MCP OAuth（mcp）', ACCOUNT: 'Token · 账号密码' };
+  const loginParams = new URLSearchParams({ space: org.id });
+  if (selected?.mode === 'ACCOUNT') loginParams.set('database', selected.source);
+  async function publish(enabled: boolean) {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      await managementCall('publish_space_auth', { organization_id: org.id, database_id: selected.source, id: selected.profile, enabled });
+      await refresh();
+      setError('');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   function download() {
     try {
-      const { bytes, filename } = buildConnectorZip(org, new URL(endpoint, window.location.origin));
+      const { bytes, filename } = buildConnectorZip(org, new URL(connectorEndpoint, window.location.origin), selected);
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
       const a = document.createElement('a');
       a.href = url;
@@ -112,12 +131,17 @@ export function SpaceBusinessAccounts({
   return (
     <>
       <Divider>{t('空间 MCP 连接器')}</Divider>
-      <Typography.Text copyable>{endpoint}</Typography.Text>
+      <Select aria-label={t('认证方式')} value={connectorSource} onChange={setConnectorSource} style={{ width: '100%' }}
+        options={[{ value: '', label: t('空间个人 Token') }, ...options.map(o => ({
+          value: o.source, label: t(modeLabels[o.mode]) + ' · ' + (sources.find(s => s.id === o.source)?.name || o.source),
+        }))]} />
+      {selected && <Space><Switch aria-label={t('通过空间开放此数据源')} checked={selected.published} loading={busy} onChange={v => void publish(v)} />{t('通过空间开放此数据源')}</Space>}
+      {downloadable && <Typography.Text copyable>{connectorEndpoint}</Typography.Text>}
       <Space wrap>
-        <Button onClick={download}>{t('下载连接器 ZIP')}</Button>
-        <Button href={'#/business-login?space=' + encodeURIComponent(org.id)} target="_blank" rel="noreferrer">
+        <Button disabled={!downloadable} onClick={download}>{t('下载连接器 ZIP')}</Button>
+        {(downloadable && (!selected || selected.mode === 'ACCOUNT')) && <Button href={'#/business-login?' + loginParams} target="_blank" rel="noreferrer">
           {t('登录并获取个人 Token')}
-        </Button>
+        </Button>}
       </Space>
       <Divider>{t('空间业务账号')}</Divider>
       <Select

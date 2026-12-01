@@ -117,6 +117,9 @@ func run() error {
 				if resource == adminResource {
 					return "", nil
 				}
+				if id, ok := catalogue.SpaceRealmForResource(resourceBase, resource); ok {
+					return id, nil
+				}
 				items, e := catalogue.List()
 				if e != nil {
 					return "", e

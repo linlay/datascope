@@ -70,6 +70,9 @@ func setupRealms(t *testing.T) *realmEnv {
 		if r == adminResource {
 			return "", nil
 		}
+		if id, ok := f.c.SpaceRealmForResource(resource, r); ok {
+			return id, nil
+		}
 		for _, id := range []string{"default", "second"} {
 			if r == resource+"/"+id {
 				return id, nil
@@ -110,6 +113,10 @@ func formRequest(t *testing.T, client *http.Client, method, endpoint string, val
 }
 func employeeTokens(t *testing.T, env *realmEnv, database, password string) (map[string]string, string, url.Values) {
 	t.Helper()
+	return employeeResourceTokens(t, env, database, password, env.resource+"/"+database)
+}
+func employeeResourceTokens(t *testing.T, env *realmEnv, database, password, resource string) (map[string]string, string, url.Values) {
+	t.Helper()
 	realm := env.issuer + "/auth/databases/" + database
 	status, b := request(t, http.DefaultClient, "POST", realm+"/oauth/register", map[string]any{"client_name": "Employee test", "redirect_uris": []string{"http://127.0.0.1/callback"}})
 	if status != 201 {
@@ -123,7 +130,7 @@ func employeeTokens(t *testing.T, env *realmEnv, database, password string) (map
 	verifier := strings.Repeat("v", 43)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	params := url.Values{"client_id": {registration.ID}, "redirect_uri": {"http://127.0.0.1/callback"}, "response_type": {"code"}, "code_challenge_method": {"S256"}, "code_challenge": {challenge}, "resource": {env.resource + "/" + database}, "state": {"employee-state"}}
+	params := url.Values{"client_id": {registration.ID}, "redirect_uri": {"http://127.0.0.1/callback"}, "response_type": {"code"}, "code_challenge_method": {"S256"}, "code_challenge": {challenge}, "resource": {resource}, "state": {"employee-state"}}
 	jar, e := cookiejar.New(nil)
 	must(t, e)
 	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -165,7 +172,7 @@ func employeeTokens(t *testing.T, env *realmEnv, database, password string) (map
 	if callback.Query().Get("iss") != realm || callback.Query().Get("state") != "employee-state" {
 		t.Fatalf("wrong issuer/state: %s", callback)
 	}
-	exchange := url.Values{"client_id": {registration.ID}, "redirect_uri": {"http://127.0.0.1/callback"}, "grant_type": {"authorization_code"}, "code": {callback.Query().Get("code")}, "code_verifier": {verifier}, "resource": {env.resource + "/" + database}}
+	exchange := url.Values{"client_id": {registration.ID}, "redirect_uri": {"http://127.0.0.1/callback"}, "grant_type": {"authorization_code"}, "code": {callback.Query().Get("code")}, "code_verifier": {verifier}, "resource": {resource}}
 	status, _, body = formRequest(t, client, "POST", realm+"/oauth/token", exchange)
 	if status != 200 {
 		t.Fatalf("token %d: %s", status, body)

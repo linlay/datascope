@@ -2,7 +2,7 @@
 export const english: Record<string,string> = {
  "永久 Token 在空间账号停用或重置密码后失效。各数据源的授权变更会在下次调用时生效。": "A permanent token is revoked when the space account is disabled or its password is reset. Source grants are checked on the next call.",
  "Token 默认有效期为 1 小时，仅限当前空间使用。": "Tokens are valid for one hour by default and apply only to this space.",
- "此数据源使用独立认证，可通过下方地址接入。": "This source uses separate authentication. Connect using the endpoint below.",
+ "可使用下方独立地址，也可在组织设置中开放此数据源并下载空间连接器。": "Use the individual endpoint below, or publish this source and download a space connector in Organization settings.",
  "空间业务账号": "Space business accounts",
  "空间 MCP 连接器": "Space MCP connector",
  "选择业务账号": "Select business account",
@@ -704,6 +704,9 @@ export const english: Record<string,string> = {
  "全部表开放": "Enable all tables",
  "配置来源": "Configuration source",
  "使用全局提供方": "Use global provider",
+ "使用数据源业务账号登录": "Sign in with the source business account",
+ "空间个人 Token": "Space personal token",
+ "通过空间开放此数据源": "Publish this source through the space",
  "本库独立配置": "Configure for this database",
  "认证服务": "Authentication service",
  "企业 OAuth": "Enterprise OAuth",
