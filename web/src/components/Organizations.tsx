@@ -6,6 +6,7 @@ import { permissionLabels } from './PlatformDatabasePermissions';
 import { SpaceBusinessAccounts, type SpaceAccount, type SpaceAuthSettings } from '../pages/BusinessAccounts';
 import { SpaceCredentials } from './SpaceCredentials';
 import { useAuth } from '../Auth';
+import './space-settings.css';
 
 export interface Organization { id: string; name: string; owner_id: number; personal: boolean; owner_username?:string }
 interface Member {id:number; username:string; name:string}
@@ -42,13 +43,15 @@ export function SpaceSettings({org,initialSource,permissionsTab,onSectionChange,
    if(manages && action!=='transfer_organization')await refresh();
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- return <Card title={t('空间设置')+' · '+org.name}>
+ return <Card className="space-settings" title={t('空间设置')+' · '+org.name}>
  <Space orientation="vertical" size="middle" style={{width:'100%'}}>
+ <div className="space-settings-toolbar">
  {manages&&<Segmented value={section} onChange={next=>onSectionChange(next==='permissions')} options={[{value:'mcp',label:t('空间 MCP 连接器')},{value:'permissions',label:t('成员与授权')}]}/>}
  {(!manages||section==='mcp')&& <SpaceCredentials org={org.id}/>}
+ </div>
  {manages&&settings&&<>
  {section==='mcp'?<SpaceBusinessAccounts key={org.id} org={org} auth={settings} accounts={settings.business_accounts} sources={settings.sources} endpoint={settings.mcp_endpoint} refresh={refresh}/>:<>
- {!org.personal&&<><Divider>{t('空间成员')}</Divider>
+ {!org.personal&&<><Divider titlePlacement="start">{t('空间成员')}</Divider>
  <Space.Compact><Input placeholder={t('平台用户名')} value={account} onChange={e=>setAccount(e.target.value)}/><Button disabled={busy||!account.trim()} onClick={()=>void run('add_member',{username:account.trim()})}>{t('添加成员')}</Button></Space.Compact></>}
  <Select style={{width:'100%'}} placeholder={t('选择成员')} value={member} onChange={setMember} options={settings.members.map(m=>({value:m.id,label:m.name+' ('+m.username+')'}))}/>
  {!org.personal&&target&&target.id!==org.owner_id&&<Space>{(['remove_member','transfer_organization'] as const).map(action=><Popconfirm key={action} title={t(action==='remove_member'?'确认撤销该成员在空间内的全部授权？':'确认转让空间所有权？')} onConfirm={()=>run(action,{username:target.username})}><Button disabled={busy}>{t(action==='remove_member'?'移除成员':'转让所有权')}</Button></Popconfirm>)}</Space>}
@@ -56,7 +59,7 @@ export function SpaceSettings({org,initialSource,permissionsTab,onSectionChange,
  <Modal open={!!actionGrants} title={t('核对已有动作授权')} footer={null} onCancel={()=>setActionGrants(undefined)}>
   <Table dataSource={actionGrants} rowKey={(_,i)=>String(i)} columns={[{title:t('数据库'),dataIndex:'database'},{title:t('用户名'),dataIndex:'username'},{title:t('账号来源'),dataIndex:'kind'},{title:t('状态'),render:(_,r)=>t(r.active?'正常':'已禁用')}]}/>
  </Modal>
- <Divider>{t('数据源授权')}</Divider>
+ <Divider titlePlacement="start">{t('数据源授权')}</Divider>
  <Select style={{width:'100%'}} placeholder={t('选择数据源')} value={db} onChange={setDB} options={settings.sources.map(s=>({value:s.id,label:s.name}))}/>
  {source&&<span>{source.creator && t("登记人")+" "+source.creator+" · "}{(source.bytes/1048576).toFixed(2)} MiB</span>}
  {source&&target&&<><Select style={{width:'100%'}} mode="multiple" disabled={member===org.owner_id} aria-label={t('访问权限')} value={permissions} onChange={setPermissions} options={settings.permissions.map(p=>({value:p,label:t(permissionLabels[p]||p)}))}/><InputNumber min={0} precision={0} aria-label={t('业务身份')} value={row} onChange={v=>setRow(v??0)}/><Button onClick={async()=>{try{setAccessReport(await managementCall<string[]>('check_space_access',{organization_id:org.id,database_id:db,user_id:member,business_user_id:row}))}catch(e){setError((e as Error).message)}}}>{t('检查有效访问')}</Button><Button disabled={busy} onClick={()=>void run('grant_database_permissions',{database_id:db,user_id:member,permissions:member===org.owner_id ? grant?.permissions??[] : permissions,business_user_id:row})}>{t('保存权限')}</Button></>}

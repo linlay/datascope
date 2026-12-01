@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Divider, Form, Input, InputNumber, Modal, Radio, Select, Space, Typography } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
 import { OneIDKeyInput } from '../components/OneIDConfiguration';
 import { managementCall, type AuthProvider } from '../api';
 import { buildConnectorZip } from '../connectorZip';
@@ -62,11 +62,16 @@ export function SpaceBusinessAccounts({
   }
   return (
     <>
-      <Divider>{t('空间 MCP 连接器')}</Divider>
-      <Space orientation="vertical" style={{width:'100%'}}>
-        <Radio.Group aria-label={t('空间独立鉴权')} value={draft?.mode ?? active?.mode} disabled={busy} options={Object.entries(modes).map(([value,label])=>({value,label:t(label)}))} onChange={e=>changeMode(e.target.value)} />
-        {active && !draft && <Button onClick={()=>setDraft({...active})}>{t('编辑空间鉴权')}</Button>}
-        {draft && <Form layout="vertical" disabled={busy}>
+      <section className="space-settings-section">
+        <h3>{t('认证方式')}</h3>
+        <div className="space-settings-controls">
+          <Select aria-label={t('空间独立鉴权')} className="space-auth-mode"
+            value={draft?.mode ?? active.mode} disabled={busy}
+            options={Object.entries(modes).map(([value,label])=>({value:value as Mode,label:t(label)}))}
+            onChange={changeMode} />
+          {!draft && <Button onClick={()=>setDraft({...active})}>{t('编辑空间鉴权')}</Button>}
+        </div>
+        {draft && <Form className="space-auth-fields" layout="vertical" disabled={busy}>
           {Object.entries(fields).filter(([key])=>({
             NONE:[], ONEID:['issuer','audience','business_id_claim'], OAUTH:['issuer','authorize_url','token_url','userinfo_url','client_id','business_id_claim'],TOKEN:['header_name'],ACCOUNT:[]
           } as Record<Mode,string[]>)[draft.mode].includes(key)).map(([key,label])=><Form.Item key={key} label={t(label)}><Input aria-label={t(label)} value={String(draft[key as keyof SpacePolicy] ?? '')} onChange={e=>setDraft({...draft,[key]:e.target.value})}/></Form.Item>)}
@@ -74,17 +79,27 @@ export function SpaceBusinessAccounts({
           {(draft.mode==='NONE'||draft.mode==='TOKEN') && <Typography.Paragraph>{t('保存后可为此模式的专用服务身份授予数据库权限。')}</Typography.Paragraph>}
           <Space><Button type="primary" loading={busy} onClick={()=>void saveIndependent()}>{t('保存空间鉴权')}</Button><Button onClick={()=>setDraft(undefined)}>{t('取消')}</Button></Space>
         </Form>}
-      </Space>
-      {active?.mode==='TOKEN' && !active.secret_env && !draft && <Space>
+      {active?.mode==='TOKEN' && !active.secret_env && !draft && <Space wrap>
         {(['rotate_space_api_key','revoke_space_api_key'] as const).map(op=><Button key={op} onClick={()=>Modal.confirm({title:t(op==='rotate_space_api_key'?'生成或重置 API Key':'撤销 API Key'),content:t('旧 API Key 将立即失效，请同步更新连接器。'),onOk:async()=>{
           setIssuedKey('');
           try{const r=await managementCall<{api_key:string}>(op,{organization_id:org.id});setIssuedKey(r.api_key);setError('')}catch(e){setError((e as Error).message)}
         }})}>{t(op==='rotate_space_api_key'?'生成或重置 API Key':'撤销 API Key')}</Button>)}
       </Space>}
       <Modal open={!!issuedKey} title={t('API Key 已生成')} onCancel={()=>setIssuedKey('')} onOk={()=>setIssuedKey('')}><Input.Password readOnly value={issuedKey}/><Button onClick={()=>void navigator.clipboard.writeText(issuedKey).catch(()=>setError(t('复制失败，请手动复制')))}>{t('复制 API Key')}</Button></Modal>
-      {(active?.mode==='ONEID' || active?.mode==='OAUTH') && <Typography.Text>{t('空间按平台用户的数据库权限开放已开启 MCP 的本空间数据源。')}</Typography.Text>}
-      {!draft && <Space wrap><Typography.Text copyable>{endpoint}</Typography.Text><Button onClick={download}>{t('下载连接器 ZIP')}</Button></Space>}
-      {!draft && (active.mode==='NONE' || active.mode==='TOKEN') && serviceAccount && <ServiceGrants key={serviceAccount.id} org={org} sources={sources} service={serviceAccount}/>}
+      {!draft && (active.mode==='ONEID' || active.mode==='OAUTH') && <Typography.Text type="secondary">{t('空间按平台用户的数据库权限开放已开启 MCP 的本空间数据源。')}</Typography.Text>}
+      </section>
+      {!draft && <section className="space-settings-section">
+        <h3>{t('连接器地址')}</h3>
+        <div className="space-settings-controls">
+          <Typography.Text className="space-endpoint" copyable>{endpoint}</Typography.Text>
+          <Button onClick={download}>{t('下载连接器 ZIP')}</Button>
+        </div>
+      </section>}
+      {!draft && (active.mode==='NONE' || active.mode==='TOKEN') && serviceAccount &&
+        <section className="space-settings-section">
+          <h3>{t('服务身份授权')}</h3>
+          <ServiceGrants key={serviceAccount.id} org={org} sources={sources} service={serviceAccount}/>
+        </section>}
       {error && <Alert type="error" title={error} />}
     </>
   );
@@ -139,7 +154,7 @@ function ServiceGrants({org,sources,service}:{org:Item;sources:Item[];service:Sp
   }
   return <Space orientation="vertical" style={{width:'100%'}}>
       <Typography.Text>{service.name}</Typography.Text>
-          <Select
+          <Select style={{width:"100%"}}
             placeholder={t('选择数据源')}
             value={source}
             onChange={(id) => {
@@ -150,7 +165,7 @@ function ServiceGrants({org,sources,service}:{org:Item;sources:Item[];service:Sp
           />
           {grants && (
             <>
-              <Select
+              <Select style={{width:"100%"}}
                 mode="multiple"
                 aria-label={t('业务能力')}
                 placeholder={t('业务能力')}

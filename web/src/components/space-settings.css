@@ -1,0 +1,38 @@
+.space-settings {
+  width: 100%;
+  max-width: 960px;
+}
+.space-settings-toolbar, .space-settings-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.space-settings-toolbar {
+  justify-content: space-between;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #d9dfe5);
+}
+.space-settings-section {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.space-settings-section h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.space-settings-section + .space-settings-section {
+  margin-top: 4px;
+}
+.space-auth-mode { width: min(100%, 300px); }
+.space-auth-fields, .space-settings-section > .ant-space-vertical {
+  max-width: 560px;
+}
+.space-auth-fields .ant-form-item { margin-bottom: 14px; }
+.space-endpoint { overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 600px) {
+  .space-settings .ant-card-body { padding: 14px; }
+  .space-settings-toolbar { align-items: flex-start; }
+}

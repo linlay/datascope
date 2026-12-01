@@ -207,6 +207,8 @@ In **Space settings → Space MCP connector**, a space owner or system administr
 
 Anonymous access and shared keys each have a separate non-login service identity with no initial grants. Under the active service identity, choose a source, capabilities and row identity. The space owner can assign these directly. Generate the shared API key after saving the policy. It is shown once. Rotating, revoking or saving the space policy again invalidates the previous key. Actions requiring personal confirmation need a human identity. Personal tokens use the signed-in account’s effective permissions in this space.
 
+In **Space MCP connector**, choose an **Authentication method**, complete its fields and save. Under **Connector URL**, copy the endpoint or download the ZIP.
+
 Personal tokens, SSO and OneID use the member’s database grants. Anonymous and shared API key access use explicit grants to the space service identity.
 
 Each space has one MCP address and one active authentication mode. The default is a personal token. Ownership grants full management and business capabilities on sources in that space and follows ownership transfers. Other members use their database grants. Source tool switches and row policies still apply.
