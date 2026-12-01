@@ -2,14 +2,8 @@ import { CapabilitySwitch, actionTools, knowledgeTools } from '../components/Cap
 import { SaveButton } from '../components/IconButton';
 import { useI18n } from '../ui/preferences';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Input, Space, Switch, Tag, Typography, message } from 'antd';
-import { appURL, databases, managementCall, type Database } from '../api';
-
-import { buildConnectorZip } from '../connectorZip';
-
-function databaseEndpoint(db: Database) {
-  return new URL(db.mcp_endpoint || appURL(`/mcp/${db.mcp_path || db.id}`), window.location.origin);
-}
+import { Alert, Card, Checkbox, Space, Switch, Tag, Typography, message } from 'antd';
+import { databases, managementCall, type Database } from '../api';
 
 const { Text } = Typography;
 const toolOptions = [
@@ -28,12 +22,10 @@ export function McpManagement({ id, onSaved }: { id: string; onSaved: () => void
   const [db, setDB] = useState<Database>();
   const [enabled, setEnabled] = useState(false);
   const [tools, setTools] = useState<string[]>([]);
-  const [mcpPath, setMcpPath] = useState('');
 
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
  const [capabilityBusy, setCapabilityBusy] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -42,36 +34,15 @@ export function McpManagement({ id, onSaved }: { id: string; onSaved: () => void
       setDB(item);
       setEnabled(item.mcp_enabled);
       setTools(item.tools.filter(name=>![...knowledgeTools,...actionTools].includes(name)));
-      setMcpPath(item.mcp_path || item.id);
     }).catch((e: Error) => { if (live) setError(e.message); });
     return () => { live = false; };
   }, [id]);
 
   if (!db) return <Card loading={!error}>{error && <Alert type="error" title={error} />}</Card>;
 
-  const pathValid = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(mcpPath);
-  const endpoint = databaseEndpoint(db);
-  const prefix = endpoint.pathname.slice(0, endpoint.pathname.lastIndexOf('/') + 1);
   const originalTools=db.tools.filter(name=>![...knowledgeTools,...actionTools].includes(name));
- const dirty = mcpPath !== (db.mcp_path || db.id) || enabled !== db.mcp_enabled || tools.length !== originalTools.length || tools.some(tool => !originalTools.includes(tool));
+ const dirty = enabled !== db.mcp_enabled || tools.length !== originalTools.length || tools.some(tool => !originalTools.includes(tool));
  const capabilitySaved = (saved: Database) => { setDB(saved); setTools(saved.tools.filter(name=>![...knowledgeTools,...actionTools].includes(name))); onSaved(); };
-  const downloadConnector = async () => {
-    setExporting(true);
-    try {
-      const current = await databases.get(id);
-      const { bytes, filename } = buildConnectorZip(current, databaseEndpoint(current));
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (e) {
-      message.error(t((e as Error).message));
-    } finally {
-      setExporting(false);
-    }
-  };
   const save = async () => {
     setSaving(true);
     setError(undefined);
@@ -79,12 +50,11 @@ export function McpManagement({ id, onSaved }: { id: string; onSaved: () => void
 
  const saved = await managementCall<Database>('configure_mcp', {
   database_id: db.id,
-  database: { ...db, discovery: undefined, mcp_enabled: enabled, mcp_path: mcpPath, tools: [...tools,...db.tools.filter(name=>actionTools.includes(name))] },
+  database: { ...db, discovery: undefined, mcp_enabled: enabled, tools: [...tools,...db.tools.filter(name=>actionTools.includes(name))] },
  });
       setDB(saved);
       setEnabled(saved.mcp_enabled);
       setTools(saved.tools.filter(name => ![...knowledgeTools,...actionTools].includes(name)));
-      setMcpPath(saved.mcp_path || saved.id);
       message.success(t("MCP 配置已保存"));
       onSaved();
     } catch (e) {
@@ -99,19 +69,14 @@ export function McpManagement({ id, onSaved }: { id: string; onSaved: () => void
       <Card title={<Space>{t("MCP 配置")}<Switch size="small" aria-label={t("开启 MCP")} disabled={!db.permissions?.includes('mcp.write') || saving || capabilityBusy} checked={enabled} onChange={setEnabled} /></Space>} extra={
         <Space>
           {dirty && <Tag color="orange">{t("有未保存修改")}</Tag>}
-          <SaveButton type="primary" loading={saving} disabled={!db.permissions?.includes('mcp.write') || !dirty || !pathValid || capabilityBusy} onClick={save} />
+          <SaveButton type="primary" loading={saving} disabled={!db.permissions?.includes('mcp.write') || !dirty || capabilityBusy} onClick={save} />
         </Space>
       }>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-          <Space orientation="vertical" style={{ width: '100%' }}>
-            <Input aria-label={t("MCP 路径")} disabled={!db.permissions?.includes('mcp.write') || saving || capabilityBusy} addonBefore={prefix} value={mcpPath} onChange={(e) => setMcpPath(e.target.value)} status={!pathValid ? 'error' : undefined} placeholder={t("自定义路径，例如 securities")} maxLength={64} />
-            {!pathValid && <Text type="danger">{t("请输入字母或数字开头的路径，仅允许字母、数字、下划线和连字符，最多 64 位。")}</Text>}
-            <div className="mcp-current-address"><Text type="secondary">{t("当前地址")}：</Text><Text copyable={{ text: endpoint.href }} className="mono">{endpoint.href}</Text></div>
-            {db.access && <Space wrap>
-              <Button disabled={dirty || saving || !db.mcp_enabled || db.id !== id} loading={exporting} onClick={downloadConnector}>{t('下载连接器 ZIP')}</Button>
-              {dirty && <Text type="secondary">{t('保存 MCP 配置后即可导出')}</Text>}
-            </Space>}
-          </Space>
+          <Text type="secondary">{t(!db.access || ['DEMO_OAUTH','BUSINESS_ACCOUNT'].includes(db.access.provider.type)
+            ? '开启后，此数据源可通过空间连接器访问。请在组织设置下载连接器并配置业务账号授权。'
+            : '此数据源使用独立认证，可通过下方地址接入。')}</Text>
+          {db.mcp_endpoint && <Text copyable className="mono">{db.mcp_endpoint}</Text>}
           <section className="mcp-capability-section" aria-label={t("Tools · 工具")} >
             <Text strong>{t("Tools · 工具")}</Text>
             <Checkbox.Group disabled={!db.permissions?.includes('mcp.write') || saving || capabilityBusy} value={tools} onChange={(values) => setTools(values as string[])} className="mcp-tool-options">

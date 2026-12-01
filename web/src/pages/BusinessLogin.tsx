@@ -5,10 +5,10 @@ import { useI18n } from '../ui/preferences';
 import { appURL } from '../api';
 import { publicRequest } from '../businessLoginRequest';
 
-interface LoginInfo { database_id: string; name: string; mcp_endpoint: string; expires_in: number }
+interface LoginInfo { space_id: string; name: string; mcp_endpoint: string; expires_in: number }
 interface Token { access_token: string; expires_in: number; token_type: string }
 
-export default function BusinessLogin({ database }: { database: string }) {
+export default function BusinessLogin({ space }: { space: string }) {
  const t = useI18n();
  const [form] = Form.useForm();
  const lifetime = Form.useWatch('lifetime', form) ?? 3600;
@@ -22,18 +22,18 @@ export default function BusinessLogin({ database }: { database: string }) {
  const [remaining, setRemaining] = useState(0);
  const [expired, setExpired] = useState(false);
  const request = useRef<AbortController>();
- const endpoint = appURL(`/auth/databases/${encodeURIComponent(database)}`);
+ const endpoint = appURL(`/api/spaces/${encodeURIComponent(space)}`);
  useEffect(() => {
   const controller = new AbortController();
-  if (!database) { setError(t('请从数据库业务认证页面打开登录链接')); setLoading(false); return; }
+  if (!space) { setError(t('请从空间设置打开登录链接')); setLoading(false); return; }
   void publicRequest<LoginInfo>(`${endpoint}/login-info`, undefined, controller.signal)
    .then(data => {
-    if (data.database_id !== database || typeof data.name !== 'string' || typeof data.mcp_endpoint !== 'string' || !data.mcp_endpoint || !Number.isFinite(data.expires_in) || data.expires_in <= 0) throw new Error('业务登录接口返回无效数据，请检查部署路径和反向代理配置');
+    if (data.space_id !== space || typeof data.name !== 'string' || typeof data.mcp_endpoint !== 'string' || !data.mcp_endpoint || !Number.isFinite(data.expires_in) || data.expires_in <= 0) throw new Error('业务登录接口返回无效数据，请检查部署路径和反向代理配置');
     setInfo(data);
    }).catch(e => { if (!controller.signal.aborted) setError(e.message); })
    .finally(() => { if (!controller.signal.aborted) setLoading(false); });
   return () => { controller.abort(); request.current?.abort(); };
- }, [database]);
+ }, [space]);
  useEffect(() => {
   if (!token || !expiresAt) return;
   const tick = () => {
@@ -66,8 +66,8 @@ export default function BusinessLogin({ database }: { database: string }) {
  return <main className="business-login">
   <Card>
    <Typography.Text type="secondary">DataScope · {t('业务登录')}</Typography.Text>
-   <Typography.Title level={2}>{info?.name || database || t('业务登录')}</Typography.Title>
-   <Typography.Paragraph type="secondary">{t('使用本数据库的业务账号登录，获取个人访问 Token。')}</Typography.Paragraph>
+   <Typography.Title level={2}>{info?.name || space || t('业务登录')}</Typography.Title>
+   <Typography.Paragraph type="secondary">{t('使用本空间的业务账号登录，获取个人访问 Token。')}</Typography.Paragraph>
    {loading ? <Spin /> : <>
     {error && <Alert type="error" showIcon title={t(error)} style={{ marginBottom: 16 }} />}
     {expired && <Alert type="warning" showIcon title={t('Token 已过期，请重新登录')} style={{ marginBottom: 16 }} />}
@@ -97,9 +97,9 @@ export default function BusinessLogin({ database }: { database: string }) {
       <Form.Item name="duration" label={t('自定义时长')} dependencies={['duration_unit']} rules={[{ validator: (_, value) => Number.isSafeInteger(value) && value >= 1 && value * durationUnit <= 31536000 ? Promise.resolve() : Promise.reject(new Error(t('Token 有效期须为 1 分钟至 365 天，或选择永久'))) }]}><InputNumber min={1} max={Math.floor(31536000 / durationUnit)} precision={0} /></Form.Item>
       <Form.Item name="duration_unit" label={t('时长单位')}><Select style={{ width: 100 }} options={[{ value: 60, label: t('分钟') }, { value: 3600, label: t('小时') }, { value: 86400, label: t('天') }]} /></Form.Item>
      </Space>}
-     {lifetime === 0 && <Alert style={{ marginBottom: 16 }} type="info" showIcon title={t('永久 Token 不按时间过期；本地账号重置密码、禁用或修改权限后，旧 Token 仍会失效。')} />}
+     {lifetime === 0 && <Alert style={{ marginBottom: 16 }} type="info" showIcon title={t('永久 Token 在空间账号停用或重置密码后失效。各数据源的授权变更会在下次调用时生效。')} />}
      <Button aria-label={t('登录并获取 Token')} type="primary" htmlType="submit" block loading={busy}>{t('登录并获取 Token')}</Button>
-     <Typography.Paragraph type="secondary" style={{ marginTop: 16 }}>{t('Token 默认有效期为 1 小时，可选择其他时长或永久，绑定当前业务账号及其权限。')}</Typography.Paragraph>
+     <Typography.Paragraph type="secondary" style={{ marginTop: 16 }}>{t('Token 默认有效期为 1 小时，仅限当前空间使用。')}</Typography.Paragraph>
     </Form>)}
    </>}
   </Card>

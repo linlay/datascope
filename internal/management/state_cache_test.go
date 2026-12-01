@@ -132,7 +132,6 @@ func TestSourceStateCloneIsDeepAndPreservesIntegers(t *testing.T) {
 	st := emptyState()
 	st.Database = map[string]any{"nested": []any{map[string]any{"id": int64(9007199254740993)}}}
 	st.Credentials["READ"] = "original"
-	st.Accounts = []accountState{{BusinessAccount: BusinessAccount{Permissions: []string{"query"}}}}
 	st.Grants = []Grant{{Permissions: []string{"query"}}}
 	st.Records["knowledge"] = []Record{{Key: "k", Data: "original"}}
 	copy := cloneSourceState(st)
@@ -141,10 +140,9 @@ func TestSourceStateCloneIsDeepAndPreservesIntegers(t *testing.T) {
 	}
 	copy.Database["nested"].([]any)[0].(map[string]any)["id"] = int64(0)
 	copy.Credentials["READ"] = "private"
-	copy.Accounts[0].Permissions[0] = "private"
 	copy.Grants[0].Permissions[0] = "private"
 	copy.Records["knowledge"][0].Data = "private"
-	if st.Database["nested"].([]any)[0].(map[string]any)["id"] != int64(9007199254740993) || st.Credentials["READ"] != "original" || st.Accounts[0].Permissions[0] != "query" || st.Grants[0].Permissions[0] != "query" || st.Records["knowledge"][0].Data != "original" {
+	if st.Database["nested"].([]any)[0].(map[string]any)["id"] != int64(9007199254740993) || st.Credentials["READ"] != "original" || st.Grants[0].Permissions[0] != "query" || st.Records["knowledge"][0].Data != "original" {
 		t.Fatal("clone aliases original")
 	}
 }

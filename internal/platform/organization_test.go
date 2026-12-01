@@ -44,8 +44,17 @@ func TestOrganizationSourceLifecycle(t *testing.T) {
 	out, err := f.app.Call(ctx, "create_database", in)
 	must(t, err)
 	db := out.(application.DatabaseView)
-	if db.OrganizationID != team.ID || db.CanRemove || !slices.Contains(db.Permissions, "connection.maintain") || slices.Contains(db.Permissions, "grant") {
+	if db.OrganizationID != team.ID || db.CanRemove || !slices.Equal(db.Permissions, management.Permissions) {
 		t.Fatalf("incorrect initial grant: %+v", db.Permissions)
+	}
+	teammate, err := f.m.CreateUser(ctx, "teammate", "Teammate", "teammate-password")
+	must(t, err)
+	_, err = f.app.Call(f.ctx, "add_member", application.Input{OrganizationID: team.ID, Username: teammate.Username})
+	must(t, err)
+	_, err = f.app.Call(ctx, "grant_database_permissions", application.Input{DatabaseID: db.ID, UserID: teammate.ID, Permissions: []string{"raw_query"}})
+	must(t, err)
+	if !f.m.Can(ctx, teammate.ID, db.ID, "raw_query") || f.m.Can(ctx, teammate.ID, db.ID, "grant") {
+		t.Fatal("creator's delegation did not grant exactly the requested access")
 	}
 	out, err = f.app.Call(ctx, "create_database", in)
 	must(t, err)

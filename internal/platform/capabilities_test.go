@@ -80,8 +80,7 @@ func TestViewsMasterSwitchEnforcesLiveResources(t *testing.T) {
 	documentation := "# Database reference"
 	d.Documentation = &documentation
 	must(t, f.c.Save(f.ctx, *d))
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session := connectMCP(t, env.resource+"/default", tokens["access"])
+	session := spaceSession(t, env, "default")
 	_, err = session.ReadResource(ctx, &mcp.ReadResourceParams{URI: view.URI(d.ID, "sample")})
 	must(t, err)
 	d, err = f.c.Get(d.ID)

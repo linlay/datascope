@@ -360,8 +360,16 @@ export interface AuditFilters {database_id?:string;platform_only?:boolean;reques
 export interface AuditResult {items:AuditEvent[];total:number;limit:number;offset:number;kinds:string[];sources:string[];actors:number[];actor_names:Record<string,string>}
 
 // Global platform endpoints must never be rewritten into a selected database path.
+export interface SourceWorkbook { id: string; prefix: string; title: string; tables: string[]; revision: number; sync_error?: string }
+export function uploadWorkbooks<T>(path: string, files: File[], method = 'POST') {
+ if (files.length > 32 || files.reduce((sum,file)=>sum+file.size,0) > 80 * 1024 * 1024) throw new Error('每批最多 32 个工作簿，共 80 MiB');
+ if (files.some(file=>uploadFormat(file.name)!=='xlsx' || file.size>20*1024*1024)) throw new Error('请选择不超过 20 MiB 的 .xlsx 文件');
+ const body = new FormData();
+ for (const file of files) body.append('files', file);
+ return platformRequest<T>(path, {method, body});
+}
 export async function platformRequest<T>(path: string, init?: RequestInit): Promise<T> {
- const response=await fetch(appURL(path),{...init,credentials:'same-origin',headers:{'Content-Type':'application/json',...init?.headers}});
+ const response=await fetch(appURL(path),{...init,credentials:'same-origin',headers:{...(init?.body instanceof FormData ? {} : {'Content-Type':'application/json'}),...init?.headers}});
  const data=await response.json().catch(()=>({}));
  if(!response.ok){if(response.status===401&&!path.endsWith('/login'))window.dispatchEvent(new Event('platform-session-expired'));throw new ApiError(data.error||String(response.status),response.status,data);}
  return data as T;

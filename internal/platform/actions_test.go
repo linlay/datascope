@@ -303,9 +303,7 @@ func TestActionMCPToolsAndLiveRevocation(t *testing.T) {
 	a.Permissions = []string{"action"}
 	a, e = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
 	must(t, e)
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session, e := mcp.NewClient(&mcp.Implementation{Name: "action-test", Version: "1"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: env.resource + "/default", HTTPClient: &http.Client{Transport: bearer{token: tokens["access"]}}, DisableStandaloneSSE: true}, nil)
-	must(t, e)
+	session := spaceSession(t, env, "default")
 	defer session.Close()
 	listed, e := session.ListTools(context.Background(), nil)
 	must(t, e)
@@ -313,7 +311,7 @@ func TestActionMCPToolsAndLiveRevocation(t *testing.T) {
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
 	}
-	if len(names) != 3 {
+	if len(names) != 4 {
 		t.Fatal(names)
 	}
 	list, e := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_actions", Arguments: map[string]any{}})

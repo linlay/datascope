@@ -80,7 +80,7 @@ func migrationFixture(t *testing.T) (string, string) {
 }
 
 func TestYAMLUpgradePreservesAndStopsUsingLegacySQLite(t *testing.T) {
-	global, hash := migrationFixture(t)
+	global, _ := migrationFixture(t)
 	ctx := context.Background()
 	m, e := Open(global, nil)
 	if e == nil {
@@ -91,7 +91,7 @@ func TestYAMLUpgradePreservesAndStopsUsingLegacySQLite(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(reports) != 1 || reports[0].Revision != float64(9) || reports[0].Accounts != 1 || reports[0].Actions != 1 || reports[0].Knowledge != 1 || reports[0].Policies != 1 {
+	if len(reports) != 1 || reports[0].Revision != float64(9) || reports[0].Accounts != 0 || reports[0].Actions != 1 || reports[0].Knowledge != 1 || reports[0].Policies != 1 {
 		t.Fatalf("report: %+v", reports)
 	}
 	report := reports[0]
@@ -115,16 +115,13 @@ func TestYAMLUpgradePreservesAndStopsUsingLegacySQLite(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer m.Close()
-	a, e := m.AuthenticateBusiness(ctx, "source", "E0001", "legacy-password")
-	if e != nil || a.ID != 7 || a.AuthVersion != 4 || a.BusinessUserID != 10 {
-		t.Fatal(a, e)
-	}
-	source, e := m.Source(ctx, "source")
+	if _,err:=m.AuthenticateBusiness(ctx,"source","E0001","legacy-password");err==nil{t.Fatal("retired source credential accepted")}
+ source, e := m.Source(ctx, "source")
 	if e != nil {
 		t.Fatal(e)
 	}
 	if e = source.withState(ctx, false, func(st *sourceState) error {
-		if st.Accounts[0].PasswordHash != hash || st.BindingPolicyID != "business-account" {
+		if st.BindingPolicyID != "business-account" {
 			t.Fatal("hash or binding changed")
 		}
 		return nil
@@ -180,8 +177,8 @@ func TestYAMLUpgradePreservesAndStopsUsingLegacySQLite(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer second.Close()
-	if _, e = second.AuthenticateBusiness(ctx, "source", "E0001", "legacy-password"); e != nil {
-		t.Fatal(e)
+	if _, e = second.AuthenticateBusiness(ctx, "source", "E0001", "legacy-password"); e == nil {
+		t.Fatal("retired source credential accepted")
 	}
 	again, e := MigrateToYAML(ctx, global)
 	if e != nil || len(again) != 1 || again[0].Backup != "" {
@@ -303,7 +300,9 @@ func TestYAMLProcessPeer(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer m.Close()
-	a, e := m.BusinessAccount(context.Background(), "source", "E0001")
+	ctx:=context.Background()
+ if err:=m.Bootstrap(ctx,"admin","admin-password");err!=nil{t.Fatal(err)}
+ a,e:=m.SaveBusinessAccount(ctx,BusinessAccount{DatabaseID:"source",Username:"E0001",Name:"Employee",BusinessUserID:10,Permissions:[]string{"query"},Active:true},"space-password",0)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -334,7 +333,6 @@ func TestYAMLPreservesFullInt64AccountAndGrantIDs(t *testing.T) {
 	const id int64 = 9007199254740993
 	st := emptyState()
 	st.Database = map[string]any{"id": "source", "revision": float64(1)}
-	st.Accounts = []accountState{{BusinessAccount: BusinessAccount{ID: id, DatabaseID: "source", Username: "employee", Name: "Employee", BusinessUserID: id + 2, Active: true, AuthVersion: id + 4}, PasswordHash: "unchanged-hash"}}
 	st.Grants = []Grant{{UserID: id + 6, DatabaseID: "source", BusinessUserID: id + 8, Permissions: []string{"query"}}}
 	path := filepath.Join(t.TempDir(), "management")
 	if err := publishState(path, st); err != nil {
@@ -344,7 +342,7 @@ func TestYAMLPreservesFullInt64AccountAndGrantIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Accounts[0].ID != id || got.Accounts[0].BusinessUserID != id+2 || got.Accounts[0].AuthVersion != id+4 || got.Grants[0].UserID != id+6 || got.Grants[0].BusinessUserID != id+8 {
+	if got.Grants[0].UserID != id+6 || got.Grants[0].BusinessUserID != id+8 {
 		t.Fatal("int64 identity lost precision")
 	}
 }

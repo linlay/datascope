@@ -115,5 +115,5 @@ func TestMCPRequestSnapshotReadsOnceAndObservesChanges(t *testing.T) {
 	must(t, err)
 	d.Authentication.Access = &management.AuthPolicy{ID: "test-account", Name: "Test account", Mode: "ACCOUNT", ProviderID: "business-account"}
 	must(t, f.c.Save(f.ctx, *d))
-	ping("/mcp/finance", 401)
+	ping("/mcp/finance", 404)
 }

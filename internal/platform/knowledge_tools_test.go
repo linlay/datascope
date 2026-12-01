@@ -85,7 +85,7 @@ func TestKnowledgeOnlyAccountCanAuthorizeRefreshAndReadTools(t *testing.T) {
 		Access string `json:"access_token"`
 	}
 	must(t, json.Unmarshal([]byte(body), &refreshed))
-	session := connectMCP(t, env.resource+"/default", refreshed.Access)
+	session := spaceSession(t, env, "default")
 	list, err := knowledgeSearchMCP(t, session, map[string]any{})
 	must(t, err)
 	if len(list.Items) != 1 || list.Items[0].ID != "guide" {
@@ -98,7 +98,7 @@ func TestKnowledgeOnlyAccountCanAuthorizeRefreshAndReadTools(t *testing.T) {
 	}
 	tools, err := session.ListTools(ctx, nil)
 	must(t, err)
-	if len(tools.Tools) != 2 {
+	if len(tools.Tools) != 3 {
 		t.Fatal("knowledge grant exposed incorrect tools", tools)
 	}
 	for _, name := range []string{"query", "invoke_action"} {
@@ -181,8 +181,7 @@ func TestKnowledgeToolsDisclosurePaginationAndLiveAccess(t *testing.T) {
 	}
 	_, err := f.app.Call(f.ctx, "save_knowledge", application.Input{DatabaseID: "second", ID: "only-other", Name: "Other private knowledge", Content: "BODY_ONLY_ON_READ", Published: true})
 	must(t, err)
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session := connectMCP(t, env.resource+"/default", tokens["access"])
+	session := spaceSession(t, env, "default")
 	caps := session.InitializeResult().Capabilities
 	if caps.Prompts != nil || caps.Resources == nil || caps.Tools == nil {
 		t.Fatal("wrong initialize capabilities", caps)

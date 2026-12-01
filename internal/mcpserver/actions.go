@@ -7,10 +7,12 @@ import (
 )
 
 type describeActionInput struct {
+	SourceSelection
+
 	Name string `json:"name"`
 }
 
-func (h handlers) listActions(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+func (h handlers) listActions(ctx context.Context, _ *mcp.CallToolRequest, _ SourceSelection) (*mcp.CallToolResult, any, error) {
 	if h.opts.Application == nil {
 		return nil, nil, fmt.Errorf("action 服务未配置")
 	}
@@ -19,6 +21,8 @@ func (h handlers) listActions(ctx context.Context, _ *mcp.CallToolRequest, _ str
 }
 
 type invokeActionInput struct {
+	SourceSelection
+
 	Name       string         `json:"name"`
 	Arguments  map[string]any `json:"arguments"`
 	RequestID  string         `json:"request_id"`

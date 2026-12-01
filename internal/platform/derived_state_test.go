@@ -140,8 +140,7 @@ func TestDerivedStateProcessPeer(t *testing.T) {
 	description := "OldSearchToken"
 	_, err := f.app.Call(f.ctx, "save_knowledge", application.Input{DatabaseID: "default", ID: "peer-guide", Name: "Guide", Description: &description, Content: "Old body", Published: true})
 	must(t, err)
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session := connectMCP(t, env.resource+"/default", tokens["access"])
+	session := spaceSession(t, env, "default")
 	ctx := context.Background()
 	_, err = knowledgeSearchMCP(t, session, map[string]any{})
 	must(t, err)

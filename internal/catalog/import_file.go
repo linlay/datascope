@@ -28,6 +28,17 @@ func WorkbookImportFormat(format string) bool {
 
 // ImportFile materializes a private copy before exposing it through normal source registration.
 func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Reader) (*Database, error) {
+	return c.importFiles(ctx, name, format, src, nil)
+}
+
+func (c *Catalog) ImportWorkbooks(ctx context.Context, name string, books []management.ImportedWorkbook) (*Database, error) {
+	if len(books) == 0 || !management.WantsUploadWorkbook(ctx) {
+		return nil, errors.New("需要登记工作簿")
+	}
+	return c.importFiles(ctx, name, "xlsx", nil, books)
+}
+
+func (c *Catalog) importFiles(ctx context.Context, name, format string, src io.Reader, books []management.ImportedWorkbook) (*Database, error) {
 	if name == "" {
 		return nil, errors.New("需要数据源名称")
 	}
@@ -80,6 +91,25 @@ func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Re
 			}
 		}
 	case "xlsx":
+		if len(books) > 0 {
+			var tx *sql.Tx
+			tx, err = db.BeginTx(ctx, nil)
+			if err == nil {
+				for i := range books {
+					books[i].Sheets, err = ImportNamedWorkbook(ctx, tx, "main", books[i])
+					if err != nil {
+						break
+					}
+				}
+				if err == nil {
+					err = tx.Commit()
+				} else {
+					tx.Rollback()
+				}
+				ctx = management.WithImportedWorkbooks(ctx, path, books)
+			}
+			break
+		}
 		var content []byte
 		content, err = io.ReadAll(io.LimitReader(reader, MaxImportFileBytes+1))
 		if err == nil && len(content) > MaxImportFileBytes {
@@ -91,7 +121,7 @@ func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Re
 			if err == nil {
 				defer tx.Rollback()
 				var sheets []string
-				sheets, err = importWorkbook(ctx, tx, bytes.NewReader(content), "main", false)
+				sheets, err = importWorkbook(ctx, tx, bytes.NewReader(content), "main", "", false)
 				if err == nil {
 					err = tx.Commit()
 					ctx = management.WithWorkbook(ctx, path, content, sheets, false)

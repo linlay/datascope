@@ -94,6 +94,13 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 			reply(404)
 			return
 		}
+		if strings.HasPrefix(id, "source-") {
+			data, err = editorWorkbook(data, o.signature("protected-editor/"+id, "v1"))
+			if err != nil {
+				reply(500)
+				return
+			}
+		}
 		w.Header().Set("Content-Type", sheetMime)
 		w.Write(data)
 		return
@@ -185,16 +192,11 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 		if err != nil {
 			return err
 		}
-		db, err = sql.Open("sqlite", (&url.URL{Scheme: "file", Path: o.store.Path, RawQuery: "mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"}).String())
+		db, err = openWorkbookProjection(ctx, o.store.Path, path)
 		if err != nil {
 			return err
 		}
 		defer db.Close()
-		db.SetMaxOpenConns(1)
-		target := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw"}).String()
-		if _, err = db.ExecContext(ctx, "ATTACH DATABASE ? AS projection", target); err != nil {
-			return err
-		}
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -233,4 +235,18 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 		return err
 	}
 	return tx.Commit()
+}
+
+func openWorkbookProjection(ctx context.Context, storePath, path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: storePath, RawQuery: "mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"}).String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	target := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw"}).String()
+	if _, err = db.ExecContext(ctx, "ATTACH DATABASE ? AS projection", target); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
 }

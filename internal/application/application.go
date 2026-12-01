@@ -46,6 +46,7 @@ type Input struct {
 	PlanID         string                         `json:"plan_id,omitempty"`
 	ExecutionID    string                         `json:"execution_id,omitempty"`
 	Changes        []ddl.Change                   `json:"changes,omitempty"`
+	Workbooks      []management.ImportedWorkbook  `json:"-"`
 	Upload         io.Reader                      `json:"-"`
 	TableNames     []string                       `json:"table_names,omitempty"`
 	CreateSQLite   bool                           `json:"create_sqlite,omitempty"`
@@ -185,6 +186,36 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return s.Management.Organizations(ctx, u)
 	case "create_organization":
 		return s.Management.CreateTeam(ctx, in.Name, u.ID)
+	case "save_space_account", "save_space_source_grant", "list_space_source_grants", "list_space_accounts":
+		o, e := s.Management.Organization(ctx, in.OrganizationID)
+		if e != nil || (!u.SystemAdmin && o.Owner != u.ID) {
+			return nil, management.ErrDenied
+		}
+		if action == "list_space_accounts" {
+			return s.Management.SpaceAccounts(ctx, o.ID)
+		}
+		if action == "list_space_source_grants" {
+			return s.Management.BusinessAccountsInSpace(ctx, o.ID, in.DatabaseID)
+		}
+		if in.Account == nil {
+			return nil, errors.New("需要业务账号")
+		}
+		a := *in.Account
+		if action == "save_space_account" {
+			return nil, s.Management.SaveSpaceAccount(ctx, o.ID, management.SpaceAccount{Username: a.Username, Name: a.Name, Active: a.Active, Revision: int64(in.Revision)}, in.Password)
+		}
+		if a.DatabaseID != in.DatabaseID || in.DatabaseID == "" {
+			return nil, management.ErrDenied
+		}
+		for _, permission := range a.Permissions {
+			if permission == "action" {
+				permission = "action.write"
+			}
+			if !s.Management.Can(ctx, u.ID, in.DatabaseID, permission) {
+				return nil, management.ErrDenied
+			}
+		}
+		return nil, s.Management.SaveSourceGrant(ctx, o.ID, a, int64(in.Revision))
 	case "organization_settings":
 		return s.organizationSettings(ctx, u, in.OrganizationID)
 	case "add_member", "remove_member", "transfer_organization":
@@ -345,49 +376,11 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			return nil, e
 		}
 		return map[string]string{"api_key": key, "header_name": d.Authentication.Provider.HeaderName, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/" + d.MCPRoute()}, nil
-	case "list_business_accounts", "save_business_account":
-		if e := require("grant"); e != nil {
-			return nil, e
+	case "list_business_accounts":
+		if err := require("grant"); err != nil {
+			return nil, err
 		}
-		d, e := s.Catalog.Get(in.DatabaseID)
-		if e != nil {
-			return nil, e
-		}
-		if !d.LocalAuthentication() {
-			return nil, errors.New("请先为数据库配置 local 业务认证来源")
-		}
-		if action == "list_business_accounts" {
-			return s.Management.BusinessAccounts(ctx, in.DatabaseID)
-		}
-		// Binding identities and credentials can impersonate any row scope. Restrict
-		// account administration to the platform recovery administrator.
-		if !u.SystemAdmin {
-			return nil, management.ErrDenied
-		}
-		if in.Account == nil || in.Account.DatabaseID != in.DatabaseID {
-			return nil, errors.New("业务账号的 database_id 必须一致")
-		}
-		if d.Authentication != nil && d.Authentication.EmployeeDirectory {
-			svc, e := s.Catalog.Open(ctx, d)
-			if e != nil {
-				return nil, e
-			}
-			defer svc.Store.Close()
-			users, e := svc.Store.Users(ctx)
-			if e != nil {
-				return nil, e
-			}
-			matched := false
-			for _, employee := range users {
-				if employee.EmpNo == in.Account.Username && employee.ID == in.Account.BusinessUserID {
-					matched = true
-				}
-			}
-			if !matched {
-				return nil, errors.New("工号与业务身份不匹配员工目录")
-			}
-		}
-		return s.Management.SaveBusinessAccount(ctx, *in.Account, in.Password, int64(in.Revision))
+		return s.Management.BusinessAccounts(ctx, in.DatabaseID)
 	case "ensure_personal_database":
 		if u.SystemAdmin {
 			return nil, management.ErrDenied
@@ -441,7 +434,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if in.Database == nil {
 			return nil, management.ErrDenied
 		}
-		if in.OrganizationID == "" && (!u.SystemAdmin || catalog.WorkbookImportFormat(in.Kind) && in.Upload != nil) {
+		if in.OrganizationID == "" && (!u.SystemAdmin || len(in.Workbooks) > 0 || catalog.WorkbookImportFormat(in.Kind) && in.Upload != nil) {
 			var err error
 			in.OrganizationID, err = s.Management.EnsurePersonal(ctx, u.ID)
 			if err != nil {
@@ -479,7 +472,9 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		var d *catalog.Database
 		var e error
-		if in.Upload != nil {
+		if len(in.Workbooks) > 0 {
+			d, e = s.Catalog.ImportWorkbooks(ctx, in.Database.Name, in.Workbooks)
+		} else if in.Upload != nil {
 			d, e = s.Catalog.ImportFile(ctx, in.Database.Name, in.Kind, in.Upload)
 		} else if in.CreateSQLite {
 			if in.Password != "" {
@@ -1050,6 +1045,9 @@ func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) Database
 	}
 	_ = s.Management.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SOURCE_WORKBOOK WHERE SOURCE_=?)", d.ID).Scan(&view.Workbook)
 	view.OrganizationID, _ = s.Management.SourceOrganization(ctx, d.ID)
+	if view.Access == nil || view.Access.Local() {
+		view.MCPEndpoint = strings.TrimRight(s.MCPBase, "/") + "/spaces/" + view.OrganizationID
+	}
 	view.CanRemove = u.SystemAdmin || s.Management.OwnsSource(ctx, u.ID, d.ID)
 	return view
 }

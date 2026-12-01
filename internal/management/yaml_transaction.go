@@ -150,6 +150,12 @@ func (s *Store) applyChange(ctx context.Context, change configurationChange) err
 			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO ORG_SOURCE VALUES(?,?,?)", r.ID, change.Registration.Organization, change.Registration.Creator); err != nil {
 				return err
 			}
+			for i, b := range reg.Workbooks {
+				id := fmt.Sprintf("source-%s-%d", r.ID, i+1)
+				if err := InsertSourceWorkbook(ctx, tx, r.ID, reg.Organization, id, reg.WorkbookPath, b); err != nil {
+					return err
+				}
+			}
 			if len(reg.Workbook) > 0 {
 				book := "source-" + r.ID
 				if reg.DelimitedWorkbook {
@@ -208,5 +214,17 @@ func writeAuthTx(ctx context.Context, tx *sql.Tx, cfg AuthConfig) error {
 		}
 	}
 	_, err := tx.ExecContext(ctx, "INSERT INTO AUTH_SETTING VALUES(1,?,?) ON CONFLICT(ID_) DO UPDATE SET REVISION_=excluded.REVISION_,DEFAULT_POLICY_ID_=excluded.DEFAULT_POLICY_ID_", cfg.Revision+1, cfg.DefaultPolicyID)
+	return err
+}
+
+func InsertSourceWorkbook(ctx context.Context, tx *sql.Tx, source, org, id, path string, b ImportedWorkbook) error {
+	sheets, err := json.Marshal(b.Sheets)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO PERSONAL_WORKBOOK(ID_,ORG_,TITLE_,UPDATED_,CONTENT_) VALUES(?,?,?,CURRENT_TIMESTAMP,?) ON CONFLICT(ID_) DO NOTHING", id, org, b.Title, b.Content); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,PREFIX_) VALUES(?,?,?,?,?) ON CONFLICT(BOOK_) DO NOTHING", source, id, path, string(sheets), b.Prefix)
 	return err
 }

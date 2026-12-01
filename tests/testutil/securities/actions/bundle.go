@@ -262,12 +262,16 @@ func Install(ctx context.Context, app *application.Service, id string, accounts 
 		}
 		result.ConfigChanged = true
 	}
+	org, e := app.Management.SourceOrganization(ctx, id)
+	if e != nil {
+		return result, e
+	}
 	for _, a := range pending {
 		if slices.Contains(a.Permissions, "action") {
 			continue
 		}
 		a.Permissions = append(a.Permissions, "action")
-		if _, e = app.Call(ctx, "save_business_account", application.Input{DatabaseID: id, Account: &a, Revision: int(a.AuthVersion)}); e != nil {
+		if _, e = app.Call(ctx, "save_space_source_grant", application.Input{OrganizationID: org, DatabaseID: id, Account: &a, Revision: int(a.AuthVersion)}); e != nil {
 			return result, e
 		}
 		result.GrantedAccounts = append(result.GrantedAccounts, a.Username)

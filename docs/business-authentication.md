@@ -15,15 +15,13 @@
 
 ## 导出 gen-agent 连接器
 
-在「数据库配置 → 业务认证」保存认证方式，再打开同一数据库的「MCP 配置」。开启 MCP 并保存后，点击当前地址旁的「下载连接器 ZIP」，即可将下载的 ZIP 导入 gen-agent。导出会重新读取本库生效的地址、认证策略及提供方；地址应能从 gen-agent 访问。
-
-无需认证和 MCP OAuth 由平台按对应模式处理。企业 SSO 导出为 `authMode: mcp`，连接时跳转到 SSO 完成登录鉴权；企业 OneID 导出为 `authMode: oneid`，直接使用客户端自身的 ID Token。静态密钥在导入后的凭据表单填写，连接器自动使用本库配置的请求头。账号密码方式导出为个人业务 Token 表单，可通过本库业务登录页获取 Token。包中仅包含连接器声明、MCP 地址和必要的凭据模板。
+本地业务账号按空间创建，逐数据源配置业务能力及可选行权限身份编号。在「组织设置」下载空间连接器 ZIP、打开空间登录页取得个人 Token，导入客户端后填写 Token。空间端点为 `/mcp/spaces/<空间ID>`。客户端调用 `list_sources` 发现数据源，通过 `source_id` 指定工具操作目标。逐库本地账号和连接器请重新配置。企业 SSO、OneID 和静态密钥仍使用各库独立端点。
 
 ## SSO 跳转登录
 
 选择“SSO / MCP OAuth → 企业 SSO（跳转登录）”，配置 `ENTERPRISE_OAUTH` 提供方，也可引用全局同类提供方。数据库仍保存 `mode: OAUTH`；连接器在 Platform 选择 `mcp`。未认证请求返回带 `resource_metadata` 的 401 挑战，资源发现元数据中的 `authorization_servers` 指向配置的企业 Issuer。Platform 继续发现该 Issuer 的授权与令牌端点，打开 SSO 登录页，完成授权码与 PKCE 流程后以访问令牌调用本库。DataScope 通过配置的 UserInfo 接口校验身份，再应用本库业务权限。
 
-企业 Issuer 必须提供 Platform 可发现的授权服务器元数据。配置中的登录授权、Token、UserInfo 地址及 Client ID 同时供 DataScope 自身的企业登录与本人确认使用；连接器的授权与令牌地址由 Platform 从 Issuer 发现。本库业务账号提供方 `DEMO_OAUTH` 则跳转本库登录页。
+企业 Issuer 必须提供 Platform 可发现的授权服务器元数据。配置中的登录授权、Token、UserInfo 地址及 Client ID 同时供 DataScope 自身的企业登录与本人确认使用；连接器的授权与令牌地址由 Platform 从 Issuer 发现。使用本地业务账号的连接器通过空间登录页获取个人 Token。
 
 ## OneID
 
@@ -108,14 +106,8 @@ authentication:
 
 ONEID/TOKEN 不发布浏览器 OAuth 授权服务器元数据。切换模式后应在 Platform 使用相应模式重新配置连接器；仅 OAuth 模式应发起浏览器授权。
 
-## 业务登录与个人 Token
+## 空间业务登录与个人 Token
 
-账号密码方式（`ACCOUNT`）的数据库可使用独立登录页：`/#/business-login?database=<数据库 ID>`。数据库业务认证卡片提供“登录并获取个人 Token”入口，不要求先登录平台管理后台。
+打开「组织设置 → 登录并获取个人 Token」，使用空间账号密码登录。页面从 `GET /api/spaces/<空间ID>/login-info` 读取空间名称和 MCP 地址，通过 `POST /api/spaces/<空间ID>/token` 换取个人 Bearer Token。请求包含 `username`、`password` 和可选的 `expires_in`，默认 3600 秒，60–31536000 为有限期限，0 为永久。浏览器仅在当前页面内存中显示凭据，服务端存储 Token 摘要。
 
-页面使用公开的 `GET /auth/databases/<ID>/login-info` 获取数据库名称、MCP 地址和有效期，再调用已有的 `POST /auth/databases/<ID>/token` 验证业务账号密码，签发个人 Bearer Token。默认有效期为 1 小时；登录页可选 24 小时、7 天、30 天、90 天、1 年（365 天）、自定义或永久。自定义使用整数分钟、小时或天，总时长为 1 分钟至 365 天。连接器选择 **Token → Bearer**，粘贴 Token。权限来自当前业务账号；账号停用、密码或权限变更、认证配置变更后，旧 Token 按现有校验机制失效。
-
-密码和 Token 不写入浏览器存储、URL 或平台登录会话。Token 在当前页面内存中保留，刷新、关闭或到期后清除；页面清除不等于服务端撤销。共享 API Key（`TOKEN`）、OAuth 和 OneID 配置不通过此页面换票。使用账号登录时，应在管理后台选择“Token / API Key → 账号密码 / 业务 Token”，并建立该库自己的业务账号。
-
-接口请求可携带可选的 `expires_in`（整数秒）：省略或 `null` 时默认 3600，60–31536000 表示有限时长，0 表示永久；其他数值或类型返回 400。响应中的 `expires_in` 返回实际时长，0 表示不按时间过期。永久 JWT 带 `non_expiring: true` 且不包含 `exp`；只有绑定数据库和业务账号的签名 Token 可使用此语义，仍逐次检查账号状态、版本和认证配置。OAuth 授权码换票的有效期保持原有契约。
-
-前端请求保留应用部署前缀（例如 `/datascope/`）；非 JSON 或无效登录信息会显示错误提示。前端代理需将该前缀下的 `/auth` 转发到管理 API，与 `/api` 的目标相同；本地 Vite 已配置此规则。外部部署应使用 HTTPS。
+空间账号停用、重置密码或修改账号资料后，需要重新登录。逐源授权变更立即作用于下次请求，其他数据源授权继续生效。空间所有者或平台管理员可在「组织设置」创建账号、管理逐源能力和行权限身份编号。原逐库本地账号需在所属空间重建并授权。同名账号不会自动合并。

@@ -57,7 +57,7 @@ func TestKnowledgeTableMigrationPreservesContentAndPublication(t *testing.T) {
 	if record["published"] != true || record["revision"] != float64(9) || record["content"] != "第一行\n第二行\n" {
 		t.Fatal("content, publication or revision changed unexpectedly", record)
 	}
-	if !reflect.DeepEqual(before.Database, after.Database) || !reflect.DeepEqual(before.Accounts, after.Accounts) || !reflect.DeepEqual(before.Grants, after.Grants) {
+	if !reflect.DeepEqual(before.Database, after.Database) || !reflect.DeepEqual(before.Grants, after.Grants) {
 		t.Fatal("knowledge migration changed database or authorization")
 	}
 	retry, err := MigrateToYAML(ctx, global)

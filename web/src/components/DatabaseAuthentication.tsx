@@ -7,7 +7,7 @@ import { useAuth } from '../Auth';
 import { useI18n } from '../ui/preferences';
 import { OneIDKeyInput } from './OneIDConfiguration';
 import { HelpTip } from './HelpTip';
-import { BusinessAccounts } from '../pages/BusinessAccounts';
+
 
 type Authentication = NonNullable<Database['authentication']>;
 const providerTypes = (mode: AuthPolicy['mode']) => mode === 'OAUTH' ? ['DEMO_OAUTH', 'ENTERPRISE_OAUTH'] : mode === 'ONEID' ? ['ONEID'] : mode === 'TOKEN' ? ['STATIC_TOKEN', 'BUSINESS_ACCOUNT', 'ENTERPRISE_ACCOUNT_API'] : ['BUSINESS_ACCOUNT', 'ENTERPRISE_ACCOUNT_API'];
@@ -104,7 +104,7 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
   <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
    <Card className="database-authentication-card" title={t('业务认证')} extra={<Space wrap>
     {user.system_admin && <><Button disabled={!dirty || busy} onClick={() => { setDraft(undefined); setError(''); }}>{t('取消')}</Button><SaveButton type="primary" loading={busy} disabled={!dirty || mode !== 'NONE' && !selectedProvider?.enabled} onClick={() => void saveMode()} /></>}
-    {db.access?.policy.mode === 'OAUTH' && <Tooltip title={metadataURL}><Typography.Link href={metadataURL} target="_blank" rel="noreferrer" aria-label={t('已生效的发现地址')}>{t('发现地址')} <ExportOutlined /></Typography.Link></Tooltip>}
+    {db.access?.policy.mode === 'OAUTH' && db.access.provider.type === 'ENTERPRISE_OAUTH' && <Tooltip title={metadataURL}><Typography.Link href={metadataURL} target="_blank" rel="noreferrer" aria-label={t('已生效的发现地址')}>{t('发现地址')} <ExportOutlined /></Typography.Link></Tooltip>}
    </Space>}>
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
      {error && !optionsOpen && <Alert type="error" showIcon title={error} />}
@@ -143,10 +143,9 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
       <Checkbox.Group disabled={!user.system_admin || busy} value={selected.permissions || []} options={[{ value: 'query', label: t('查询') }, { value: 'knowledge.read', label: t('知识查询') }, { value: 'raw_query', label: t('原始查询') }, { value: 'action', label: t('执行动作') }]} onChange={permissions => patchPolicy({ permissions: permissions as string[] })} />
      </Space>}
      {usesAccounts && user.system_admin && <Button disabled={busy || dirty || !savedLocal} onClick={openOptions}>{t('登录选项')}</Button>}
-     {db.access?.policy.mode === 'ACCOUNT' && db.mcp_enabled && <Button href={`#/business-login?database=${encodeURIComponent(db.id)}`} target="_blank" rel="noreferrer">{t('登录并获取个人 Token')}</Button>}
+     {usesAccounts && db.mcp_enabled && <Button href={`#/business-login?space=${encodeURIComponent(db.organization_id || '')}`} target="_blank" rel="noreferrer">{t('登录并获取个人 Token')}</Button>}
     </Space>
    </Card>
-   {usesAccounts && user.system_admin && <Card title={t('本地账号')}><BusinessAccounts key={db.id} db={db}/></Card>}
   </Space>
   <Modal title={t('API Key 已生成')} open={!!issuedKey} onCancel={()=>setIssuedKey('')} onOk={()=>setIssuedKey('')} okText={t('已保存，关闭')} cancelButtonProps={{style:{display:'none'}}} destroyOnHidden>
    <Space orientation="vertical" style={{width:'100%'}}>

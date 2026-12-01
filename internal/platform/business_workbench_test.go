@@ -97,12 +97,9 @@ func TestBusinessWorkbenchUsesActualMCPAuthentication(t *testing.T) {
 				must(t, json.Unmarshal(raw, &out))
 				token = out.Token
 			} else if mode == "OAUTH" {
-				env := &realmEnv{f: f, issuer: s.URL, resource: f.app.MCPBase}
-				// Reuse the existing PKCE flow with its dedicated employee fixture.
-				_, err := f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: "default", Username: "E0001", Name: "OAuth employee", BusinessUserID: 10, Permissions: []string{"query", "action"}, Active: true}, "employee-default-password", 0)
+				var err error
+				token, err = f.m.SpaceLogin(f.ctx, management.LegacyOrganization, "E1", "business-password", 3600)
 				must(t, err)
-				tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-				token = tokens["access"]
 			}
 			call := func(name string, args map[string]any, bearer string) (int, *mcp.CallToolResult) {
 				raw, _ := json.Marshal(map[string]any{"operation": "call", "name": name, "arguments": args})
@@ -164,9 +161,7 @@ func TestBusinessWorkbenchUsesActualMCPAuthentication(t *testing.T) {
 				}
 			} else {
 				password := "business-password"
-				if mode == "OAUTH" {
-					password = "employee-default-password"
-				}
+
 				_, err = f.app.ConfirmAction(context.Background(), preview.ConfirmationToken, password)
 				must(t, err)
 				status, out = call("invoke_action", map[string]any{"name": "rename_item", "arguments": map[string]any{}, "request_id": "business-ui", "result_only": true}, token)

@@ -62,6 +62,12 @@ func (c *Catalog) BusinessAccount(ctx context.Context, d *Database, username str
 	if err != nil || !a.Active {
 		return a, management.ErrDenied
 	}
+	return c.CheckSourceIdentity(ctx, d, a)
+}
+func (c *Catalog) CheckSourceIdentity(ctx context.Context, d *Database, a management.BusinessAccount) (management.BusinessAccount, error) {
+	if a.DatabaseID != d.ID || !a.Active || !d.LocalAuthentication() {
+		return a, management.ErrDenied
+	}
 	if d.Authentication != nil && d.Authentication.EmployeeDirectory {
 		st, e := c.OpenStore(ctx, d)
 		if e != nil {

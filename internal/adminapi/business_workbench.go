@@ -53,6 +53,18 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 		return
 	}
 	resource := strings.TrimRight(app.MCPBase, "/") + "/" + d.MCPRoute()
+	spaceLocal := p.Local()
+	var org string
+	if spaceLocal {
+		org, err = app.Management.SourceOrganization(r.Context(), id)
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		resource = strings.TrimRight(app.MCPBase, "/") + "/spaces/" + org
+		p.Policy.Mode = "ACCOUNT"
+		p.Provider.Type = "BUSINESS_ACCOUNT"
+	}
 	base := strings.TrimSuffix(app.ManagementMCPURL, "/mcp/admin")
 	issuer := d.AuthorizationIssuer(base)
 	redirect := strings.TrimRight(app.WebURL, "/") + "/api/action-oauth/callback"
@@ -129,6 +141,12 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 			writeJSON(w, 200, out)
 			return
 		}
+		if spaceLocal {
+			if in.Arguments == nil {
+				in.Arguments = map[string]any{}
+			}
+			in.Arguments["source_id"] = id
+		}
 		out, e := session.CallTool(ctx, &mcp.CallToolParams{Name: in.Name, Arguments: in.Arguments})
 		if e != nil {
 			platformError(w, fmt.Errorf("业务 MCP 调用失败；写入结果可能未知，请仅查询回执并核对审计"))
@@ -142,6 +160,15 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 	var body []byte
 	switch in.Operation {
 	case "account_token":
+		if spaceLocal {
+			token, err := app.Management.SpaceLogin(ctx, org, in.Username, in.Password, 3600)
+			if err != nil {
+				platformError(w, err)
+				return
+			}
+			writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600})
+			return
+		}
 		if p.Policy.Mode != "ACCOUNT" {
 			platformError(w, management.ErrDenied)
 			return

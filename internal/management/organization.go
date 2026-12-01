@@ -16,13 +16,6 @@ import (
 const LegacyOrganization = "legacy"
 const PersonalStarterRequest = "datascope-personal-starter-v1"
 
-// Scoped to the generated SQLite database; DDL still requires administrator opt-in.
-var personalStarterPermissions = []string{
-	"config.read", "config.write", "connection.maintain", "query", "raw_query",
-	"policy.write", "mcp.write", "action.write", "source.write", "knowledge.read",
-	"knowledge.write", "view.write", "audit.read", "ddl.write",
-}
-
 type Organization struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
@@ -30,11 +23,25 @@ type Organization struct {
 	Personal      bool   `json:"personal"`
 	OwnerUsername string `json:"owner_username,omitempty"`
 }
+type ImportedWorkbook struct {
+	Title   string
+	Prefix  string
+	Content []byte
+	Sheets  []string
+}
+
+func WithImportedWorkbooks(ctx context.Context, path string, books []ImportedWorkbook) context.Context {
+	reg := ctx.Value(registrationKey{}).(Registration)
+	reg.WorkbookPath, reg.Workbooks = path, books
+	return context.WithValue(ctx, registrationKey{}, reg)
+}
+
 type Registration struct {
-	Workbook          []byte   `json:",omitempty"`
-	WorkbookSheets    []string `json:",omitempty"`
-	DelimitedWorkbook bool     `json:",omitempty"`
-	WorkbookPath      string   `json:",omitempty"`
+	Workbooks         []ImportedWorkbook `json:",omitempty"`
+	Workbook          []byte             `json:",omitempty"`
+	WorkbookSheets    []string           `json:",omitempty"`
+	DelimitedWorkbook bool               `json:",omitempty"`
+	WorkbookPath      string             `json:",omitempty"`
 	PersonalStarter   bool
 	Organization      string
 	Source            string
@@ -67,64 +74,83 @@ func WithPersonalStarter(ctx context.Context, user int64, request string) contex
 func WithRegistration(ctx context.Context, id string, user int64, request string) context.Context {
 	return context.WithValue(ctx, registrationKey{}, Registration{Organization: id, Creator: user, Request: request})
 }
+
+const sourceWorkbookSchema = `CREATE TABLE IF NOT EXISTS SOURCE_WORKBOOK (SOURCE_ TEXT NOT NULL REFERENCES ORG_SOURCE(SOURCE_) ON DELETE CASCADE, BOOK_ TEXT PRIMARY KEY REFERENCES PERSONAL_WORKBOOK(ID_), PATH_ TEXT NOT NULL, SHEETS_ TEXT NOT NULL, SYNC_ERROR_ TEXT NOT NULL DEFAULT '', PREFIX_ TEXT NOT NULL DEFAULT '')`
+
 func (s *Store) initOrganizations() error {
 	_, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS ORGANIZATION(ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,OWNER_ INTEGER NOT NULL REFERENCES PLATFORM_USER(ID_),PERSONAL_ INTEGER NOT NULL);
  CREATE UNIQUE INDEX IF NOT EXISTS PERSONAL_OWNER ON ORGANIZATION(OWNER_) WHERE PERSONAL_=1;
  CREATE TABLE IF NOT EXISTS ORG_MEMBER(ORG_ TEXT REFERENCES ORGANIZATION(ID_),USER_ INTEGER REFERENCES PLATFORM_USER(ID_),PRIMARY KEY(ORG_,USER_));
  CREATE TABLE IF NOT EXISTS ORG_SOURCE(SOURCE_ TEXT PRIMARY KEY,ORG_ TEXT NOT NULL REFERENCES ORGANIZATION(ID_),CREATOR_ INTEGER REFERENCES PLATFORM_USER(ID_));
+ CREATE TABLE IF NOT EXISTS SPACE_ACCOUNT(ID_ INTEGER PRIMARY KEY,ORG_ TEXT NOT NULL REFERENCES ORGANIZATION(ID_),USERNAME_ TEXT NOT NULL,NAME_ TEXT NOT NULL,HASH_ TEXT NOT NULL,ACTIVE_ INTEGER NOT NULL,VERSION_ INTEGER NOT NULL DEFAULT 1,UNIQUE(ORG_,USERNAME_));
+ CREATE TABLE IF NOT EXISTS SPACE_SOURCE_GRANT(ACCOUNT_ INTEGER NOT NULL REFERENCES SPACE_ACCOUNT(ID_) ON DELETE CASCADE,SOURCE_ TEXT NOT NULL REFERENCES ORG_SOURCE(SOURCE_) ON DELETE CASCADE,SUBJECT_ INTEGER NOT NULL,PERMISSIONS_ TEXT NOT NULL,VERSION_ INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(ACCOUNT_,SOURCE_));
+ CREATE TABLE IF NOT EXISTS SPACE_TOKEN(HASH_ TEXT PRIMARY KEY,ACCOUNT_ INTEGER NOT NULL REFERENCES SPACE_ACCOUNT(ID_) ON DELETE CASCADE,VERSION_ INTEGER NOT NULL,EXPIRES_ INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS ORG_REGISTRATION(SOURCE_ TEXT PRIMARY KEY,ORG_ TEXT NOT NULL,CREATOR_ INTEGER NOT NULL,REQUEST_ TEXT,BYTES_ INTEGER NOT NULL,UNIQUE(ORG_,CREATOR_,REQUEST_));
  CREATE TABLE IF NOT EXISTS PERSONAL_WORKBOOK (
   ID_ TEXT PRIMARY KEY, ORG_ TEXT NOT NULL REFERENCES ORGANIZATION(ID_), TITLE_ TEXT NOT NULL,
   REVISION_ INTEGER NOT NULL DEFAULT 1, GENERATION_ INTEGER NOT NULL DEFAULT 1,
   UPDATED_ TEXT NOT NULL, CONTENT_ BLOB NOT NULL);
- CREATE TABLE IF NOT EXISTS SOURCE_WORKBOOK (SOURCE_ TEXT PRIMARY KEY REFERENCES ORG_SOURCE(SOURCE_) ON DELETE CASCADE, BOOK_ TEXT NOT NULL UNIQUE REFERENCES PERSONAL_WORKBOOK(ID_), PATH_ TEXT NOT NULL, SHEETS_ TEXT NOT NULL, SYNC_ERROR_ TEXT NOT NULL DEFAULT '');
+ ` + sourceWorkbookSchema + `;
+ CREATE INDEX IF NOT EXISTS SOURCE_WORKBOOK_SOURCE ON SOURCE_WORKBOOK(SOURCE_);
  CREATE INDEX IF NOT EXISTS WORKBOOK_ORG_UPDATED ON PERSONAL_WORKBOOK(ORG_, UPDATED_);
  CREATE TABLE IF NOT EXISTS WORKBOOK_SAVE_EVENT (
   BOOK_ TEXT NOT NULL REFERENCES PERSONAL_WORKBOOK(ID_) ON DELETE CASCADE, EVENT_ TEXT NOT NULL,
   PRIMARY KEY(BOOK_, EVENT_));
  CREATE INDEX IF NOT EXISTS ORG_SOURCE_GROUP ON ORG_SOURCE(ORG_);`)
-	return err
+	if err != nil {
+		return err
+	}
+	var legacy bool
+	if err := s.DB.QueryRow("SELECT pk=1 FROM pragma_table_info('SOURCE_WORKBOOK') WHERE name='SOURCE_'").Scan(&legacy); err != nil || !legacy {
+		return err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`ALTER TABLE SOURCE_WORKBOOK RENAME TO SOURCE_WORKBOOK_OLD;
+ ` + sourceWorkbookSchema + `;
+ INSERT INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,SYNC_ERROR_) SELECT SOURCE_,BOOK_,PATH_,SHEETS_,SYNC_ERROR_ FROM SOURCE_WORKBOOK_OLD;
+ DROP TABLE SOURCE_WORKBOOK_OLD;
+ CREATE INDEX SOURCE_WORKBOOK_SOURCE ON SOURCE_WORKBOOK(SOURCE_);`)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // The store migration lock serializes startup. A restart can safely replay an
 // interrupted upgrade because each grant update only adds missing permissions.
-func (s *Store) upgradePersonalStarterGrants(ctx context.Context) error {
+func (s *Store) upgradeCreatorGrants(ctx context.Context) error {
 	var done bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SCHEMA_VERSION WHERE VERSION_=3)").Scan(&done); err != nil || done {
+	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SCHEMA_VERSION WHERE VERSION_=4)").Scan(&done); err != nil || done {
 		return err
 	}
 	if err := s.recoverPending(ctx); err != nil {
 		return err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT R.SOURCE_, O.OWNER_ FROM ORG_REGISTRATION R
- JOIN ORG_SOURCE S ON S.SOURCE_=R.SOURCE_ AND S.ORG_=R.ORG_
- JOIN ORGANIZATION O ON O.ID_=S.ORG_ AND O.PERSONAL_=1 AND O.OWNER_=R.CREATOR_
- JOIN SOURCE_REGISTRY D ON D.DATABASE_ID_=R.SOURCE_ AND D.STATE_='ACTIVE'
- WHERE R.REQUEST_=?`, PersonalStarterRequest)
+	rows, err := s.DB.QueryContext(ctx, `SELECT S.SOURCE_, S.CREATOR_ FROM ORG_SOURCE S
+ JOIN SOURCE_REGISTRY D ON D.DATABASE_ID_=S.SOURCE_ AND D.STATE_='ACTIVE'
+ JOIN ORGANIZATION O ON O.ID_=S.ORG_
+ WHERE O.OWNER_=S.CREATOR_ OR EXISTS(
+ SELECT 1 FROM ORG_MEMBER M WHERE M.ORG_=S.ORG_ AND M.USER_=S.CREATOR_)`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		var owner int64
-		if err := rows.Scan(&id, &owner); err != nil {
+		var creator int64
+		if err := rows.Scan(&id, &creator); err != nil {
 			return err
 		}
-		err := s.sourceChange(ctx, id, "database.personal_starter_permissions", map[string]any{"owner": owner}, func(st *sourceState) error {
-			// Older versions also accepted client-supplied registration keys.
-			if st.Database["driver"] != "sqlite" {
-				return nil
-			}
+		err := s.sourceChange(ctx, id, "database.creator_permissions", map[string]any{"creator": creator}, func(st *sourceState) error {
 			for i := range st.Grants {
 				g := &st.Grants[i]
-				if g.UserID != owner || !slices.Contains(g.Permissions, "raw_query") {
-					continue
-				}
-				for _, p := range personalStarterPermissions {
-					if !slices.Contains(g.Permissions, p) {
-						g.Permissions = append(g.Permissions, p)
-					}
+				if g.UserID == creator && len(g.Permissions) > 0 {
+					g.Permissions = slices.Clone(Permissions)
+					break
 				}
 			}
 			return nil
@@ -136,7 +162,7 @@ func (s *Store) upgradePersonalStarterGrants(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, "INSERT INTO SCHEMA_VERSION VALUES(3,CURRENT_TIMESTAMP)")
+	_, err = s.DB.ExecContext(ctx, "INSERT INTO SCHEMA_VERSION VALUES(4,CURRENT_TIMESTAMP)")
 	return err
 }
 

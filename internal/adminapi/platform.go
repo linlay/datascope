@@ -52,6 +52,58 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		}
 		ctx := audit.With(r.Context(), audit.Metadata{RequestID: audit.From(r.Context()).RequestID, Source: "web", Tool: r.URL.Path})
 		r = r.WithContext(ctx)
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/spaces/"); ok {
+			org, action, ok := strings.Cut(rest, "/")
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			if action == "login-info" && r.Method == "GET" {
+				o, err := m.Organization(ctx, org)
+				if err != nil {
+					http.NotFound(w, r)
+					return
+				}
+				writeJSON(w, 200, map[string]any{"space_id": org, "name": o.Name, "mcp_endpoint": strings.TrimRight(app.MCPBase, "/") + "/spaces/" + org, "expires_in": 3600})
+				return
+			}
+			if action == "token" && r.Method == "POST" {
+				if !limiter.Allow() {
+					writeJSON(w, 429, map[string]string{"error": "登录过于频繁，请稍后重试"})
+					return
+				}
+				var in struct {
+					Username string
+					Password string
+					Resource string
+					Expires  *int64 `json:"expires_in"`
+				}
+				if !decode(w, r, &in) {
+					return
+				}
+				seconds := int64(3600)
+				if in.Expires != nil {
+					seconds = *in.Expires
+				}
+				if in.Resource != "" && in.Resource != strings.TrimRight(app.MCPBase, "/")+"/spaces/"+org {
+					writeJSON(w, 400, map[string]string{"error": "空间地址不匹配"})
+					return
+				}
+				if seconds != 0 && (seconds < 60 || seconds > 31536000) {
+					writeJSON(w, 400, map[string]string{"error": "Token 有效期须为 1 分钟至 365 天，或选择永久"})
+					return
+				}
+				token, err := m.SpaceLogin(ctx, org, in.Username, in.Password, seconds)
+				if err != nil {
+					writeJSON(w, 401, map[string]string{"error": "空间账号、密码或有效期无效"})
+					return
+				}
+				writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": seconds})
+				return
+			}
+			http.NotFound(w, r)
+			return
+		}
 		if r.URL.Path == "/api/auth/login" && r.Method == "POST" {
 			if !limiter.Allow() {
 				writeJSON(w, 429, map[string]string{"error": "登录过于频繁，请稍后重试"})
@@ -176,6 +228,33 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		}
 		if r.URL.Path == "/api/databases/import" && r.Method == http.MethodPost {
 			in := application.Input{RequestID: r.URL.Query().Get("request_id"), OrganizationID: r.URL.Query().Get("organization_id"), Database: &catalog.Database{Name: strings.TrimSpace(r.URL.Query().Get("name"))}, Kind: r.URL.Query().Get("format"), Upload: http.MaxBytesReader(w, r.Body, catalog.MaxImportFileBytes)}
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				if in.OrganizationID == "" {
+					var err error
+					in.OrganizationID, err = m.EnsurePersonal(ctx, u.ID)
+					if err != nil {
+						platformError(w, err)
+						return
+					}
+				}
+				if !m.CanRegister(ctx, in.OrganizationID, u.ID) {
+					platformError(w, management.ErrDenied)
+					return
+				}
+				books, err := readWorkbookUploads(w, r)
+				if err != nil {
+					platformError(w, err)
+					return
+				}
+				if len(books) == 1 {
+					books[0].Prefix = ""
+				}
+				if r.URL.Query().Get("preview") == "1" {
+					previewWorkbooks(ctx, w, books)
+					return
+				}
+				in.Workbooks, in.Upload, in.Kind = books, nil, "xlsx"
+			}
 			out, err := app.Call(ctx, "create_database", in)
 			if err != nil {
 				var limit *http.MaxBytesError
@@ -254,6 +333,10 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			writeJSON(w, 200, out)
 			return
 		}
+		if rest == "workbooks" || strings.HasPrefix(rest, "workbooks/") {
+			handleSourceWorkbooks(w, r, m, id, strings.TrimPrefix(rest, "workbooks"))
+			return
+		}
 		if rest == "workbook/editor-config" || rest == "workbook/status" {
 			if err := guard.Require(ctx, m, id, "raw_query"); err != nil {
 				platformError(w, err)
@@ -262,7 +345,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			if rest == "workbook/status" && r.Method == http.MethodGet {
 				var syncError string
 				var revision int64
-				if err := m.DB.QueryRowContext(ctx, "SELECT S.SYNC_ERROR_,B.REVISION_ FROM SOURCE_WORKBOOK S JOIN PERSONAL_WORKBOOK B ON B.ID_=S.BOOK_ JOIN SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE'", id).Scan(&syncError, &revision); err != nil {
+				if err := m.DB.QueryRowContext(ctx, "SELECT S.SYNC_ERROR_,B.REVISION_ FROM SOURCE_WORKBOOK S JOIN PERSONAL_WORKBOOK B ON B.ID_=S.BOOK_ JOIN SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE' AND (?='' OR S.BOOK_=?) ORDER BY S.rowid LIMIT 1", id, r.URL.Query().Get("book"), r.URL.Query().Get("book")).Scan(&syncError, &revision); err != nil {
 					http.NotFound(w, r)
 					return
 				}
@@ -278,7 +361,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				return
 			}
 			var file workbookInfo
-			if err := m.DB.QueryRowContext(ctx, "SELECT B.ID_,B.TITLE_,B.GENERATION_ FROM SOURCE_WORKBOOK S JOIN PERSONAL_WORKBOOK B ON S.BOOK_=B.ID_ JOIN SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE'", id).Scan(&file.ID, &file.Title, &file.Generation); err != nil {
+			if err := m.DB.QueryRowContext(ctx, "SELECT B.ID_,B.TITLE_,B.GENERATION_ FROM SOURCE_WORKBOOK S JOIN PERSONAL_WORKBOOK B ON S.BOOK_=B.ID_ JOIN SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE' AND (?='' OR S.BOOK_=?) ORDER BY S.rowid LIMIT 1", id, r.URL.Query().Get("book"), r.URL.Query().Get("book")).Scan(&file.ID, &file.Title, &file.Generation); err != nil {
 				http.NotFound(w, r)
 				return
 			}

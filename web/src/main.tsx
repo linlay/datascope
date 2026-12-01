@@ -18,8 +18,8 @@ function Entry() {
  }, []);
  const route = hash.split('?')[0];
  if (route === '#/business-login') {
-  const database = new URLSearchParams(hash.split('?')[1] || '').get('database') || '';
-  return <Suspense fallback={null}><BusinessLogin key={database} database={database} /></Suspense>;
+  const space = new URLSearchParams(hash.split('?')[1] || '').get('space') || '';
+  return <Suspense fallback={null}><BusinessLogin key={space} space={space} /></Suspense>;
  }
  return <AuthBoundary><Suspense fallback={null}><App /></Suspense></AuthBoundary>;
 }

@@ -115,7 +115,7 @@ func Open(path string, a *audit.Store) (*Store, error) {
 		m.Close()
 		return nil, e
 	}
-	if e = m.upgradePersonalStarterGrants(context.Background()); e != nil {
+	if e = m.upgradeCreatorGrants(context.Background()); e != nil {
 		m.Close()
 		return nil, e
 	}

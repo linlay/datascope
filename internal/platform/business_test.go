@@ -1,7 +1,6 @@
 package platform_test
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -52,6 +51,10 @@ func setupRealms(t *testing.T) *realmEnv {
 	must(t, e)
 	d.Tools = other.Tools
 	must(t, f.c.Save(f.ctx, *d))
+	secondSpace, err := f.m.CreateTeam(f.ctx, "Second team", f.admin.ID)
+	must(t, err)
+	_, err = f.m.DB.Exec("INSERT INTO ORG_SOURCE VALUES(?,?,?)", "second", secondSpace.ID, f.admin.ID)
+	must(t, err)
 	accounts := map[string]management.BusinessAccount{}
 	for database, id := range map[string]int64{"default": 10, "second": 20} {
 		account, e := f.m.SaveBusinessAccount(f.ctx, management.BusinessAccount{DatabaseID: database, Username: "E0001", Name: "Employee", BusinessUserID: id, Active: true, Permissions: []string{"query", "knowledge.read"}}, "employee-"+database+"-password", 0)
@@ -172,102 +175,49 @@ func employeeTokens(t *testing.T, env *realmEnv, database, password string) (map
 	result := map[string]string{"access": tokens["access_token"].(string), "refresh": tokens["refresh_token"].(string), "client": registration.ID}
 	return result, realm, exchange
 }
-func TestIndependentBusinessRealms(t *testing.T) {
-	env := setupRealms(t)
-	// A username may exist in both databases with different passwords and row scopes.
-	employeeTokens(t, env, "second", "employee-default-password")
-	tokens, realm, _ := employeeTokens(t, env, "default", "employee-default-password")
-	second, _, _ := employeeTokens(t, env, "second", "employee-second-password")
-	for database, token := range map[string]string{"default": tokens["access"], "second": second["access"]} {
-		client := &http.Client{Transport: bearer{token: token}}
-		session, e := mcp.NewClient(&mcp.Implementation{Name: "business-test", Version: "1"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: env.resource + "/" + database, HTTPClient: client, DisableStandaloneSSE: true}, nil)
-		must(t, e)
-		out, e := callMCP(t, session, "query", map[string]any{"sql": "SELECT id FROM items ORDER BY id"})
-		must(t, e)
-		raw, _ := json.Marshal(out)
-		expected := `"row_count":2`
-		if database == "second" {
-			expected = `"row_count":1`
-		}
-		if !strings.Contains(string(raw), expected) {
-			t.Fatalf("wrong row scope %s: %s", database, raw)
-		}
-		tools, e := session.ListTools(context.Background(), nil)
-		must(t, e)
-		for _, tool := range tools.Tools {
-			if tool.Name == "raw_query" {
-				t.Fatal("raw query exposed to ordinary employee")
-			}
-		}
-		session.Close()
-	}
-	for _, endpoint := range []string{env.resource + "/second", env.issuer + "/mcp/admin"} {
-		code, _, _ := formRequest(t, &http.Client{Transport: bearer{token: tokens["access"]}}, "POST", endpoint, nil)
-		if code != 401 {
-			t.Fatalf("cross-realm token accepted at %s: %d", endpoint, code)
-		}
-	}
-	// Employee credentials do not authenticate to the platform account system.
-	if _, e := env.f.m.Authenticate(context.Background(), "E0001", "employee-default-password"); e == nil {
-		t.Fatal("employee became a platform user")
-	}
-	if _, e := env.f.m.AuthenticateBusiness(context.Background(), "default", "admin", "admin-test-password"); e == nil {
-		t.Fatal("platform admin became a business user")
-	}
-	// Per-database MCP discovery selects the realm before the login flow.
-	code, b := request(t, http.DefaultClient, "GET", env.ms.URL+"/.well-known/oauth-protected-resource/mcp/default", nil)
-	if code != 200 || !strings.Contains(string(b), realm) {
-		t.Fatalf("wrong database discovery %d: %s", code, b)
-	}
-	code, b = request(t, http.DefaultClient, "GET", env.issuer+"/.well-known/oauth-authorization-server/auth/databases/default", nil)
-	if code != 200 || !strings.Contains(string(b), realm+"/oauth/authorize") {
-		t.Fatalf("wrong authorization discovery %d: %s", code, b)
-	}
-	// Reset invalidates access and refresh tokens for this database only.
-	account := env.accounts["default"]
-	_, e := env.f.m.SaveBusinessAccount(env.f.ctx, account, "new-employee-password", account.AuthVersion)
-	must(t, e)
-	code, _, _ = formRequest(t, &http.Client{Transport: bearer{token: tokens["access"]}}, "POST", env.resource+"/default", nil)
-	if code != 401 {
-		t.Fatal("reset retained access token")
-	}
-	code, _, _ = formRequest(t, http.DefaultClient, "POST", realm+"/oauth/token", url.Values{"client_id": {tokens["client"]}, "grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh"]}, "resource": {env.resource + "/default"}})
-	if code != 400 {
-		t.Fatal("reset retained refresh token")
-	}
-	if _, e := env.f.m.AuthenticateBusiness(context.Background(), "second", "E0001", "employee-second-password"); e != nil {
-		t.Fatal("reset affected other realm")
-	}
+func spaceSession(t *testing.T, env *realmEnv, database string) *mcp.ClientSession {
+	t.Helper()
+	org, err := env.f.m.SourceOrganization(env.f.ctx, database)
+	must(t, err)
+	token, err := env.f.m.SpaceLogin(env.f.ctx, org, "E0001", "employee-"+database+"-password", 3600)
+	must(t, err)
+	return connectMCP(t, env.resource+"/spaces/"+org, token)
 }
 
+func TestIndependentSpaceAccounts(t *testing.T) {
+	env := setupRealms(t)
+	for db, want := range map[string]string{"default": `"row_count":2`, "second": `"row_count":1`} {
+		session := spaceSession(t, env, db)
+		out, err := callMCP(t, session, "query", map[string]any{"sql": "SELECT id FROM items ORDER BY id"})
+		must(t, err)
+		raw, _ := json.Marshal(out)
+		if !strings.Contains(string(raw), want) {
+			t.Fatal(string(raw))
+		}
+	}
+	org, err := env.f.m.SourceOrganization(env.f.ctx, "second")
+	must(t, err)
+	if _, err = env.f.m.SpaceLogin(env.f.ctx, org, "E0001", "employee-default-password", 3600); err == nil {
+		t.Fatal("credentials crossed spaces")
+	}
+}
 func TestBusinessAccountManagementAndKnowledge(t *testing.T) {
 	env := setupRealms(t)
 	f := env.f
-	_, e := f.app.Call(f.readerContext(), "save_business_account", application.Input{DatabaseID: "default", Account: &management.BusinessAccount{DatabaseID: "default", Username: "evil", Name: "evil", BusinessUserID: 20}, Password: "a-long-password"})
+	_, e := f.app.Call(f.readerContext(), "save_space_account", application.Input{OrganizationID: management.LegacyOrganization, Account: &management.BusinessAccount{DatabaseID: "default", Username: "evil", Name: "evil", BusinessUserID: 20}, Password: "a-long-password"})
 	if e == nil {
 		t.Fatal("reader created business identity")
 	}
 	knowledgeDescription1 := "员工业务知识"
 	_, e = f.app.Call(f.ctx, "save_knowledge", application.Input{DatabaseID: "default", ID: "business-guide", Name: "查询指南", Description: &knowledgeDescription1, Content: "员工独立认证知识正文", Published: true})
 	must(t, e)
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session, e := mcp.NewClient(&mcp.Implementation{Name: "business-knowledge", Version: "1"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: env.resource + "/default", HTTPClient: &http.Client{Transport: bearer{token: tokens["access"]}}, DisableStandaloneSSE: true}, nil)
-	must(t, e)
+	session := spaceSession(t, env, "default")
 	defer session.Close()
 	out, e := readKnowledgeMCP(t, session, "business-guide")
 	must(t, e)
 	raw, _ := json.Marshal(out)
 	if !strings.Contains(string(raw), "员工独立认证知识正文") {
 		t.Fatalf("knowledge unavailable: %s", raw)
-	}
-	// Configuration changes invalidate issued tokens and refresh grants.
-	d, e := f.c.Get("default")
-	must(t, e)
-	d.Authentication.Label = "Changed realm"
-	must(t, f.c.Save(f.ctx, *d))
-	status, _, _ := formRequest(t, &http.Client{Transport: bearer{token: tokens["access"]}}, "POST", env.resource+"/default", nil)
-	if status != 401 {
-		t.Fatal("changed authentication retained old token")
 	}
 }
 
@@ -281,9 +231,9 @@ func TestBusinessRealmRevocationAndManagementBoundary(t *testing.T) {
 	employeeTokens(t, env, "default", "platform-alias-password")
 	tokens, realm, _ := employeeTokens(t, env, "default", "employee-default-password")
 	a := env.accounts["default"]
-	input := application.Input{DatabaseID: "default", Account: &a, Revision: int(a.AuthVersion)}
+	input := application.Input{OrganizationID: management.LegacyOrganization, DatabaseID: "default", Account: &a, Revision: int(a.AuthVersion)}
 	a.DatabaseID = "second"
-	if _, e = f.app.Call(f.ctx, "save_business_account", input); e == nil {
+	if _, e = f.app.Call(f.ctx, "save_space_source_grant", input); e == nil {
 		t.Fatal("cross-database account save accepted")
 	}
 	a = env.accounts["default"]
@@ -291,8 +241,8 @@ func TestBusinessRealmRevocationAndManagementBoundary(t *testing.T) {
 	_, e = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
 	must(t, e)
 	code, _, _ := formRequest(t, &http.Client{Transport: bearer{token: tokens["access"]}}, "POST", env.resource+"/default", nil)
-	if code != 401 {
-		t.Fatal("disabled account retained token")
+	if code != 404 {
+		t.Fatal("retired source endpoint accepted token")
 	}
 	code, _, _ = formRequest(t, http.DefaultClient, "POST", realm+"/oauth/token", url.Values{"client_id": {tokens["client"]}, "grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh"]}, "resource": {env.resource + "/default"}})
 	if code != 400 {
@@ -317,8 +267,8 @@ func TestAuthenticationSettingsDoNotResurrectBusinessTokens(t *testing.T) {
 	d.Authentication = &original
 	must(t, env.f.c.Save(env.f.ctx, *d))
 	code, _, _ := formRequest(t, &http.Client{Transport: bearer{token: tokens["access"]}}, "POST", env.resource+"/default", nil)
-	if code != 401 {
-		t.Fatal("switching authentication back resurrected old token")
+	if code != 404 {
+		t.Fatal("retired source endpoint accepted token")
 	}
 }
 
@@ -342,8 +292,7 @@ func TestBusinessMCPRejectsPlatformAuthentication(t *testing.T) {
 	if !d.LocalAuthentication() {
 		t.Fatal("absent settings fell back to platform authentication")
 	}
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session := connectMCP(t, env.resource+"/default", tokens["access"])
+	session := spaceSession(t, env, "default")
 	if _, e = session.ListTools(f.ctx, nil); e != nil {
 		t.Fatal(e)
 	}

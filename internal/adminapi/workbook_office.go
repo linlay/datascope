@@ -205,10 +205,14 @@ func (o *workbookOffice) serviceURL(path string, ttl time.Duration) string {
 func (o *workbookOffice) editor(w http.ResponseWriter, file workbookInfo, user management.User) error {
 	generation := strconv.FormatInt(file.Generation, 10)
 	base := workbookServicePath + file.ID + "/" + generation + "/"
+	title := file.Title
+	if !strings.HasSuffix(strings.ToLower(title), ".xlsx") {
+		title += ".xlsx"
+	}
 	config := jwt.MapClaims{
 		"documentType": "cell", "type": "desktop", "height": "100%", "width": "100%",
 		"document": map[string]any{
-			"title": file.Title + ".xlsx", "fileType": "xlsx", "key": file.ID + "-" + generation,
+			"title": title, "fileType": "xlsx", "key": file.ID + "-" + generation,
 			"url":         o.serviceURL(base+"file", 30*time.Minute),
 			"permissions": map[string]bool{"edit": true, "download": true},
 		},

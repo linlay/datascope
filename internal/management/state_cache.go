@@ -103,10 +103,6 @@ func cloneSourceState(st *sourceState) *sourceState {
 		out.Database = cloneConfigurationValue(st.Database).(map[string]any)
 	}
 	out.Credentials = maps.Clone(st.Credentials)
-	out.Accounts = slices.Clone(st.Accounts)
-	for i := range out.Accounts {
-		out.Accounts[i].Permissions = slices.Clone(st.Accounts[i].Permissions)
-	}
 	out.Grants = slices.Clone(st.Grants)
 	for i := range out.Grants {
 		out.Grants[i].Permissions = slices.Clone(st.Grants[i].Permissions)

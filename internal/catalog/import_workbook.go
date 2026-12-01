@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"datascope-server/internal/management"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +17,15 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema string, delimited bool) ([]string, error) {
+func ImportNamedWorkbook(ctx context.Context, tx *sql.Tx, schema string, b management.ImportedWorkbook) ([]string, error) {
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(b.Content), schema, b.Prefix, false)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", b.Title, err)
+	}
+	return names, nil
+}
+
+func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, prefix string, delimited bool) ([]string, error) {
 	book, err := excelize.OpenReader(src, excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 	if err != nil {
 		return nil, fmt.Errorf("读取 XLSX 工作簿：%w", err)
@@ -35,7 +44,7 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema strin
 		if err != nil {
 			return nil, err
 		}
-		imported, err := importSheet(ctx, tx, schema, name, rows, delimited && name == "data")
+		imported, err := importSheet(ctx, tx, schema, prefix+name, rows, delimited && name == "data")
 		closeErr := rows.Close()
 		if err != nil {
 			return nil, fmt.Errorf("工作表 %q：%w", name, err)
@@ -44,7 +53,7 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema strin
 			return nil, closeErr
 		}
 		if imported {
-			sheets = append(sheets, name)
+			sheets = append(sheets, prefix+name)
 		}
 	}
 	if len(sheets) == 0 {
@@ -105,8 +114,8 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 // SyncWorkbook preserves the saved workbook when its new structure cannot be
 // projected. In that case queries keep the last complete set of tables.
 func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error {
-	var previous string
-	if err := tx.QueryRowContext(ctx, "SELECT SHEETS_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous); err != nil {
+	var previous, prefix string
+	if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix); err != nil {
 		return err
 	}
 	var owned []string
@@ -116,7 +125,7 @@ func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT sync_sheets"); err != nil {
 		return err
 	}
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", strings.HasPrefix(id, "source-delimited-"))
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, strings.HasPrefix(id, "source-delimited-"))
 	if err == nil {
 		err = publishSheets(ctx, tx, owned, names)
 	}

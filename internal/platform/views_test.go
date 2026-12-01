@@ -89,8 +89,7 @@ func TestViewResourcesPaginationScopeAndQueryMetadata(t *testing.T) {
 	}
 	d.QueryViewID = "view_00"
 	must(t, f.c.Save(f.ctx, *d))
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session := connectMCP(t, env.resource+"/default", tokens["access"])
+	session := spaceSession(t, env, "default")
 	ctx := context.Background()
 	first, err := session.ListResources(ctx, nil)
 	must(t, err)

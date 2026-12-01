@@ -378,7 +378,7 @@ func TestOAuthMCPManagementKnowledgeAndLiveRevocation(t *testing.T) {
 	must(t, e)
 	tokens, _, _ := employeeTokens(t, &realmEnv{f: f, issuer: issuer, resource: base}, "default", "employee-default-password")
 	token := tokens["access"]
-	session := connectMCP(t, base+"/default", token)
+	session := spaceSession(t, &realmEnv{f: f, resource: base}, "default")
 	list, e := session.ListTools(ctx, nil)
 	must(t, e)
 	names := []string{}
@@ -562,8 +562,7 @@ func TestDirectSQLReplacesNamedTools(t *testing.T) {
 	env := setupRealms(t)
 	f := env.f
 	ctx := context.Background()
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session := connectMCP(t, env.resource+"/default", tokens["access"])
+	session := spaceSession(t, env, "default")
 	d, e := f.c.Get("default")
 	must(t, e)
 

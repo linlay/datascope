@@ -365,7 +365,6 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 					}
 					if kind == "database.create" && r.Key == database {
 						actor := audit.From(ctx).ActorID
-						permissions := []string{"config.read", "config.write", "policy.write", "mcp.write", "knowledge.write", "audit.read", "grant"}
 						if reg, ok := ctx.Value(registrationKey{}).(Registration); ok {
 							if path, ok := d["path"].(string); ok && path != "" {
 								info, e := os.Stat(path)
@@ -373,6 +372,9 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 									return e
 								}
 								reg.Bytes = info.Size() + int64(len(reg.Workbook))
+								for _, b := range reg.Workbooks {
+									reg.Bytes += int64(len(b.Content))
+								}
 							}
 							if prev, e := s.PriorRegistration(ctx, reg.Organization, reg.Creator, reg.Request); e != nil {
 								return e
@@ -388,13 +390,6 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 							if !s.Member(ctx, reg.Organization, reg.Creator) {
 								actor = 0
 							}
-							permissions = []string{"config.read", "config.write", "query", "connection.maintain"}
-							if len(reg.Workbook) > 0 {
-								permissions = append(permissions, "raw_query")
-							}
-							if reg.PersonalStarter {
-								permissions = slices.Clone(personalStarterPermissions)
-							}
 						}
 						if actor > 0 {
 							exists := false
@@ -402,7 +397,7 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 								exists = exists || g.UserID == actor
 							}
 							if !exists {
-								st.Grants = append(st.Grants, Grant{UserID: actor, DatabaseID: r.Key, Permissions: permissions})
+								st.Grants = append(st.Grants, Grant{UserID: actor, DatabaseID: r.Key, Permissions: slices.Clone(Permissions)})
 							}
 						}
 					}

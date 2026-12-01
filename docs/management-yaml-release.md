@@ -29,7 +29,6 @@ data/databases/<database_id>/
   management/
     database.yml
     authentication.yml
-    account.yml
     grant.yml
     tables/<table>.yml
     actions/<action>.yml

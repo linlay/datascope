@@ -284,7 +284,7 @@ func Import(ctx context.Context, app *application.Service, b *Bundle, password s
 	}
 	for _, a := range b.Accounts {
 		account := management.BusinessAccount{DatabaseID: d.ID, Username: a.Username, Name: a.Name, BusinessUserID: a.BusinessUserID, Permissions: a.Permissions, Active: true}
-		if _, err = app.Call(ctx, "save_business_account", application.Input{DatabaseID: d.ID, Account: &account, Password: password}); err != nil {
+		if _, err = app.Management.SaveBusinessAccount(ctx, account, password, 0); err != nil {
 			return nil, err
 		}
 	}

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"strings"
 
 	"datascope-server/internal/audit"
 	"datascope-server/internal/catalog"
@@ -15,7 +16,7 @@ func (s *Service) selfServiceInput(in *Input) error {
 	}
 	clean := catalog.Database{Name: d.Name, Driver: d.Driver}
 	switch {
-	case in.Upload != nil:
+	case in.Upload != nil || len(in.Workbooks) > 0:
 	case in.CreateSQLite && d.Driver == "sqlite":
 		clean.Path = "db_" + audit.ID() + ".sqlite3"
 	case d.Driver == "sqlite":
@@ -49,7 +50,11 @@ func (s *Service) organizationSettings(ctx context.Context, u management.User, i
 	if u.SystemAdmin {
 		permissions = management.Permissions
 	}
-	return map[string]any{"members": members, "sources": sources, "permissions": permissions}, nil
+	accounts, err := s.Management.SpaceAccounts(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
 }
 
 var probeSlots = make(chan struct{}, 8)

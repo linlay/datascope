@@ -20,22 +20,16 @@ import (
 
 func lockRetry() <-chan time.Time { return time.After(10 * time.Millisecond) }
 
-type accountState struct {
-	BusinessAccount
-	PasswordHash string `json:"password_hash"`
-}
-
 type sourceState struct {
 	BindingPolicyID string
 	Database        map[string]any
 	Credentials     map[string]string
-	Accounts        []accountState
 	Grants          []Grant
 	Records         map[string][]Record
 }
 
 func emptyState() *sourceState {
-	return &sourceState{Credentials: map[string]string{}, Accounts: []accountState{}, Grants: []Grant{}, Records: map[string][]Record{}}
+	return &sourceState{Credentials: map[string]string{}, Grants: []Grant{}, Records: map[string][]Record{}}
 }
 
 // A stable sibling lock protects both readers and writers across processes.
@@ -464,7 +458,7 @@ func documentName(id string) (string, error) {
 }
 
 func stateFiles(state *sourceState) (map[string]any, error) {
-	files := map[string]any{"account.yml": map[string]any{"accounts": state.Accounts}, "grant.yml": map[string]any{"grants": state.Grants}}
+	files := map[string]any{"grant.yml": map[string]any{"grants": state.Grants}}
 	d, _ := jsonValue(state.Database).(map[string]any)
 	if d == nil {
 		d = map[string]any{}
@@ -712,16 +706,9 @@ func readStateUsing(path string, read func(string, any) error) (*sourceState, er
 	if auth.Authentication != nil && state.Database != nil {
 		state.Database["authentication"] = auth.Authentication
 	}
-	var accounts struct {
-		Accounts []accountState `json:"accounts"`
-	}
 	var grants struct {
 		Grants []Grant `json:"grants"`
 	}
-	if err := read(filepath.Join(path, "account.yml"), &accounts); err != nil {
-		return nil, err
-	}
-	state.Accounts = accounts.Accounts
 	if err := read(filepath.Join(path, "grant.yml"), &grants); err != nil {
 		return nil, err
 	}

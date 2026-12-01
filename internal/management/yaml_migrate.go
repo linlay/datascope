@@ -159,11 +159,6 @@ func MigrateToYAML(ctx context.Context, global string) ([]MigrationReport, error
 					if st.Database["id"] != id {
 						return errors.New("源目录与数据库配置 ID 不匹配")
 					}
-					for _, a := range st.Accounts {
-						if a.DatabaseID != id {
-							return errors.New("业务账号数据库归属无效")
-						}
-					}
 					for _, g := range st.Grants {
 						if g.DatabaseID != id {
 							return errors.New("授权数据库归属无效")
@@ -229,7 +224,7 @@ func MigrateToYAML(ctx context.Context, global string) ([]MigrationReport, error
 	return reports, e
 }
 func fillMigrationReport(r *MigrationReport, st *sourceState) {
-	r.Accounts = len(st.Accounts)
+
 	r.Grants = len(st.Grants)
 	r.Knowledge = len(st.Records["knowledge"])
 	r.Revision = st.Database["revision"]
@@ -264,28 +259,6 @@ func legacyState(ctx context.Context, db *sql.DB) (*sourceState, error) {
 			return nil, e
 		}
 		st.Credentials[purpose] = base64.StdEncoding.EncodeToString(sealed)
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return nil, e
-	}
-	rows, e = db.QueryContext(ctx, "SELECT ID_,DATABASE_ID_,USERNAME_,NAME_,BUSINESS_USER_ID_,PERMISSIONS_,ACTIVE_,AUTH_VERSION_,PASSWORD_HASH_ FROM BUSINESS_ACCOUNT ORDER BY ID_")
-	if e != nil {
-		return nil, e
-	}
-	for rows.Next() {
-		var a accountState
-		var p string
-		if e = rows.Scan(&a.ID, &a.DatabaseID, &a.Username, &a.Name, &a.BusinessUserID, &p, &a.Active, &a.AuthVersion, &a.PasswordHash); e != nil {
-			rows.Close()
-			return nil, e
-		}
-		if e = json.Unmarshal([]byte(p), &a.Permissions); e != nil {
-			rows.Close()
-			return nil, e
-		}
-		st.Accounts = append(st.Accounts, a)
 	}
 	e = rows.Err()
 	rows.Close()

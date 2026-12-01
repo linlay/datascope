@@ -88,11 +88,10 @@ func TestDatabaseDocumentationMCPResourceScopeAndLiveUpdates(t *testing.T) {
 	a.Permissions = []string{"knowledge.read"}
 	a, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
 	must(t, err)
-	tokens, _, _ := employeeTokens(t, env, "default", "employee-default-password")
-	session := connectMCP(t, env.resource+"/default", tokens["access"])
+	session := spaceSession(t, env, "default")
 	ctx := context.Background()
 	initial := session.InitializeResult()
-	if !strings.Contains(initial.Instructions, description) || strings.Contains(initial.Instructions, "BODY_ONLY_ON_READ") {
+	if !strings.Contains(initial.Instructions, "list_sources") || strings.Contains(initial.Instructions, "BODY_ONLY_ON_READ") {
 		t.Fatal("incorrect initialization guidance", initial.Instructions)
 	}
 	uri := "datascope://database/default/documentation"
@@ -132,7 +131,7 @@ func TestDatabaseDocumentationMCPResourceScopeAndLiveUpdates(t *testing.T) {
 	a.Permissions = nil
 	_, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
 	must(t, err)
-	if _, err = session.ListResources(ctx, nil); err == nil {
+	if list, err := session.ListResources(ctx, nil); err != nil || len(list.Resources) != 0 {
 		t.Fatal("revoked account can read resources")
 	}
 }

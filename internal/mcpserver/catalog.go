@@ -34,6 +34,10 @@ func ManagedHTTPHandler(c *catalog.Catalog, identity *store.Store, opts Options,
 		// Stateless HTTP requests share no configuration snapshots. Long-lived
 		// stdio transports keep resolving their live configuration on each call.
 		r = r.WithContext(management.WithRequestSnapshot(r.Context()))
+		if org, ok := strings.CutPrefix(r.URL.Path, strings.TrimRight(path, "/")+"/spaces/"); ok && c.Management != nil {
+			serveSpace(w, r, c, opts, org)
+			return
+		}
 		if r.URL.Path == "/healthz" {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"status":"ok"}`))
@@ -101,12 +105,11 @@ func ManagedHTTPHandler(c *catalog.Catalog, identity *store.Store, opts Options,
 				return
 			}
 			selectedAuth = &resolved
-			if resolved.Provider.Type == "DEMO_OAUTH" {
-				endpointIssuer = d.AuthorizationIssuer(issuer)
-				authMode = "oauth"
-			} else {
-				authMode = "none"
+			if resolved.Local() {
+				http.NotFound(w, r)
+				return
 			}
+			authMode = "none"
 		}
 		selected.AuthMode = authMode
 		// Open a query service only for tool calls. Knowledge tools and protocol
@@ -135,7 +138,11 @@ func ManagedServer(c *catalog.Catalog, id string, svc *service.QueryService, opt
 	opts.DatabaseID = id
 	opts.Tools = catalog.Tools
 	server := New(svc, opts)
-	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+	server.AddReceivingMiddleware(sourceMiddleware(c, id))
+	return server
+}
+func sourceMiddleware(c *catalog.Catalog, id string) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			requesttiming.Method(ctx, method)
 			getDone := requesttiming.Start(ctx, "middleware_get")
@@ -215,8 +222,7 @@ func ManagedServer(c *catalog.Catalog, id string, svc *service.QueryService, opt
 			}
 			return next(ctx, method, req)
 		}
-	})
-	return server
+	}
 }
 
 type serviceContextKey struct{}

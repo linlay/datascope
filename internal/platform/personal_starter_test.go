@@ -90,14 +90,14 @@ func TestUpgradePersonalStarterGrants(t *testing.T) {
 	var d application.DatabaseView
 	must(t, json.Unmarshal(body, &d))
 	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: user.ID, DatabaseID: d.ID, Permissions: []string{"config.read", "config.write", "query", "raw_query", "connection.maintain"}, BusinessUserID: 10}))
-	_, err = f.m.DB.Exec("DELETE FROM SCHEMA_VERSION WHERE VERSION_=3")
+	_, err = f.m.DB.Exec("DELETE FROM SCHEMA_VERSION WHERE VERSION_=4")
 	must(t, err)
 	upgraded, err := management.Open(f.m.Path, f.a)
 	must(t, err)
 	defer upgraded.Close()
 	g, err := upgraded.Grant(f.ctx, user.ID, d.ID)
 	must(t, err)
-	if !slices.Contains(g.Permissions, "mcp.write") || !slices.Contains(g.Permissions, "action.write") || g.BusinessUserID != 10 || upgraded.Can(f.ctx, f.reader.ID, d.ID, "mcp.write") {
+	if !slices.Equal(g.Permissions, management.Permissions) || g.BusinessUserID != 10 || upgraded.Can(f.ctx, f.reader.ID, d.ID, "mcp.write") {
 		t.Fatalf("unexpected migrated grant: %+v", g)
 	}
 	if upgraded.Can(f.ctx, f.reader.ID, "default", "mcp.write") {

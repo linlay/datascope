@@ -8,11 +8,15 @@ import (
 )
 
 type searchKnowledgeInput struct {
+	SourceSelection
+
 	Keyword string `json:"keyword,omitempty" jsonschema:"可选关键词；缺省或空白时分页返回全部可读的已发布知识"`
 	Cursor  string `json:"cursor,omitempty" jsonschema:"上一页的 next_cursor；翻页时保持 keyword 不变"`
 }
 
 type readKnowledgeInput struct {
+	SourceSelection
+
 	ID string `json:"id" jsonschema:"选中条目的精确知识 ID"`
 }
 
