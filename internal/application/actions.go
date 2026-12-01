@@ -30,7 +30,7 @@ type ActionResponse struct {
 	ConfirmationURL   string          `json:"confirmation_url,omitempty"`
 }
 type actionPayload struct {
-	AuthSpace             string          `json:"space_oneid,omitempty"`
+	AuthSpace             string          `json:"auth_space,omitempty"`
 	TrialFailure          string          `json:"trial_failure,omitempty"`
 	Name                  string          `json:"name"`
 	Arguments             map[string]any  `json:"arguments"`
@@ -444,13 +444,6 @@ func (s *Service) ActionResult(ctx context.Context, database, name, requestID st
 func (s *Service) confirmingAccount(ctx context.Context, database string, p actionPayload, password string) (management.BusinessAccount, error) {
 	if p.AuthSpace != "" {
 		provider, err := s.Management.SpaceAuthentication(ctx, p.AuthSpace)
-		if err == nil && provider == nil {
-			policy, e := s.Management.ResolveAuth(ctx, "DATABASE", database)
-			if e != nil || !policy.Local() {
-				return management.BusinessAccount{}, management.ErrDenied
-			}
-			provider = &management.SpaceAuthentication{Mode: "ACCOUNT"}
-		}
 		if err != nil || provider == nil || provider.Mode == "NONE" || provider.Mode == "TOKEN" {
 			return management.BusinessAccount{}, management.ErrDenied
 		}

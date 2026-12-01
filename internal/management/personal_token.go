@@ -19,7 +19,6 @@ type CredentialInfo struct {
 	Username string `json:"username"`
 	Created  int64  `json:"created"`
 	Expires  int64  `json:"expires"`
-	Legacy   bool   `json:"legacy"`
 }
 
 func (s *Store) IssueDirectoryToken(ctx context.Context, org string, u User, name string, seconds int) (string, error) {
@@ -31,7 +30,7 @@ func (s *Store) IssueDirectoryToken(ctx context.Context, org string, u User, nam
 	if err != nil {
 		return "", err
 	}
-	if cfg != nil && cfg.Mode != "ACCOUNT" {
+	if cfg.Mode != "ACCOUNT" {
 		return "", fmt.Errorf("此空间当前不接受个人 Token")
 	}
 	token := directoryPrefix + rand.Text()
@@ -77,8 +76,7 @@ func (s *Store) SpaceCredentials(ctx context.Context, org string, u User) ([]Cre
 	if !admin && !s.Member(ctx, org, u.ID) {
 		return nil, ErrDenied
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT T.ID_,T.NAME_,U.USERNAME_,T.CREATED_,T.EXPIRES_,0 FROM DIRECTORY_TOKEN T JOIN PLATFORM_USER U ON U.ID_=T.USER_ WHERE T.ORG_=? AND (? OR T.USER_=?)
- UNION ALL SELECT 'legacy:'||T.HASH_,'',A.USERNAME_,0,T.EXPIRES_,1 FROM SPACE_TOKEN T JOIN SPACE_ACCOUNT A ON A.ID_=T.ACCOUNT_ WHERE A.ORG_=? AND ? ORDER BY 4 DESC`, org, admin, u.ID, org, admin)
+	rows, err := s.DB.QueryContext(ctx, `SELECT T.ID_,T.NAME_,U.USERNAME_,T.CREATED_,T.EXPIRES_ FROM DIRECTORY_TOKEN T JOIN PLATFORM_USER U ON U.ID_=T.USER_ WHERE T.ORG_=? AND (? OR T.USER_=?) ORDER BY T.CREATED_ DESC`, org, admin, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +84,7 @@ func (s *Store) SpaceCredentials(ctx context.Context, org string, u User) ([]Cre
 	out := []CredentialInfo{}
 	for rows.Next() {
 		var c CredentialInfo
-		if err := rows.Scan(&c.ID, &c.Name, &c.Username, &c.Created, &c.Expires, &c.Legacy); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Username, &c.Created, &c.Expires); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -101,16 +99,7 @@ func (s *Store) RevokeSpaceCredential(ctx context.Context, org string, u User, i
 			return err
 		}
 		admin := owner == u.ID || u.SystemAdmin
-		var r sql.Result
-		var err error
-		if hash, legacy := strings.CutPrefix(id, "legacy:"); legacy {
-			if !admin {
-				return ErrDenied
-			}
-			r, err = tx.ExecContext(ctx, "DELETE FROM SPACE_TOKEN WHERE HASH_=? AND ACCOUNT_ IN(SELECT ID_ FROM SPACE_ACCOUNT WHERE ORG_=?)", hash, org)
-		} else {
-			r, err = tx.ExecContext(ctx, "DELETE FROM DIRECTORY_TOKEN WHERE ID_=? AND ORG_=? AND (USER_=? OR ?)", id, org, u.ID, admin)
-		}
+		r, err := tx.ExecContext(ctx, "DELETE FROM DIRECTORY_TOKEN WHERE ID_=? AND ORG_=? AND (USER_=? OR ?)", id, org, u.ID, admin)
 		if err != nil {
 			return err
 		}

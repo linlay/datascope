@@ -107,6 +107,7 @@ func TestKnowledgeOnlyAccountCanAuthorizeRefreshAndReadTools(t *testing.T) {
 			t.Fatalf("knowledge grant allowed %s", name)
 		}
 	}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{DatabaseID: "default", UserID: f.reader.ID, BusinessUserID: 10, Permissions: []string{"query"}}))
 	a.Permissions = []string{"query"}
 	_, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
 	must(t, err)
@@ -285,6 +286,7 @@ func TestKnowledgeToolsDisclosurePaginationAndLiveAccess(t *testing.T) {
 	_, err = knowledgeSearchMCP(t, session, map[string]any{})
 	must(t, err)
 	a := env.accounts["default"]
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{DatabaseID: "default", UserID: f.reader.ID, BusinessUserID: 10, Permissions: []string{"query"}}))
 	a.Permissions = []string{"query"}
 	_, err = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
 	must(t, err)

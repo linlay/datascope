@@ -192,12 +192,9 @@ func (s *Server) accountLoginInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resource := strings.TrimRight(s.cfg.Resource, "/") + "/" + d.MCPRoute()
-	if org := r.URL.Query().Get("space"); org != "" {
-		resource = strings.TrimRight(s.cfg.Resource, "/") + "/spaces/" + org + "/auth/" + p.SpaceProfile(d.ID)
-		if id, ok := s.cfg.Catalog.SpaceRealmForResource(s.cfg.Resource, resource); !ok || id != d.ID {
-			http.NotFound(w, r)
-			return
-		}
+	if r.URL.Query().Has("space") {
+		http.NotFound(w, r)
+		return
 	}
 	jsonOut(w, 200, map[string]any{
 		"database_id": d.ID, "name": d.Name,

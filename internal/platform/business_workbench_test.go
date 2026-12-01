@@ -96,9 +96,7 @@ func TestBusinessWorkbenchUsesActualMCPAuthentication(t *testing.T) {
 				token, err = f.m.IssueDirectoryToken(f.ctx, management.LegacyOrganization, f.reader, "Workbench", 3600)
 				must(t, err)
 			} else if mode == "OAUTH" {
-				var err error
-				token, err = f.m.SpaceLogin(f.ctx, management.LegacyOrganization, "E1", "business-password", 3600)
-				must(t, err)
+				token = directoryTestToken(t, f, "default", "E1")
 			}
 			call := func(name string, args map[string]any, bearer string) (int, *mcp.CallToolResult) {
 				raw, _ := json.Marshal(map[string]any{"operation": "call", "name": name, "arguments": args})
@@ -159,10 +157,7 @@ func TestBusinessWorkbenchUsesActualMCPAuthentication(t *testing.T) {
 					t.Fatal("anonymous confirmation impersonated account")
 				}
 			} else {
-				password := "business-password"
-				if mode == "ACCOUNT" {
-					password = token
-				}
+				password := token
 
 				_, err = f.app.ConfirmAction(context.Background(), preview.ConfirmationToken, password)
 				must(t, err)

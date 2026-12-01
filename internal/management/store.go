@@ -420,6 +420,9 @@ func (s *Store) Can(ctx context.Context, id int64, database, permission string) 
 		var n int
 		return s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM PLATFORM_PERMISSION WHERE USER_ID_=? AND PERMISSION_=?", id, permission).Scan(&n) == nil && n > 0
 	}
+	if s.OwnsSource(ctx, id, database) {
+		return slices.Contains(Permissions, permission)
+	}
 	g, e := s.Grant(ctx, id, database)
 	return e == nil && slices.Contains(g.Permissions, permission)
 }
@@ -461,8 +464,8 @@ func (s *Store) saveGrant(ctx context.Context, actor int64, g Grant) error {
 		return ErrDenied
 	}
 	u, e := s.User(ctx, actor)
-	if e != nil {
-		return e
+	if e != nil || !u.Active {
+		return ErrDenied
 	}
 	target, e := s.User(ctx, g.UserID)
 	if e != nil || !target.Active {
@@ -482,24 +485,21 @@ func (s *Store) saveGrant(ctx context.Context, actor int64, g Grant) error {
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return e
 	}
-	if !u.SystemAdmin && slices.Contains(g.Permissions, "action.execute") && !slices.Contains(old.Permissions, "action.execute") && (!s.Can(ctx, actor, g.DatabaseID, "grant") || !s.Can(ctx, actor, g.DatabaseID, "action.execute")) {
-		return ErrDenied
-	}
 	for _, p := range g.Permissions {
 		if !slices.Contains(Permissions, p) {
 			return fmt.Errorf("未知权限 %s", p)
 		}
-		if !u.SystemAdmin && !(owner && (slices.Contains(OrganizationPermissions, p) || slices.Contains(old.Permissions, p))) && !s.Can(ctx, actor, g.DatabaseID, p) {
+		if !u.SystemAdmin && !owner && !s.Can(ctx, actor, g.DatabaseID, p) {
 			return ErrDenied
 		}
 	}
 
-	if !u.SystemAdmin {
+	if !u.SystemAdmin && !owner {
 		if old.BusinessUserID != g.BusinessUserID {
-			return errors.New("业务身份绑定仅系统管理员可修改")
+			return errors.New("业务身份编号仅空间所有者或系统管理员可修改")
 		}
 		for _, p := range old.Permissions {
-			if !owner && !s.Can(ctx, actor, g.DatabaseID, p) {
+			if !s.Can(ctx, actor, g.DatabaseID, p) {
 				return ErrDenied
 			}
 		}

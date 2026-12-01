@@ -32,60 +32,6 @@ func (s *Service) selfServiceInput(in *Input) error {
 	return nil
 }
 
-type spaceProviderChoice struct {
-	Key      string `json:"key"`
-	Name     string `json:"name"`
-	Profile  string `json:"profile"`
-	provider management.AuthProvider
-}
-
-func (s *Service) spaceOneIDChoices(ctx context.Context, sources []management.OrganizationSource) ([]spaceProviderChoice, error) {
-	providers, err := s.Management.GlobalAuthProviders(ctx)
-	if err != nil {
-		return nil, err
-	}
-	choices := []spaceProviderChoice{}
-	add := func(key, name string, p management.ResolvedAuth) {
-		if p.Policy.Mode == "ONEID" && p.Provider.Type == "ONEID" && p.Provider.Enabled {
-			choices = append(choices, spaceProviderChoice{key, name, p.SpaceProfile(""), p.Provider})
-		}
-	}
-	for _, p := range providers {
-		add("global/"+p.ID, p.Name, management.ResolvedAuth{Policy: management.AuthPolicy{Mode: "ONEID"}, Provider: p})
-	}
-	for _, src := range sources {
-		p, e := s.Management.ResolveAuth(ctx, "DATABASE", src.ID)
-		if e == nil {
-			add("database/"+src.ID, src.Name, p)
-		}
-	}
-	return choices, nil
-}
-
-func (s *Service) configureSpaceOneID(ctx context.Context, u management.User, in Input) error {
-	org, err := s.Management.Organization(ctx, in.OrganizationID)
-	if err != nil || (!u.SystemAdmin && org.Owner != u.ID) || in.Enabled == nil {
-		return management.ErrDenied
-	}
-	if !*in.Enabled {
-		return s.Management.SaveSpaceOneID(ctx, org.ID, nil)
-	}
-	sources, err := s.Management.OrganizationSources(ctx, org.ID)
-	if err != nil {
-		return err
-	}
-	choices, err := s.spaceOneIDChoices(ctx, sources)
-	if err != nil {
-		return err
-	}
-	for _, choice := range choices {
-		if choice.Key == in.Source && choice.Profile == in.ID {
-			return s.Management.SaveSpaceOneID(ctx, org.ID, &choice.provider)
-		}
-	}
-	return management.ErrDenied
-}
-
 type executionGrant struct {
 	Database string `json:"database"`
 	Username string `json:"username"`
@@ -144,40 +90,7 @@ func (s *Service) organizationSettings(ctx context.Context, u management.User, i
 	if err != nil {
 		return nil, err
 	}
-	permissions := management.OrganizationPermissions
-	if u.SystemAdmin {
-		permissions = management.Permissions
-	}
 	accounts, err := s.Management.SpaceAccounts(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	published, err := s.Management.SpaceAuthSources(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	type option struct {
-		Source    string `json:"source"`
-		Profile   string `json:"profile"`
-		Mode      string `json:"mode"`
-		Provider  string `json:"provider"`
-		Header    string `json:"header,omitempty"`
-		Published bool   `json:"published"`
-	}
-	options := []option{}
-	for _, src := range sources {
-		d, err := s.Catalog.GetContext(ctx, src.ID)
-		if err != nil || !d.MCPEnabled {
-			continue
-		}
-		p, err := s.Management.ResolveAuth(ctx, "DATABASE", src.ID)
-		if err != nil {
-			continue
-		}
-		key := p.SpaceProfile(src.ID)
-		options = append(options, option{src.ID, key, p.Policy.Mode, p.Provider.Name, p.Provider.HeaderName, p.MatchesSpacePublication(src.ID, published[src.ID], key)})
-	}
-	choices, err := s.spaceOneIDChoices(ctx, sources)
 	if err != nil {
 		return nil, err
 	}
@@ -185,11 +98,7 @@ func (s *Service) organizationSettings(ctx context.Context, u management.User, i
 	if err != nil {
 		return nil, err
 	}
-	var spaceProvider *management.AuthProvider
-	if cfg != nil && cfg.Mode == "ONEID" {
-		spaceProvider = &cfg.AuthProvider
-	}
-	return map[string]any{"space_authentication": cfg, "space_oneid": spaceProvider, "oneid_choices": choices, "connector_options": options, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
+	return map[string]any{"space_authentication": cfg, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": management.Permissions}, nil
 }
 
 var probeSlots = make(chan struct{}, 8)

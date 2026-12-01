@@ -100,8 +100,7 @@ func TestPublicBusinessTokenLifetimes(t *testing.T) {
 			if claims.Exp != nil || !claims.Permanent || !info.Expiration.IsZero() {
 				t.Fatal("permanent token has an expiration")
 			}
-			spaceToken, e := f.m.SpaceLogin(f.ctx, "legacy", "E1", "business-password", 3600)
-			must(t, e)
+			spaceToken := directoryTestToken(t, f, "default", "E1")
 			session := connectMCP(t, f.app.MCPBase+"/spaces/legacy", spaceToken)
 			out, err := callMCP(t, session, "list_actions", map[string]any{})
 			must(t, err)

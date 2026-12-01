@@ -37,14 +37,7 @@ func ManagedHTTPHandler(c *catalog.Catalog, identity *store.Store, opts Options,
 		if c.Management != nil {
 			spacePrefix := strings.TrimRight(path, "/") + "/spaces/"
 			if rest, ok := strings.CutPrefix(r.URL.Path, spacePrefix); ok {
-				if serveConfiguredSpace(w, r, c, opts, rest, resource) {
-					return
-				}
-				if strings.Contains(rest, "/") {
-					serveSpaceProfile(w, r, c, opts, rest, resource, issuer)
-				} else {
-					serveSpace(w, r, c, opts, rest)
-				}
+				serveConfiguredSpace(w, r, c, opts, rest, resource)
 				return
 			}
 			for _, prefix := range []string{metadataRoot + spacePrefix, publicMeta + "/spaces/"} {
@@ -53,10 +46,7 @@ func ManagedHTTPHandler(c *catalog.Catalog, identity *store.Store, opts Options,
 						http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 						return
 					}
-					if serveConfiguredSpace(w, r, c, opts, rest, resource) {
-						return
-					}
-					serveSpaceProfile(w, r, c, opts, rest, resource, issuer)
+					serveConfiguredSpace(w, r, c, opts, rest, resource)
 					return
 				}
 			}

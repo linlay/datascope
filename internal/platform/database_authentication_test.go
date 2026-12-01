@@ -113,8 +113,7 @@ func TestDatabaseAuthenticationSelectionAndAccountTokens(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("token login: %d", status)
 	}
-	spaceToken, e := f.m.SpaceLogin(f.ctx, "legacy", "employee", "employee-password", 3600)
-	must(t, e)
+	spaceToken := directoryTestToken(t, f, "default", "employee")
 	session := connectMCP(t, business.URL+"/mcp/spaces/legacy", spaceToken)
 	out, err := callMCP(t, session, "query", map[string]any{"sql": "SELECT id FROM items ORDER BY id"})
 	must(t, err)

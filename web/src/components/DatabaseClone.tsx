@@ -19,7 +19,7 @@ export function DatabaseClone({ db, sourceDatabase, onSaved, onBusyChange }: { d
  const t = useI18n();
  const { user } = useAuth();
  const can = (p: string) => user.system_admin || !!db.permissions?.includes(p);
- const allowed: Scope = { tables: can('config.write') && can('policy.write'), policies: can('policy.write'), actions: can('action.write'), knowledge: can('knowledge.write'), views: can('view.write'), authentication: user.system_admin };
+ const allowed: Scope = { tables: can('config.write') && can('policy.write'), policies: can('policy.write'), actions: can('action.write'), knowledge: can('knowledge.write'), views: can('view.write'), authentication: user.system_admin || !!db.can_remove };
  const source = sourceDatabase.id;
  const [scope, setScope] = useState<Scope>(defaults);
  const [preview, setPreview] = useState<Preview>();

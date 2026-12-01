@@ -119,11 +119,9 @@ func TestDerivedStateProcessPeer(t *testing.T) {
 		c := &catalog.Catalog{Management: m, AsOf: store.DefaultAsOf, Timeout: time.Second}
 		app := &application.Service{Management: m, Catalog: c}
 		if os.Getenv("DATASCOPE_DERIVED_PEER_PHASE") == "revoke" {
-			a, err := m.BusinessAccount(ctx, "default", "E0001")
+			user, err := m.ByUsername(ctx, "reader")
 			must(t, err)
-			a.Active = false
-			_, err = m.SaveBusinessAccount(ctx, a, "", a.AuthVersion)
-			must(t, err)
+			must(t, m.SaveGrant(ctx, admin.ID, management.Grant{UserID: user.ID, DatabaseID: "default"}))
 			return
 		}
 		description := "ChangedInAnotherProcess\n第二行"

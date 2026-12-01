@@ -10,7 +10,7 @@ import (
 	"slices"
 )
 
-// SpaceAuthentication embeds provider fields so existing OneID records remain readable.
+// SpaceAuthentication configures the single MCP endpoint of one space.
 type SpaceAuthentication struct {
 	AuthProvider
 	Mode             string `json:"mode"`
@@ -21,7 +21,10 @@ func (s *Store) SpaceAuthentication(ctx context.Context, org string) (*SpaceAuth
 	var raw string
 	err := s.DB.QueryRowContext(ctx, "SELECT PROVIDER_ FROM SPACE_ONEID WHERE ORG_=?", org).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		if _, e := s.Organization(ctx, org); e != nil {
+			return nil, e
+		}
+		return &SpaceAuthentication{Mode: "ACCOUNT", AuthProvider: AuthProvider{ID: "space-provider", Name: "空间个人 Token", Type: "BUSINESS_ACCOUNT", Enabled: true}}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -30,9 +33,6 @@ func (s *Store) SpaceAuthentication(ctx context.Context, org string) (*SpaceAuth
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return nil, err
 	}
-	if p.Mode == "" && p.Type == "ONEID" {
-		p.Mode = "ONEID"
-	}
 	if err := p.validate(); err != nil {
 		return nil, err
 	}
@@ -40,6 +40,9 @@ func (s *Store) SpaceAuthentication(ctx context.Context, org string) (*SpaceAuth
 }
 
 func (p SpaceAuthentication) validate() error {
+	if p.SecretEnv != "" {
+		return errors.New("空间鉴权不支持引用服务器环境变量")
+	}
 	if p.Mode == "NONE" {
 		return nil
 	}
@@ -141,18 +144,13 @@ func (s *Store) SpaceConnectorGrants(ctx context.Context, org string, cfg SpaceA
 	if cfg.Mode != "TOKEN" && cfg.Mode != "NONE" {
 		return s.SpaceMemberGrants(ctx, org, cfg, credential)
 	}
-	if cfg.Mode == "TOKEN" && cfg.SecretEnv == "" {
+	if cfg.Mode == "TOKEN" {
 		var ok bool
 		if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SPACE_API_KEY WHERE ORG_=? AND HASH_=?)", org, tokenHash(credential)).Scan(&ok); err != nil {
 			return nil, err
 		}
 		if !ok {
 			return nil, ErrDenied
-		}
-	} else if cfg.Mode == "TOKEN" {
-		policy := ResolvedAuth{Policy: AuthPolicy{Mode: "TOKEN", BusinessUserID: cfg.ServiceAccountID}, Provider: cfg.AuthProvider}
-		if _, err := policy.VerifyBearer(ctx, org, credential); err != nil {
-			return nil, err
 		}
 	}
 	accounts, err := s.SpaceSourceGrants(ctx, org, cfg.ServiceAccountID)
@@ -198,9 +196,12 @@ func (s *Store) SpaceMemberGrants(ctx context.Context, org string, cfg SpaceAuth
 	if err != nil {
 		return nil, ErrDenied
 	}
-	profile := ResolvedAuth{Policy: AuthPolicy{Mode: cfg.Mode}, Provider: p}
 	identity.AuthSpace = org
-	identity.ID = externalID("space-oneid:"+org+":"+profile.SpaceProfile(""), subject)
+	policy, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	identity.ID = externalID("space:"+org+":"+string(policy), subject)
 	identity.AuthVersion = user.AuthVersion
 	identity.Username = user.Username
 	return s.directoryGrants(ctx, org, user, identity, true)
@@ -227,8 +228,22 @@ func (s *Store) directoryGrants(ctx context.Context, org string, user User, iden
 	if err != nil {
 		return nil, err
 	}
+	o, err := s.Organization(ctx, org)
+	if err != nil {
+		return nil, err
+	}
 	var accounts []BusinessAccount
 	for _, src := range sources {
+		if user.ID == o.Owner {
+			var row int64
+			for _, g := range src.Grants {
+				if g.UserID == user.ID {
+					row = g.BusinessUserID
+					break
+				}
+			}
+			src.Grants = []Grant{{UserID: user.ID, DatabaseID: src.ID, BusinessUserID: row, Permissions: Permissions}}
+		}
 		for _, grant := range src.Grants {
 			if grant.UserID != user.ID || signedRow && grant.BusinessUserID != 0 && grant.BusinessUserID != identity.BusinessUserID {
 				continue

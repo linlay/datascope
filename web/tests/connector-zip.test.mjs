@@ -29,9 +29,9 @@ test('remote endpoints require HTTPS and cannot carry credentials', () => {
   assert.throws(() => buildConnectorZip(space, new URL('https://remote.test/mcp?token=secret')), /查询参数/);
 });
 
-test('space profiles produce distinct connector manifests and credential contracts', () => {
+test('one space address and connector ID serve all five credential contracts', () => {
   const filesFor = (mode, header) => {
-    const url = new URL(endpoint.href + '/auth/' + mode);
+    const url = endpoint;
     const files = unzipSync(buildConnectorZip(space, url, { mode, header }).bytes);
     const json = name => files[name] && JSON.parse(strFromU8(files[name]));
     const server = json('mcp.json').mcpServers.main;
@@ -49,5 +49,5 @@ test('space profiles produce distinct connector manifests and credential contrac
     if (mode === 'ONEID') assert.deepEqual(headers, { Authorization: 'Bearer ${ONEID_TOKEN}' });
     if (mode === 'OAUTH' || mode === 'NONE') assert.equal(headers, undefined);
   }
-  assert.equal(ids.size, 5);
+  assert.equal(ids.size, 1);
 });

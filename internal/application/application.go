@@ -162,6 +162,11 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 	}
 	require := func(p string) error { return guard.Require(ctx, s.Management, in.DatabaseID, p) }
+	ownsDB := func() bool { return in.DatabaseID != "" && s.Management.OwnsSource(ctx, u.ID, in.DatabaseID) }
+	managesSpace := func() bool {
+		o, err := s.Management.Organization(ctx, in.OrganizationID)
+		return err == nil && (u.SystemAdmin || o.Owner == u.ID)
+	}
 	switch action {
 	case "enter_platform_workspace":
 		if !u.SystemAdmin {
@@ -197,7 +202,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"items": rows, "can_issue": (cfg == nil || cfg.Mode == "ACCOUNT") && s.Management.Member(ctx, in.OrganizationID, u.ID)}, nil
+		return map[string]any{"items": rows, "can_issue": cfg.Mode == "ACCOUNT" && s.Management.Member(ctx, in.OrganizationID, u.ID)}, nil
 	case "revoke_space_credential":
 		return nil, s.Management.RevokeSpaceCredential(ctx, in.OrganizationID, u, in.ID)
 	case "issue_personal_token":
@@ -207,7 +212,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		token, err := s.Management.IssueDirectoryToken(ctx, in.OrganizationID, u, in.Name, in.ExpiresIn)
 		return map[string]string{"access_token": token}, err
 	case "check_space_access":
-		if !u.SystemAdmin {
+		if !u.SystemAdmin && !ownsDB() {
 			return nil, management.ErrDenied
 		}
 		return s.checkSpaceAccess(ctx, in)
@@ -236,56 +241,18 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if a.DatabaseID != in.DatabaseID || in.DatabaseID == "" {
 			return nil, management.ErrDenied
 		}
-		if !s.Management.Can(ctx, u.ID, in.DatabaseID, "grant") {
-			return nil, management.ErrDenied
-		}
-		if !u.SystemAdmin && len(a.Permissions) > 0 {
-			grant, err := s.Management.Grant(ctx, u.ID, in.DatabaseID)
-			if err != nil || grant.BusinessUserID != a.BusinessUserID {
-				return nil, management.ErrDenied
-			}
-		}
-		for _, permission := range a.Permissions {
-			if permission == "action" {
-				permission = "action.execute"
-			}
-			if !s.Management.Can(ctx, u.ID, in.DatabaseID, permission) {
-				return nil, management.ErrDenied
-			}
-		}
 		return nil, s.Management.SaveSourceGrant(ctx, o.ID, a, int64(in.Revision))
 	case "rotate_space_api_key", "revoke_space_api_key":
-		if !u.SystemAdmin {
+		if !managesSpace() {
 			return nil, management.ErrDenied
 		}
 		key, err := s.Management.SpaceAPIKey(ctx, in.OrganizationID, action == "rotate_space_api_key")
 		return map[string]string{"api_key": key}, err
 	case "configure_space_authentication":
-		if !u.SystemAdmin || in.SpaceAuthentication == nil {
+		if !managesSpace() || in.SpaceAuthentication == nil {
 			return nil, management.ErrDenied
-		}
-		if _, err := s.Management.Organization(ctx, in.OrganizationID); err != nil {
-			return nil, err
 		}
 		return nil, s.Management.SaveSpaceAuthentication(ctx, in.OrganizationID, in.SpaceAuthentication)
-	case "configure_space_oneid":
-		return nil, s.configureSpaceOneID(ctx, u, in)
-	case "publish_space_auth":
-		o, err := s.Management.Organization(ctx, in.OrganizationID)
-		if err != nil || (!u.SystemAdmin && o.Owner != u.ID) || in.Enabled == nil {
-			return nil, management.ErrDenied
-		}
-		if *in.Enabled {
-			d, err := s.Catalog.GetContext(ctx, in.DatabaseID)
-			if err != nil || !d.MCPEnabled {
-				return nil, errors.New("请先开启数据源 MCP")
-			}
-			p, err := s.Management.ResolveAuth(ctx, "DATABASE", d.ID)
-			if err != nil || p.SpaceProfile(d.ID) != in.ID {
-				return nil, errors.New("认证配置已变更，请刷新")
-			}
-		}
-		return nil, s.Management.PublishSpaceAuth(ctx, o.ID, in.DatabaseID, in.ID, *in.Enabled)
 	case "organization_settings":
 		return s.organizationSettings(ctx, u, in.OrganizationID)
 	case "add_member", "remove_member", "transfer_organization":
@@ -333,6 +300,19 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			}
 		}
 		return s.Management.PlatformOIDC(ctx)
+	case "list_database_auth_providers":
+		if !ownsDB() && !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		providers, err := s.Management.GlobalAuthProviders(ctx)
+		if err != nil {
+			return nil, err
+		}
+		choices := make([]management.AuthProvider, 0, len(providers))
+		for _, p := range providers {
+			choices = append(choices, management.AuthProvider{ID: p.ID, Name: p.Name, Type: p.Type, Enabled: p.Enabled})
+		}
+		return choices, nil
 	case "get_auth_config", "save_auth_config":
 		if !u.SystemAdmin {
 			return nil, management.ErrDenied
@@ -421,7 +401,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			return nil, s.Management.ResetPassword(ctx, in.UserID, in.Password)
 		}
 	case "rotate_database_api_key", "revoke_database_api_key":
-		if !u.SystemAdmin {
+		if !u.SystemAdmin && !ownsDB() {
 			return nil, management.ErrDenied
 		}
 		if e := require("mcp.write"); e != nil {
@@ -579,7 +559,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			}
 			if old.Connection.Host != next.Host || old.Connection.Port != next.Port || old.Connection.TLSMode != next.TLSMode || old.Connection.Username != next.Username {
 				if in.Password == "" || old.WriteConnection != nil {
-					return nil, errors.New("变更连接目标需重新输入密码，含独立写连接时由系统管理员处理")
+					return nil, errors.New("变更连接目标需重新输入密码；如有独立写连接，请先移除写连接再修改")
 				}
 			}
 		}
@@ -593,7 +573,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		return map[string]bool{"removed": true}, nil
 	case "edit_sqlite_schema":
-		if !u.SystemAdmin {
+		if !u.SystemAdmin && !ownsDB() {
 			return nil, management.ErrDenied
 		}
 		if e := s.Catalog.EditSchema(ctx, in.DatabaseID, in.SQL); e != nil {
@@ -653,7 +633,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 				d.Documentation = in.Database.Documentation
 			}
 			if in.Database.DDLEnabled != nil {
-				if !u.SystemAdmin {
+				if !u.SystemAdmin && !ownsDB() {
 					return nil, management.ErrDenied
 				}
 				if d.Driver != "sqlite" {
@@ -825,7 +805,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if e != nil {
 			return nil, e
 		}
-		if !reflect.DeepEqual(old.DDLEnabled, in.Database.DDLEnabled) && !u.SystemAdmin {
+		if !reflect.DeepEqual(old.DDLEnabled, in.Database.DDLEnabled) && !u.SystemAdmin && !ownsDB() {
 			return nil, management.ErrDenied
 		}
 		_, maskingChanged, maskErr := catalog.MergeColumnMasking(old.Discovery, in.Database.Discovery)
@@ -850,7 +830,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 				return nil, e
 			}
 		}
-		if !reflect.DeepEqual(old.Authentication, in.Database.Authentication) && !u.SystemAdmin {
+		if !reflect.DeepEqual(old.Authentication, in.Database.Authentication) && !u.SystemAdmin && (!ownsDB() || (in.Database.Authentication != nil && in.Database.Authentication.Provider != nil && in.Database.Authentication.Provider.SecretEnv != "")) {
 			return nil, management.ErrDenied
 		}
 		if !reflect.DeepEqual(old.QueryTimeoutSeconds, in.Database.QueryTimeoutSeconds) || !reflect.DeepEqual(old.ConnectTimeoutSeconds, in.Database.ConnectTimeoutSeconds) || old.Name != in.Database.Name || !reflect.DeepEqual(old.Description, in.Database.Description) || !reflect.DeepEqual(old.Documentation, in.Database.Documentation) || !reflect.DeepEqual(old.Connection, in.Database.Connection) || !reflect.DeepEqual(old.SQLExamples, in.Database.SQLExamples) {
@@ -1083,7 +1063,7 @@ func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) Database
 	u, _ := guard.User(ctx)
 	g, _ := s.Management.Grant(ctx, u.ID, d.ID)
 	p := g.Permissions
-	if u.SystemAdmin {
+	if u.SystemAdmin || s.Management.OwnsSource(ctx, u.ID, d.ID) {
 		p = management.Permissions
 	}
 	if p == nil {

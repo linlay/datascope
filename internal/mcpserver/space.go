@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"database/sql"
 	"datascope-server/internal/audit"
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/guard"
@@ -47,32 +48,34 @@ func spaceToolAllowed(a management.BusinessAccount, d *catalog.Database, tool st
 
 // A configured space has exactly one authentication path. A legacy profile
 // URL cannot bypass the space policy, even with a formerly valid credential.
-func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, rest, base string) bool {
+func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, rest, base string) {
 	org, _, profile := strings.Cut(rest, "/")
+	if profile || org == "" {
+		http.NotFound(w, r)
+		return
+	}
 	p, err := c.Management.SpaceAuthentication(r.Context(), org)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
 		http.Error(w, "无法读取空间认证配置", 503)
-		return true
+		return
 	}
-	if p == nil {
-		return false
-	}
+
 	w.Header().Set("Cache-Control", "private, no-store")
-	if profile {
-		http.NotFound(w, r)
-		return true
-	}
 	resource := strings.TrimRight(base, "/") + "/spaces/" + org
 	u, _ := url.Parse(resource)
 	metadata := u.Scheme + "://" + u.Host + "/.well-known/oauth-protected-resource" + u.Path
 	if strings.HasPrefix(r.URL.Path, "/.well-known/") {
 		if p.Mode != "OAUTH" {
 			http.NotFound(w, r)
-			return true
+			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"resource": resource, "authorization_servers": []string{p.Issuer}, "bearer_methods_supported": []string{"header"}})
-		return true
+		return
 	}
 	fields := strings.Fields(r.Header.Get("Authorization"))
 	var token string
@@ -90,48 +93,16 @@ func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Cat
 			w.Header().Set("WWW-Authenticate", `Bearer realm="DataScope"`)
 		}
 		http.Error(w, "空间认证失败", 401)
-		return true
+		return
 	}
 	if err != nil {
 		http.Error(w, "无法读取空间授权", 503)
-		return true
+		return
 	}
 	serveSpaceAccounts(w, r, c, opts, accounts)
-	return true
+	return
 }
 
-func serveSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, org string) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
-		http.Error(w, "需要空间业务 Token", 401)
-		return
-	}
-	ctx := r.Context()
-	var grants []management.BusinessAccount
-	var err error
-	if management.IsDirectoryToken(token) {
-		grants, err = c.Management.DirectoryTokenGrants(ctx, org, token)
-	} else {
-		var id int64
-		id, err = c.Management.SpacePrincipal(ctx, org, token)
-		if err == nil {
-			grants, err = c.Management.SpaceSourceGrants(ctx, org, id)
-		}
-	}
-	if err != nil {
-		http.Error(w, "空间凭据无效", 401)
-		return
-	}
-	local := grants[:0]
-	for _, grant := range grants {
-		p, e := c.Management.ResolveAuth(ctx, "DATABASE", grant.DatabaseID)
-		if e == nil && p.Local() {
-			local = append(local, grant)
-		}
-	}
-	serveSpaceAccounts(w, r, c, opts, local)
-}
 func serveSpaceAccounts(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, grants []management.BusinessAccount) {
 	ctx := r.Context()
 	opts.Catalog = c

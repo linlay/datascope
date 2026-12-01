@@ -70,9 +70,6 @@ func setupRealms(t *testing.T) *realmEnv {
 		if r == adminResource {
 			return "", nil
 		}
-		if id, ok := f.c.SpaceRealmForResource(resource, r); ok {
-			return id, nil
-		}
 		for _, id := range []string{"default", "second"} {
 			if r == resource+"/"+id {
 				return id, nil
@@ -182,12 +179,32 @@ func employeeResourceTokens(t *testing.T, env *realmEnv, database, password, res
 	result := map[string]string{"access": tokens["access_token"].(string), "refresh": tokens["refresh_token"].(string), "client": registration.ID}
 	return result, realm, exchange
 }
+func directoryTestToken(t *testing.T, f *fixture, db, username string) string {
+	t.Helper()
+	org, err := f.m.SourceOrganization(f.ctx, db)
+	must(t, err)
+	if !f.m.Member(f.ctx, org, f.reader.ID) {
+		must(t, f.m.ChangeMember(f.ctx, org, f.admin, f.reader.Username, "add_member"))
+	}
+	a, err := f.m.BusinessAccount(f.ctx, db, username)
+	must(t, err)
+	var perms []string
+	for _, p := range a.Permissions {
+		if p == "action" {
+			p = "action.execute"
+		}
+		perms = append(perms, p)
+	}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: f.reader.ID, DatabaseID: db, BusinessUserID: a.BusinessUserID, Permissions: perms}))
+	token, err := f.m.IssueDirectoryToken(f.ctx, org, f.reader, "MCP client", 3600)
+	must(t, err)
+	return token
+}
 func spaceSession(t *testing.T, env *realmEnv, database string) *mcp.ClientSession {
 	t.Helper()
 	org, err := env.f.m.SourceOrganization(env.f.ctx, database)
 	must(t, err)
-	token, err := env.f.m.SpaceLogin(env.f.ctx, org, "E0001", "employee-"+database+"-password", 3600)
-	must(t, err)
+	token := directoryTestToken(t, env.f, database, "E0001")
 	return connectMCP(t, env.resource+"/spaces/"+org, token)
 }
 
@@ -204,7 +221,7 @@ func TestIndependentSpaceAccounts(t *testing.T) {
 	}
 	org, err := env.f.m.SourceOrganization(env.f.ctx, "second")
 	must(t, err)
-	if _, err = env.f.m.SpaceLogin(env.f.ctx, org, "E0001", "employee-default-password", 3600); err == nil {
+	if _, err = env.f.m.DirectoryTokenGrants(env.f.ctx, org, directoryTestToken(t, env.f, "default", "E0001")); err == nil {
 		t.Fatal("credentials crossed spaces")
 	}
 }

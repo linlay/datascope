@@ -26,6 +26,7 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
  const saveModalProps = useSaveModalProps();
  const t = useI18n();
  const { user } = useAuth();
+ const canManage = user.system_admin || !!db.can_remove;
  const [optionsOpen, setOptionsOpen] = useState(false);
  const [issuedKey,setIssuedKey]=useState('');
  const [busy, setBusy] = useState(false);
@@ -44,7 +45,7 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
  const enterprise = selectedProvider?.type === 'ENTERPRISE_OAUTH' || selectedProvider?.type === 'ENTERPRISE_ACCOUNT_API';
  const dirty = !!draft;
  const savedLocal = ['DEMO_OAUTH', 'BUSINESS_ACCOUNT'].includes(db.access?.provider.type || '');
- useEffect(() => { if (!user.system_admin) return; let live = true; managementCall<AuthConfig>('get_auth_config').then(cfg => { if (live) setProviders(cfg.providers); }).catch(e => { if (live) setError(e.message); }); return () => { live = false; }; }, [user.system_admin, db.id]);
+ useEffect(() => { if (!canManage) return; let live = true; managementCall<AuthProvider[]>('list_database_auth_providers',{database_id:db.id}).then(rows => { if (live) setProviders(rows); }).catch(e => { if (live) setError(e.message); }); return () => { live = false; }; }, [canManage, db.id]);
  useEffect(() => { setDraft(undefined); setOptionsOpen(false); setError(''); }, [db.id, db.revision]);
  useEffect(()=>setIssuedKey(''),[db.id]);
  const newProvider = (nextMode: AuthPolicy['mode'], type = nextMode === 'OAUTH' ? 'DEMO_OAUTH' : providerTypes(nextMode)[0]): AuthProvider => ({ id: 'database-provider', name: db.name + '业务认证', type, enabled: true, subject_claim: 'sub', business_id_claim: 'employee_id' });
@@ -72,8 +73,8 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
      if (!selectedProvider?.[key]?.trim()) throw new Error(t('{0}不能为空', { '0': t(label) }));
     }
    }
-   if (mode === 'ONEID') for (const [key, label] of oneIDFields) { if (!selectedProvider?.[key]?.trim()) throw new Error(t('{0}不能为空', { '0': t(label) })); }
-   if (mode === 'ONEID' && (!selectedProvider?.jwks_url?.trim() === !selectedProvider?.public_key_pem?.trim())) throw new Error(t('JWKS 地址与 PEM 公钥必须且只能配置一种'));
+   if (source === 'DATABASE' && mode === 'ONEID') for (const [key, label] of oneIDFields) { if (!selectedProvider?.[key]?.trim()) throw new Error(t('{0}不能为空', { '0': t(label) })); }
+   if (source === 'DATABASE' && mode === 'ONEID' && (!selectedProvider?.jwks_url?.trim() === !selectedProvider?.public_key_pem?.trim())) throw new Error(t('JWKS 地址与 PEM 公钥必须且只能配置一种'));
    if (mode === 'TOKEN' && !selected.business_user_id) throw new Error(t('请填写正整数业务身份'));
    setBusy(true); setError('');
    await databases.save({ ...db, authentication: { ...current, source: mode === 'NONE' ? 'GLOBAL' : source, provider: source === 'DATABASE' && mode !== 'NONE' ? current.provider : undefined, access: { ...selected, id: 'database-auth', name: '本库业务认证' } } });
@@ -103,46 +104,46 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
  return <>
   <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
    <Card className="database-authentication-card" title={t('业务认证')} extra={<Space wrap>
-    {user.system_admin && <><Button disabled={!dirty || busy} onClick={() => { setDraft(undefined); setError(''); }}>{t('取消')}</Button><SaveButton type="primary" loading={busy} disabled={!dirty || mode !== 'NONE' && !selectedProvider?.enabled} onClick={() => void saveMode()} /></>}
+    {canManage && <><Button disabled={!dirty || busy} onClick={() => { setDraft(undefined); setError(''); }}>{t('取消')}</Button><SaveButton type="primary" loading={busy} disabled={!dirty || mode !== 'NONE' && !selectedProvider?.enabled} onClick={() => void saveMode()} /></>}
     {db.access?.policy.mode === 'OAUTH' && db.access.provider.type === 'ENTERPRISE_OAUTH' && <Tooltip title={metadataURL}><Typography.Link href={metadataURL} target="_blank" rel="noreferrer" aria-label={t('已生效的发现地址')}>{t('发现地址')} <ExportOutlined /></Typography.Link></Tooltip>}
    </Space>}>
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
      {error && !optionsOpen && <Alert type="error" showIcon title={error} />}
-     <Radio.Group aria-label={t('认证方式')} value={displayMode} disabled={!user.system_admin || busy} onChange={e => changeMode(e.target.value)} options={[{ value: 'NONE', label: t('无需认证（none）') }, { value: 'OAUTH', label: t('SSO / MCP OAuth（mcp）') }, { value: 'ONEID', label: t('企业 OneID（oneid）') }, { value: 'TOKEN', label: 'Token / API Key（token）' }]} />
+     <Radio.Group aria-label={t('认证方式')} value={displayMode} disabled={!canManage || busy} onChange={e => changeMode(e.target.value)} options={[{ value: 'NONE', label: t('无需认证（none）') }, { value: 'OAUTH', label: t('SSO / MCP OAuth（mcp）') }, { value: 'ONEID', label: t('企业 OneID（oneid）') }, { value: 'TOKEN', label: 'Token / API Key（token）' }]} />
      {mode !== 'NONE' && <>
-      <Space wrap><Typography.Text>{t('配置来源')}</Typography.Text><Radio.Group aria-label={t('配置来源')} value={source} disabled={!user.system_admin || busy} onChange={e => changeSource(e.target.value)} options={[{ value: 'GLOBAL', label: t('使用全局提供方') }, { value: 'DATABASE', label: t('本库独立配置') }]} /></Space>
+      <Space wrap><Typography.Text>{t('配置来源')}</Typography.Text><Radio.Group aria-label={t('配置来源')} value={source} disabled={!canManage || busy} onChange={e => changeSource(e.target.value)} options={[{ value: 'GLOBAL', label: t('使用全局提供方') }, { value: 'DATABASE', label: t('本库独立配置') }]} /></Space>
       {source === 'GLOBAL' ? <Space wrap>
        <Typography.Text>{t('认证提供方')}</Typography.Text>
-       <Select aria-label={t('认证提供方')} style={{ width: 280, maxWidth: '100%' }} disabled={!user.system_admin || busy} value={selected.provider_id} options={user.system_admin ? available.map(p => ({ value: p.id, label: `${p.name} · ${t(providerLabel(p.type))}` })) : [{ value: selected.provider_id, label: db.access?.provider.name }]} onChange={provider_id => { const p = providers.find(p => p.id === provider_id); patchPolicy({ provider_id, mode: p ? providerMode(p.type) : mode }); }} />
+       <Select aria-label={t('认证提供方')} style={{ width: 280, maxWidth: '100%' }} disabled={!canManage || busy} value={selected.provider_id} options={canManage ? available.map(p => ({ value: p.id, label: `${p.name} · ${t(providerLabel(p.type))}` })) : [{ value: selected.provider_id, label: db.access?.provider.name }]} onChange={provider_id => { const p = providers.find(p => p.id === provider_id); patchPolicy({ provider_id, mode: p ? providerMode(p.type) : mode }); }} />
        {oneIDHelp}
       </Space> : <>
-       <Space wrap><Typography.Text>{t('认证服务')}</Typography.Text><Select aria-label={t('认证服务')} style={{ width: 280, maxWidth: '100%' }} disabled={!user.system_admin || busy} value={selectedProvider?.type} options={providerTypes(displayMode).map(type => ({ value: type, label: t(providerLabel(type)) }))} onChange={type => { const provider = newProvider(displayMode, type); update({ provider, access: { ...selected, mode: providerMode(type), provider_id: provider.id } }); }} />{oneIDHelp}</Space>
-       {(mode === 'ONEID' || mode === 'TOKEN') && <Form layout="horizontal" labelAlign="left" labelWrap disabled={!user.system_admin || busy} className="configuration-form auth-connection-form">
+       <Space wrap><Typography.Text>{t('认证服务')}</Typography.Text><Select aria-label={t('认证服务')} style={{ width: 280, maxWidth: '100%' }} disabled={!canManage || busy} value={selectedProvider?.type} options={providerTypes(displayMode).map(type => ({ value: type, label: t(providerLabel(type)) }))} onChange={type => { const provider = newProvider(displayMode, type); update({ provider, access: { ...selected, mode: providerMode(type), provider_id: provider.id } }); }} />{oneIDHelp}</Space>
+       {(mode === 'ONEID' || mode === 'TOKEN') && <Form layout="horizontal" labelAlign="left" labelWrap disabled={!canManage || busy} className="configuration-form auth-connection-form">
         {(mode === 'ONEID' ? oneIDFields : []).map(([key, label]) => <Form.Item key={key} label={<span className="configuration-label-text">{t(label)}</span>} required><Input aria-label={t(label)} value={selectedProvider?.[key] || ''} onChange={e => patchProvider({ [key]: e.target.value })} /></Form.Item>)}
-        {mode === 'ONEID' && <OneIDKeyInput jwksUrl={selectedProvider?.jwks_url} publicKeyPem={selectedProvider?.public_key_pem} disabled={!user.system_admin || busy} onChange={patchProvider} />}
+        {mode === 'ONEID' && <OneIDKeyInput jwksUrl={selectedProvider?.jwks_url} publicKeyPem={selectedProvider?.public_key_pem} disabled={!canManage || busy} onChange={patchProvider} />}
         {mode === 'TOKEN' && <Form.Item label={<span className="configuration-label-text">{t('API Key 请求头（留空使用 Bearer）')}</span>}><Input aria-label={t('API Key 请求头')} value={selectedProvider?.header_name || ''} onChange={e => patchProvider({ header_name: e.target.value })} placeholder="X-API-Key" /></Form.Item>}
         {mode === 'ONEID' && optionalFields.filter(([key]) => key !== 'secret_env').map(([key,label]) => <Form.Item key={key} label={<span className="configuration-label-text">{t(label)}</span>}><Input aria-label={t(label)} value={selectedProvider?.[key] || ''} onChange={e => patchProvider({ [key]: e.target.value })} /></Form.Item>)}
        </Form>}
-       {enterprise && <Form layout="horizontal" labelAlign="left" labelWrap disabled={!user.system_admin || busy} className="configuration-form auth-connection-form">
+       {enterprise && <Form layout="horizontal" labelAlign="left" labelWrap disabled={!canManage || busy} className="configuration-form auth-connection-form">
         <div className="auth-connection-fields">
          {(selectedProvider?.type === 'ENTERPRISE_OAUTH' ? oauthFields : accountFields).map(([key, label]) => <Form.Item key={key} label={<span className="configuration-label-text">{t(label)}</span>} required><Input aria-label={t(label)} value={selectedProvider?.[key] || ''} onChange={e => patchProvider({ [key]: e.target.value })} placeholder={key === 'client_id' ? 'datascope' : 'https://identity.example.com/…'} /></Form.Item>)}
-         {optionalFields.map(([key, label]) => <Form.Item key={key} label={<span className="configuration-label-text">{t(label)}</span>} tooltip={key === 'secret_env' ? t('填写服务端环境变量名，不在配置中保存密钥明文。') : key === 'business_id_claim' ? t('认证结果中直接用于 SQL 行权限的正整数员工编号字段。') : undefined}><Input aria-label={t(label)} value={selectedProvider?.[key] || ''} onChange={e => patchProvider({ [key]: e.target.value })} placeholder={key === 'secret_env' ? 'DATASCOPE_AUTH_ENTERPRISE_SECRET' : undefined} /></Form.Item>)}
+         {optionalFields.filter(([key])=>user.system_admin || key!=='secret_env').map(([key, label]) => <Form.Item key={key} label={<span className="configuration-label-text">{t(label)}</span>} tooltip={key === 'secret_env' ? t('填写服务端环境变量名，不在配置中保存密钥明文。') : key === 'business_id_claim' ? t('认证结果中直接用于 SQL 行权限的正整数员工编号字段。') : undefined}><Input aria-label={t(label)} value={selectedProvider?.[key] || ''} onChange={e => patchProvider({ [key]: e.target.value })} placeholder={key === 'secret_env' ? 'DATASCOPE_AUTH_ENTERPRISE_SECRET' : undefined} /></Form.Item>)}
         </div>
        </Form>}
       </>}
      </>}
      {mode === 'TOKEN' && <Space orientation="vertical">
       <Alert type="info" showIcon title={t('API Key 仅在生成时显示。保存本库配置后可生成或重置密钥；重置后旧密钥立即失效。')} />
-      {source==='DATABASE' && user.system_admin && <Space wrap>
+      {source==='DATABASE' && canManage && <Space wrap>
        <Button disabled={dirty||busy||db.access?.policy.mode!=='TOKEN'} loading={busy} onClick={()=>Modal.confirm({title:t('生成或重置 API Key'),content:t('旧 API Key 将立即失效，请同步更新连接器。'),onOk:()=>manageKey('rotate_database_api_key')})}>{t('生成或重置 API Key')}</Button>
        <Button danger disabled={dirty||busy||db.access?.policy.mode!=='TOKEN'} onClick={()=>Modal.confirm({title:t('撤销 API Key'),content:t('撤销后，该密钥不能继续访问本数据库。'),onOk:()=>manageKey('revoke_database_api_key')})}>{t('撤销 API Key')}</Button>
       </Space>}
      </Space>}
      {(mode === 'NONE' || !usesAccounts) && <Space wrap>
-      {(mode === 'NONE' || mode === 'TOKEN') && <><Typography.Text>{t(mode === 'TOKEN' ? 'Token 业务身份' : '匿名业务身份')}</Typography.Text><InputNumber aria-label={t(mode === 'TOKEN' ? 'Token 业务身份' : '匿名业务身份')} min={0} precision={0} disabled={!user.system_admin || busy} value={selected.business_user_id || 0} onChange={value => patchPolicy({ business_user_id: value || 0 })} /></>}
-      <Checkbox.Group disabled={!user.system_admin || busy} value={selected.permissions || []} options={[{ value: 'query', label: t('查询') }, { value: 'knowledge.read', label: t('知识查询') }, { value: 'raw_query', label: t('原始查询') }, { value: 'action', label: t('执行动作') }]} onChange={permissions => patchPolicy({ permissions: permissions as string[] })} />
+      {(mode === 'NONE' || mode === 'TOKEN') && <><Typography.Text>{t(mode === 'TOKEN' ? 'Token 业务身份' : '匿名业务身份')}</Typography.Text><InputNumber aria-label={t(mode === 'TOKEN' ? 'Token 业务身份' : '匿名业务身份')} min={0} precision={0} disabled={!canManage || busy} value={selected.business_user_id || 0} onChange={value => patchPolicy({ business_user_id: value || 0 })} /></>}
+      <Checkbox.Group disabled={!canManage || busy} value={selected.permissions || []} options={[{ value: 'query', label: t('查询') }, { value: 'knowledge.read', label: t('知识查询') }, { value: 'raw_query', label: t('原始查询') }, { value: 'action', label: t('执行动作') }]} onChange={permissions => patchPolicy({ permissions: permissions as string[] })} />
      </Space>}
-     {usesAccounts && user.system_admin && <Button disabled={busy || dirty || !savedLocal} onClick={openOptions}>{t('登录选项')}</Button>}
+     {usesAccounts && canManage && <Button disabled={busy || dirty || !savedLocal} onClick={openOptions}>{t('登录选项')}</Button>}
      {usesAccounts && db.mcp_enabled && <Button href={`#/business-login?space=${encodeURIComponent(db.organization_id || '')}`} target="_blank" rel="noreferrer">{t('登录并获取个人 Token')}</Button>}
     </Space>
    </Card>

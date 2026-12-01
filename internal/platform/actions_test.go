@@ -335,8 +335,7 @@ func TestActionMCPToolsAndLiveRevocation(t *testing.T) {
 	if res.IsError || !strings.Contains(string(raw), "done") {
 		t.Fatal(string(raw))
 	}
-	a.Permissions = nil
-	_, e = f.m.SaveBusinessAccount(f.ctx, a, "", a.AuthVersion)
+	e = f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{DatabaseID: "default", UserID: f.reader.ID})
 	must(t, e)
 	if res, e = session.CallTool(context.Background(), &mcp.CallToolParams{Name: "describe_action", Arguments: map[string]any{}}); e == nil && !res.IsError {
 		t.Fatal("revoked action still callable")

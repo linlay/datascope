@@ -38,30 +38,24 @@ func (s *Service) checkSpaceAccess(ctx context.Context, in Input) ([]string, err
 	if !d.MCPEnabled {
 		return append(notes, "数据源未开启 MCP"), nil
 	}
-	if cfg == nil {
-		p, err := s.Management.ResolveAuth(ctx, "DATABASE", d.ID)
+	switch cfg.Mode {
+	case "NONE", "TOKEN":
+		return append(notes, "此入口使用专用服务身份，请查看该身份的逐库授权"), nil
+	case "ONEID", "OAUTH":
+		var ok bool
+		err = s.Management.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM OIDC_ACCOUNT WHERE USER_ID_=? AND ISSUER_=?)", u.ID, cfg.Issuer).Scan(&ok)
 		if err != nil {
 			return nil, err
 		}
-		if !p.Local() {
-			return append(notes, "兼容入口仅对个人 Token 开放本地账号模式的数据源"), nil
-		}
-	} else {
-		switch cfg.Mode {
-		case "NONE", "TOKEN":
-			return append(notes, "此入口使用专用服务身份，请查看该身份的逐库授权"), nil
-		case "ONEID", "OAUTH":
-			var ok bool
-			err = s.Management.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM OIDC_ACCOUNT WHERE USER_ID_=? AND ISSUER_=?)", u.ID, cfg.Issuer).Scan(&ok)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return append(notes, "账号来源或签发方与空间配置不匹配"), nil
-			}
+		if !ok {
+			return append(notes, "账号来源或签发方与空间配置不匹配"), nil
 		}
 	}
 	g, err := s.Management.Grant(ctx, u.ID, d.ID)
+	if s.Management.OwnsSource(ctx, u.ID, d.ID) && (err == nil || errors.Is(err, sql.ErrNoRows)) {
+		g.Permissions = management.Permissions
+		err = nil
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return append(notes, "没有该数据源的显式授权"), nil
 	}
@@ -73,7 +67,7 @@ func (s *Service) checkSpaceAccess(ctx context.Context, in Input) ([]string, err
 		return append(notes, "已有授权未包含查询、知识读取或动作执行权限"), nil
 	}
 	row := g.BusinessUserID
-	if cfg != nil && (cfg.Mode == "ONEID" || cfg.Mode == "OAUTH") {
+	if cfg.Mode == "ONEID" || cfg.Mode == "OAUTH" {
 		if in.BusinessUserID <= 0 {
 			return append(notes, fmt.Sprintf("已获业务权限 %v。请填写令牌中的业务身份编号以核对行权限（授权编号 %d）", permissions, row)), nil
 		}

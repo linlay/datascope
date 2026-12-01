@@ -2,13 +2,11 @@ package management
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
-	"time"
 )
 
 // BusinessAccount is a space identity projected onto a single source grant.
@@ -83,9 +81,6 @@ func (s *Store) SaveSpaceAccount(ctx context.Context, org string, a SpaceAccount
 	return s.Change(ctx, "space_account.save", "", map[string]any{"organization_id": org, "username": a.Username, "active": a.Active}, func(tx *sql.Tx) error {
 		id, err := saveSpaceAccount(ctx, tx, org, a, password)
 		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM SPACE_TOKEN WHERE ACCOUNT_=?", id); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE SPACE_SOURCE_GRANT SET VERSION_=VERSION_+1 WHERE ACCOUNT_=?", id)
@@ -234,31 +229,4 @@ func (s *Store) SaveBusinessAccount(ctx context.Context, a BusinessAccount, pass
 	}
 
 	return s.BusinessAccount(ctx, a.DatabaseID, a.Username)
-}
-
-func (s *Store) SpaceLogin(ctx context.Context, org, username, password string, seconds int64) (string, error) {
-	var id, revision int64
-	var hash string
-	err := s.DB.QueryRowContext(ctx, "SELECT ID_,VERSION_,HASH_ FROM SPACE_ACCOUNT WHERE ORG_=? AND USERNAME_=? AND ACTIVE_=1", org, username).Scan(&id, &revision, &hash)
-	if err != nil || !verify(password, hash) {
-		return "", ErrDenied
-	}
-	if seconds != 0 && (seconds < 60 || seconds > 31536000) {
-		return "", errors.New("无效的令牌期限")
-	}
-	var expires int64
-	if seconds != 0 {
-		expires = time.Now().Unix() + seconds
-	}
-	token := rand.Text()
-	if _, err = s.DB.ExecContext(ctx, "DELETE FROM SPACE_TOKEN WHERE EXPIRES_>0 AND EXPIRES_<=unixepoch()"); err != nil {
-		return "", err
-	}
-	_, err = s.DB.ExecContext(ctx, "INSERT INTO SPACE_TOKEN VALUES(?,?,?,?)", tokenHash(token), id, revision, expires)
-	return token, err
-}
-func (s *Store) SpacePrincipal(ctx context.Context, org, token string) (int64, error) {
-	var id int64
-	err := s.DB.QueryRowContext(ctx, "SELECT A.ID_ FROM SPACE_ACCOUNT A JOIN SPACE_TOKEN T ON T.ACCOUNT_=A.ID_ AND T.VERSION_=A.VERSION_ WHERE T.HASH_=? AND A.ORG_=? AND A.ACTIVE_=1 AND (T.EXPIRES_=0 OR T.EXPIRES_>unixepoch())", tokenHash(token), org).Scan(&id)
-	return id, err
 }

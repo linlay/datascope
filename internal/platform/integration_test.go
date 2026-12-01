@@ -512,6 +512,7 @@ func TestOAuthMCPManagementKnowledgeAndLiveRevocation(t *testing.T) {
 	if res.StatusCode != 401 {
 		t.Fatalf("audience cross-use %d", res.StatusCode)
 	}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{DatabaseID: "default", UserID: f.reader.ID}))
 	account.Permissions = []string{}
 	_, e = f.m.SaveBusinessAccount(f.ctx, account, "", account.AuthVersion)
 	must(t, e)

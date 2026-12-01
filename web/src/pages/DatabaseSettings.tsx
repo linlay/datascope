@@ -63,7 +63,7 @@ export function DatabaseSettings({ db, onSaved, onRemoved,onPermissions }: { db?
         <Tag aria-label={t('数据库类型')}><Space size={6}><DatabaseIcon driver={db.driver}/>{t(driverLabels[db.driver] || db.driver)}</Space></Tag>
         {db.driver==='sqlite'&&<Space wrap>
          <Typography.Text>{t('打开 DDL 管理')}</Typography.Text>
-         <Switch aria-label={t('打开 DDL 管理')} checked={!!db.ddl_enabled} loading={busy} disabled={!user.system_admin} onChange={enabled=>void run(()=>managementCall('update_database',{database_id:db.id,database:{id:db.id,revision:db.revision,ddl_enabled:enabled}}),t('DDL 管理设置已保存'))}/>
+         <Switch aria-label={t('打开 DDL 管理')} checked={!!db.ddl_enabled} loading={busy} disabled={!user.system_admin && !db.can_remove} onChange={enabled=>void run(()=>managementCall('update_database',{database_id:db.id,database:{id:db.id,revision:db.revision,ddl_enabled:enabled}}),t('DDL 管理设置已保存'))}/>
          {db.ddl_enabled&&<Button onClick={()=>navigate('ddl')}>{t('进入 DDL 管理')}</Button>}
         </Space>}
        </div>

@@ -128,20 +128,13 @@ func TestOrganizationSourceLifecycle(t *testing.T) {
 	must(t, err)
 	_, err = f.app.Call(ctx, "list_database_grants", application.Input{DatabaseID: db.ID})
 	must(t, err)
-	for _, action := range []string{"list_business_accounts", "list_database_grants"} {
-		target := db.ID
-		if action == "list_database_grants" {
-			target = "default"
-		}
-		_, e := f.app.Call(ctx, action, application.Input{DatabaseID: target})
-		if !errors.Is(e, management.ErrDenied) {
-			t.Fatalf("%s unexpectedly accessible: %v", action, e)
-		}
+	_, err = f.app.Call(ctx, "list_business_accounts", application.Input{DatabaseID: db.ID})
+	must(t, err)
+	if _, err = f.app.Call(ctx, "list_database_grants", application.Input{DatabaseID: "default"}); !errors.Is(err, management.ErrDenied) {
+		t.Fatal("owner accessed foreign grants")
 	}
 	_, err = f.app.Call(ctx, "grant_database_permissions", application.Input{DatabaseID: db.ID, UserID: f.reader.ID, Permissions: []string{"source.write"}})
-	if !errors.Is(err, management.ErrDenied) {
-		t.Fatal("owner delegated platform-controlled capability")
-	}
+	must(t, err)
 	_, err = f.app.Call(ctx, "grant_database_permissions", application.Input{DatabaseID: db.ID, UserID: f.reader.ID, Permissions: []string{"config.read"}})
 	must(t, err)
 	_, err = f.app.Call(ctx, "remove_database", application.Input{DatabaseID: db.ID})

@@ -29,7 +29,7 @@ func (s *Service) CloneConfiguration(ctx context.Context, in Input, commit bool)
 		permissions := []string{}
 		if scope.Authentication {
 			u, _ := guard.User(ctx)
-			if !u.SystemAdmin {
+			if !u.SystemAdmin && !(s.Management.OwnsSource(ctx, u.ID, in.DatabaseID) && s.Management.OwnsSource(ctx, u.ID, in.Clone.SourceDatabaseID)) {
 				return management.ErrDenied
 			}
 		}
