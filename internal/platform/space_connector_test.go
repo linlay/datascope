@@ -160,6 +160,15 @@ func TestPublishedSpaceProfiles(t *testing.T) {
 	second.ID = "second"
 	second.Name = "Second"
 	second.MCPPath = "second"
+	secondAuth := *original.Authentication
+	secondProvider := *secondAuth.Provider
+	secondProvider.ID = "second-oneid"
+	secondProvider.Name = "Second database business authentication"
+	secondPolicy := *secondAuth.Access
+	secondPolicy.ProviderID = secondProvider.ID
+	secondAuth.Provider = &secondProvider
+	secondAuth.Access = &secondPolicy
+	second.Authentication = &secondAuth
 	created, err := f.c.Create(f.ctx, second, "")
 	must(t, err)
 	created.MCPEnabled = true

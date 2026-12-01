@@ -77,7 +77,7 @@ func (s *Service) organizationSettings(ctx context.Context, u management.User, i
 			continue
 		}
 		key := p.SpaceProfile(src.ID)
-		options = append(options, option{src.ID, key, p.Policy.Mode, p.Provider.Name, p.Provider.HeaderName, published[src.ID] == key})
+		options = append(options, option{src.ID, key, p.Policy.Mode, p.Provider.Name, p.Provider.HeaderName, p.MatchesSpacePublication(src.ID, published[src.ID], key)})
 	}
 	return map[string]any{"connector_options": options, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
 }

@@ -6,11 +6,43 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // SpaceProfile groups sources that trust the same credential provider. Database
 // account tokens, local OAuth realms and generated API keys are database-bound.
 func (p ResolvedAuth) SpaceProfile(source string) string {
+	if p.Policy.Mode == "ONEID" && p.Provider.Type == "ONEID" {
+		provider := p.Provider
+		subject, business := provider.SubjectClaim, provider.BusinessIDClaim
+		if subject == "" {
+			subject = "sub"
+		}
+		if business == "" {
+			business = "employee_id"
+		}
+		username := provider.UsernameClaim
+		if username == "" {
+			username = subject
+		}
+		pem := strings.TrimSpace(strings.ReplaceAll(provider.PublicKeyPEM, "\r\n", "\n"))
+		raw, _ := json.Marshal([]string{"ONEID", provider.Issuer, provider.Audience, provider.JWKSURL, pem, subject, username, business})
+		return fmt.Sprintf("%x", sha256.Sum256(raw))
+	}
+	return p.providerSpaceProfile(source)
+}
+
+// Accept an existing OneID publication under both its saved URL and the
+// shared URL, provided the published trust configuration still matches.
+func (p ResolvedAuth) MatchesSpacePublication(source, saved, requested string) bool {
+	key := p.SpaceProfile(source)
+	if saved == key {
+		return requested == key
+	}
+	return p.Policy.Mode == "ONEID" && saved == p.providerSpaceProfile(source) && (requested == key || requested == saved)
+}
+
+func (p ResolvedAuth) providerSpaceProfile(source string) string {
 	realm := ""
 	if p.Policy.Mode == "ACCOUNT" || p.Provider.Type == "DEMO_OAUTH" || p.Policy.Mode == "TOKEN" && p.Provider.SecretEnv == "" {
 		realm = source

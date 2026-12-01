@@ -29,15 +29,12 @@ func serveSpaceProfile(w http.ResponseWriter, r *http.Request, c *catalog.Catalo
 	ids := []string{}
 	policies := map[string]management.ResolvedAuth{}
 	for id, saved := range published {
-		if saved != key {
-			continue
-		}
 		d, e := c.GetContext(ctx, id)
 		if e != nil || !d.MCPEnabled {
 			continue
 		}
 		p, e := c.Management.ResolveAuth(ctx, "DATABASE", id)
-		if e != nil || p.SpaceProfile(id) != key {
+		if e != nil || !p.MatchesSpacePublication(id, saved, key) {
 			continue
 		}
 		ids = append(ids, id)
