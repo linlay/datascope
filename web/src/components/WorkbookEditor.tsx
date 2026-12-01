@@ -27,7 +27,7 @@ function loadEditor(url: string): Promise<EditorApi> {
   return scriptLoad;
 }
 
-export function WorkbookEditor({ id, onError }: { id: string; onError: (message: string) => void }) {
+export function WorkbookEditor({ id, onError, database = false }: { id: string; database?: boolean; onError: (message: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let closed = false;
@@ -35,7 +35,7 @@ export function WorkbookEditor({ id, onError }: { id: string; onError: (message:
     async function open() {
       const { documentServerApiUrl, sessionId, ...config } = await platformRequest<{
         documentServerApiUrl: string; sessionId: string; token: string;
-      }>('/api/personal-files/' + encodeURIComponent(id) + '/editor-config', { method: 'POST' });
+      }>(database ? '/api/databases/'+encodeURIComponent(id)+'/workbook/editor-config' : '/api/personal-files/' + encodeURIComponent(id) + '/editor-config', { method: 'POST' });
       if (closed) return;
       const api = await loadEditor(documentServerApiUrl);
       if (closed || !host.current) return;
@@ -48,6 +48,6 @@ export function WorkbookEditor({ id, onError }: { id: string; onError: (message:
     }
     open().catch(error => { if (!closed) onError(error.message); });
     return () => { closed = true; editor?.destroyEditor(); };
-  }, [id, onError]);
+  }, [id, database, onError]);
   return <div ref={host} className="personal-sheet-host" />;
 }

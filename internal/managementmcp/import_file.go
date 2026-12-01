@@ -17,8 +17,8 @@ func decodeFileImport(args map[string]json.RawMessage) (application.Input, error
 	if err := json.Unmarshal(args["name"], &name); err != nil || strings.TrimSpace(name) == "" {
 		return application.Input{}, errors.New("需要数据源名称 name")
 	}
-	if err := json.Unmarshal(args["format"], &format); err != nil || (format != "csv" && format != "sqlite") {
-		return application.Input{}, errors.New("format 必须为 csv 或 sqlite")
+	if err := json.Unmarshal(args["format"], &format); err != nil || !catalog.SupportsImportFormat(format) {
+		return application.Input{}, errors.New("format 必须为 " + strings.Join(catalog.ImportFormats, ", "))
 	}
 	if err := json.Unmarshal(args["content_base64"], &content); err != nil || content == "" {
 		return application.Input{}, errors.New("content_base64 需要非空的标准 Base64 文件内容")

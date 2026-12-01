@@ -100,7 +100,7 @@ func (o *workbookOffice) workbooks(w http.ResponseWriter, r *http.Request, user 
 	if tail == "" {
 		switch r.Method {
 		case http.MethodGet:
-			rows, err := o.store.DB.QueryContext(ctx, "SELECT ID_,TITLE_,UPDATED_,REVISION_ FROM PERSONAL_WORKBOOK WHERE ORG_=? ORDER BY UPDATED_ DESC,ID_", org)
+			rows, err := o.store.DB.QueryContext(ctx, "SELECT ID_,TITLE_,UPDATED_,REVISION_ FROM PERSONAL_WORKBOOK WHERE ORG_=? AND ID_ NOT LIKE 'source-%' ORDER BY UPDATED_ DESC,ID_", org)
 			if err != nil {
 				return err
 			}
@@ -119,7 +119,7 @@ func (o *workbookOffice) workbooks(w http.ResponseWriter, r *http.Request, user 
 			writeJSON(w, 200, map[string]any{"items": items})
 			return nil
 		case http.MethodPost, http.MethodPut:
-			if !o.ready() {
+			if r.Method == http.MethodPost && !o.ready() {
 				return hubStatus{503, "在线编辑服务配置不完整"}
 			}
 			name := strings.TrimSpace(r.URL.Query().Get("name"))
@@ -149,7 +149,10 @@ func (o *workbookOffice) workbooks(w http.ResponseWriter, r *http.Request, user 
 			if err != nil {
 				return err
 			}
-			writeJSON(w, 201, file)
+			writeJSON(w, 201, struct {
+				workbookInfo
+				EditorConfigured bool `json:"editorConfigured"`
+			}{file, o.ready()})
 			return nil
 		default:
 			return hubStatus{405, "请求方式无效"}
@@ -160,7 +163,7 @@ func (o *workbookOffice) workbooks(w http.ResponseWriter, r *http.Request, user 
 		return hubStatus{404, "找不到文件"}
 	}
 	var file workbookInfo
-	err = o.store.DB.QueryRowContext(ctx, "SELECT ID_,TITLE_,UPDATED_,REVISION_,GENERATION_ FROM PERSONAL_WORKBOOK WHERE ID_=? AND ORG_=?", parts[0], org).Scan(&file.ID, &file.Title, &file.Updated, &file.Revision, &file.Generation)
+	err = o.store.DB.QueryRowContext(ctx, "SELECT ID_,TITLE_,UPDATED_,REVISION_,GENERATION_ FROM PERSONAL_WORKBOOK WHERE ID_=? AND ORG_=? AND ID_ NOT LIKE 'source-%'", parts[0], org).Scan(&file.ID, &file.Title, &file.Updated, &file.Revision, &file.Generation)
 	if err != nil {
 		return err
 	}

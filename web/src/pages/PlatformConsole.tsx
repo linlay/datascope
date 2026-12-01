@@ -68,7 +68,7 @@ export function PlatformConsole({audit}:{audit:boolean}) {
     <button aria-current={audit?'page':undefined} onClick={()=>navigate('platform-audit')}><HistoryOutlined/>{t('操作日志')}</button>
     <Dropdown trigger={['click']} menu={{items:[{key:'users',label:t('用户管理')},{key:'auth',label:t('认证配置')},{key:'oidc',label:t('平台 OIDC 登录')},{key:'settings',label:t('系统设置')}],onClick:({key})=>setDialog(key as typeof dialog)}}><button><SettingOutlined/>{t('系统管理')} ▾</button></Dropdown>
    </nav>
-   <div className="platform-account">{user.document_hub_enabled&&<Button onClick={()=>navigate('files')}>{t('我的文件')}</Button>}<UserGuide/><div className="platform-identity"><span className="identity-avatar"><UserOutlined/></span><strong>{user.name||user.username}</strong><Button type="text" aria-label={t('退出')} title={t('退出')} icon={<LogoutOutlined/>} onClick={logout}/></div></div>
+   <div className="platform-account"><UserGuide/><div className="platform-identity"><span className="identity-avatar"><UserOutlined/></span><strong>{user.name||user.username}</strong><Button type="text" aria-label={t('退出')} title={t('退出')} icon={<LogoutOutlined/>} onClick={logout}/></div></div>
   </header>
   <Layout.Content className="platform-main">
    {error&&<Alert type="error" title={error} closable onClose={()=>setError('')}/>}

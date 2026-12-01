@@ -79,6 +79,14 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if strings.HasPrefix(id, "source-") {
+		var active bool
+		err = o.store.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SOURCE_WORKBOOK S JOIN SOURCE_REGISTRY R ON S.SOURCE_=R.DATABASE_ID_ WHERE S.BOOK_=? AND R.STATE_='ACTIVE')", id).Scan(&active)
+		if err != nil || !active {
+			reply(404)
+			return
+		}
+	}
 	if parts[2] == "file" && r.Method == http.MethodGet {
 		var data []byte
 		err = o.store.DB.QueryRowContext(ctx, "SELECT CONTENT_ FROM PERSONAL_WORKBOOK WHERE ID_=? AND GENERATION_=?", id, generation).Scan(&data)
@@ -104,7 +112,7 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 		reply(200)
 	case 4:
 		// No changes remain in the editor. The next open must get a fresh cache key.
-		_, err = o.store.DB.ExecContext(ctx, "UPDATE PERSONAL_WORKBOOK SET GENERATION_=GENERATION_+1 WHERE ID_=? AND GENERATION_=?", id, generation)
+		_, err = o.store.DB.ExecContext(ctx, "UPDATE main.PERSONAL_WORKBOOK SET GENERATION_=GENERATION_+1 WHERE ID_=? AND GENERATION_=?", id, generation)
 		if err != nil {
 			reply(500)
 			return
@@ -160,7 +168,7 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 	event := hex.EncodeToString(digest[:])
 	var active bool
 	err := o.store.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM PERSONAL_WORKBOOK WHERE ID_=? AND GENERATION_=?)
- AND NOT EXISTS(SELECT 1 FROM WORKBOOK_SAVE_EVENT WHERE BOOK_=? AND EVENT_=?)`, id, generation, id, event).Scan(&active)
+ AND NOT EXISTS(SELECT 1 FROM main.WORKBOOK_SAVE_EVENT WHERE BOOK_=? AND EVENT_=?)`, id, generation, id, event).Scan(&active)
 	if err != nil || !active {
 		return err
 	}
@@ -168,7 +176,27 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 	if err != nil {
 		return err
 	}
-	tx, err := o.store.DB.BeginTx(ctx, nil)
+	db := o.store.DB
+	linked := strings.HasPrefix(id, "source-")
+	if linked {
+		// Keep attachments private to this save and discard them with the connection.
+		var path string
+		err = db.QueryRowContext(ctx, "SELECT PATH_ FROM SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&path)
+		if err != nil {
+			return err
+		}
+		db, err = sql.Open("sqlite", (&url.URL{Scheme: "file", Path: o.store.Path, RawQuery: "mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"}).String())
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		db.SetMaxOpenConns(1)
+		target := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw"}).String()
+		if _, err = db.ExecContext(ctx, "ATTACH DATABASE ? AS projection", target); err != nil {
+			return err
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -188,14 +216,19 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 	if err != nil || n == 0 {
 		return err
 	}
-	next := generation
-	if cb.Status == 2 {
-		next++
-		if _, err = tx.ExecContext(ctx, "DELETE FROM WORKBOOK_SAVE_EVENT WHERE BOOK_=?", id); err != nil {
+	if linked {
+		if err = catalog.SyncWorkbook(ctx, tx, id, data); err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE PERSONAL_WORKBOOK SET CONTENT_=?,REVISION_=REVISION_+1,GENERATION_=?,UPDATED_=? WHERE ID_=?", data, next, time.Now().UTC().Format(time.RFC3339Nano), id)
+	next := generation
+	if cb.Status == 2 {
+		next++
+		if _, err = tx.ExecContext(ctx, "DELETE FROM main.WORKBOOK_SAVE_EVENT WHERE BOOK_=?", id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE main.PERSONAL_WORKBOOK SET CONTENT_=?,REVISION_=REVISION_+1,GENERATION_=?,UPDATED_=? WHERE ID_=?", data, next, time.Now().UTC().Format(time.RFC3339Nano), id)
 	if err != nil {
 		return err
 	}

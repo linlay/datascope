@@ -9,6 +9,7 @@ import { SystemSettings } from './components/SystemSettings';
 import { usePreferences } from './ui/preferences';
 import { QueryConfiguration } from './pages/QueryConfiguration';
 import { Actions } from './pages/Actions';
+import { WorkbookDataPage } from './pages/WorkbookDataPage';
 import { DataBrowser } from './pages/DataBrowser';
 import { McpManagement } from './pages/McpManagement';
 import { DatabaseSettings } from './pages/DatabaseSettings';
@@ -44,7 +45,7 @@ export function App() {
  useAutoHideScrollbars();
  const {user}=useAuth();
  const {t}=usePreferences();
- const landing=()=>(user.system_admin||user.document_hub_enabled)&&['','#/'].includes(window.location.hash) ? {...readRoute(),page:user.system_admin?'platform' as const:'files' as const} : readRoute();
+ const landing=()=>user.system_admin&&['','#/'].includes(window.location.hash) ? {...readRoute(),page:'platform' as const} : readRoute();
  const [route,setRoute]=useState(landing);
  useLayoutEffect(()=>startNavigation(()=>setRoute(landing())),[user.id,user.system_admin]);
  const platform=route.page==='platform'||route.page==='platform-audit';
@@ -124,14 +125,14 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  const activePage=!current ? loaded&&route.page==='audit'&&user.system_admin?'audit':undefined :visiblePages.includes(route.page)?route.page:route.page==='ddl'&&visiblePages.includes('database')?'database':visiblePages[0];
  useEffect(()=>{if(current&&activePage&&activePage!==route.page)navigate(activePage,undefined,{database:dbID},true);},[current,activePage,route.page,dbID]);
  const openTable = (table: string, filter?: { col: string; val: string }) => {
-    navigate('table', table, filter ? { col: filter.col, val: filter.val } : {});
+    navigate('table', table, {display: current?.workbook ? 'database' : undefined, col: filter?.col, val: filter?.val});
   };
 
   return (
     <>
       <Layout className="app-shell" style={{ minHeight: '100vh', background: 'transparent' }}>
         <Layout.Header className="app-header">
-          <Space><span className="app-title">DataScope</span>{user.document_hub_enabled&&<Button onClick={()=>navigate('files')}>{t('我的文件')}</Button>}{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}<Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}{items.length>0&&<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>} {current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&(!emptyWorkspace||activePage==='audit')&&<Button onClick={openAddDatabase}>{t("增加数据库")}</Button>}</Space>
+          <Space><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}<Select aria-label={t('切换组织')} value={orgID||undefined} style={{width:150}} options={organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))} onChange={id=>navigate('database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''})}/>{org&&<Button onClick={()=>{setSettingsSource(undefined);setManaging(true)}}>{t('组织设置')}</Button>}{items.length>0&&<Select aria-label={t("切换数据库")} value={current?.id} onChange={switchDB} style={{width:190}} options={items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))}/>} {current&&activePage!=='database'&&<DatabaseDocumentation key={current.id} db={current}/>}{org&&(!emptyWorkspace||activePage==='audit')&&<Button onClick={openAddDatabase}>{t("增加数据库")}</Button>}</Space>
           <Space><UserGuide/><Tag color="blue">{user.name||user.username}</Tag><Button onClick={logout}>{t('退出')}</Button><Button aria-label={t('系统设置')} title={t('系统设置')} icon={<SettingOutlined/>} onClick={()=>setSettingsOpen(true)}/></Space>
         </Layout.Header>
         <Layout className="workspace-layout" style={{background:'transparent'}}>
@@ -163,7 +164,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
   extra={org&&<Button type="primary" onClick={openAddDatabase}>{t('增加数据库')}</Button>}/>}
  {current&&!activePage&&<Alert type="info" title={t("可登记新数据源，或联系组织所有者获得已有数据源的访问权限。")}/>}
  {error && <Alert type="error" title={error} closable={loaded} onClose={()=>setError(undefined)} action={!loaded&&<Button onClick={()=>{setError(undefined);void loadOrganization(undefined,true).catch(e=>setError(e.message));}}>{t('刷新')}</Button>}/>}
-          {activePage === 'table' && <DataBrowser table={route.selection} onOpenTable={openTable} />}
+          {activePage === 'table' && (current?.workbook ? <WorkbookDataPage db={current} canEdit={can('config.write')}><DataBrowser table={route.selection} onOpenTable={openTable}/></WorkbookDataPage> : <DataBrowser table={route.selection} onOpenTable={openTable} />)}
           {activePage === 'sql-workbench' && <SqlWorkbench examples={current?.sql_examples} permissions={current?.permissions||[]} businessUserID={current?.business_user_id||0} />}
           {activePage === 'actions' && current && <Actions db={current} onSaved={()=>void refresh()}/> }
           {activePage === 'tables' && <QueryConfiguration id={dbID} onSaved={()=>{void refresh();}} />}
@@ -172,7 +173,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
         </Layout>
       </Layout>
       {managing&&org&&<Organizations key={org.id} org={org} initialSource={settingsSource} close={()=>setManaging(false)} reload={loadOrganization}/>}
-      {adding && org && <AddDatabase organization={org} sources={items} onClose={()=>setAdding(false)} onAdded={db=>{setItems(previous=>previous.some(item=>item.id===db.id)?previous:[...previous,db]);navigate('tables',undefined,{database:db.id});setAdding(false);void refresh();}}/>}
+      {adding && org && <AddDatabase organization={org} sources={items} onClose={()=>setAdding(false)} onAdded={db=>{setItems(previous=>previous.some(item=>item.id===db.id)?previous:[...previous,db]);navigate(db.workbook?'table':'tables',undefined,{database:db.id});setAdding(false);void refresh();}}/>}
       <SystemSettings open={settingsOpen} onClose={()=>setSettingsOpen(false)}/>
     </>
   );

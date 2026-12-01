@@ -371,7 +371,7 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 								if e != nil {
 									return e
 								}
-								reg.Bytes = info.Size()
+								reg.Bytes = info.Size() + int64(len(reg.Workbook))
 							}
 							if prev, e := s.PriorRegistration(ctx, reg.Organization, reg.Creator, reg.Request); e != nil {
 								return e
@@ -388,7 +388,7 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 								actor = 0
 							}
 							permissions = []string{"config.read", "config.write", "query", "connection.maintain"}
-							if reg.PersonalStarter {
+							if reg.PersonalStarter || len(reg.Workbook) > 0 {
 								permissions = append(permissions, "raw_query")
 							}
 						}

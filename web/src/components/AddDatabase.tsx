@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Select, Space } from 'antd';
-import { databases, type Database } from '../api';
+import { databases, uploadFileTypes, uploadFormat, type Database } from '../api';
 import { useI18n } from '../ui/preferences';
 import { ConnectionFields } from './ConnectionFields';
 import { isMySQLDriver } from './connectionURL';
@@ -87,13 +87,13 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
     </>}
     <Form.Item name="name" label={<span className="configuration-label-text">{t('显示名称')}</span>} rules={[{ required: true, whitespace: true }]}><Input placeholder={t('例如：业务数据库')} /></Form.Item>
     <Form.Item name="sourceMode" label={<span className="configuration-label-text">{t('创建方式')}</span>}><Select options={[{ value: 'connection', label: t('配置数据库连接') }, { value: 'upload', label: t('上传文件') }]} /></Form.Item>
-    {upload ? <Form.Item name="file" label={<span className="configuration-label-text">{t('CSV 或 SQLite 文件')}</span>} preserve={false}
-     extra={t('最大 20 MiB。CSV 使用 UTF-8 编码，首行为列名，数据按文本导入 data 表。')}
+    {upload ? <Form.Item name="file" label={<span className="configuration-label-text">{t('数据文件')}</span>} preserve={false}
+     extra={t('支持 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 和 SQLite，最大 20 MiB。XLSX 每个可见工作表导入为一张表。')}
      getValueProps={() => ({})} getValueFromEvent={event => event.target.files?.[0]}
      rules={[{ required: true, message: t('请选择文件') }, { validator: async (_, file?: File) => {
-      if (file && !/\.(csv|db|sqlite|sqlite3)$/i.test(file.name)) throw new Error(t('请选择 CSV 或 SQLite 文件'));
+      if (file && !uploadFormat(file.name)) throw new Error(t('请选择支持的数据文件'));
       if (file && file.size > 20 * 1024 * 1024) throw new Error(t('文件不能超过 20 MiB'));
-     } }]}><input type="file" accept=".csv,.db,.sqlite,.sqlite3" disabled={pending} /></Form.Item> : <ConnectionFields managedSQLite={!user.system_admin} form={form} preserveFields />}
+     } }]}><input type="file" accept={uploadFileTypes} disabled={pending} /></Form.Item> : <ConnectionFields managedSQLite={!user.system_admin} form={form} preserveFields />}
    </Form>
    <p>{t('网络数据源先登记 Schema 范围，再到查询配置选择表并配置开放权限；SQLite 自动发现表结构。')}</p>
   </>}

@@ -237,6 +237,7 @@ export interface PlatformOIDCConfig {
 export interface AuthConfig {revision:number;default_policy_id:string;providers:AuthProvider[];policies:AuthPolicy[];bindings:{target_type:'API'|'DATABASE';target_id:string;policy_id:string}[]}
 export interface SQLExample { label: string; sql: string }
 export interface Database {
+ workbook?:boolean;
  organization_id?:string; can_remove?:boolean;
  query_timeout_seconds?: number; connect_timeout_seconds?: number;
  effective_query_timeout_seconds?: number; effective_connect_timeout_seconds?: number;
@@ -261,6 +262,16 @@ export interface Database {
 }
 export interface CandidateTable {name:string;schema?:string;table_name?:string}
 export interface CandidatePage {items:CandidateTable[];total:number;limit:number;offset:number}
+const importExtensions: Record<string,string> = {
+ csv:'csv', tsv:'tsv', xlsx:'xlsx', json:'json', jsonl:'jsonl', ndjson:'ndjson', jsonld:'jsonld',
+ db:'sqlite', sqlite:'sqlite', sqlite3:'sqlite',
+};
+export const uploadFileTypes = Object.keys(importExtensions).map(ext=>'.'+ext).join(',');
+export function uploadFormat(name:string) {
+ const ext=name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+ return ext && Object.prototype.hasOwnProperty.call(importExtensions,ext) ? importExtensions[ext] : undefined;
+}
+
 export const databases = {
  candidates: (id:string,query:string,limit:number,offset:number)=>managementCall<CandidatePage>('list_table_candidates',{database_id:id,query,limit,offset}),
  enroll: (id:string,revision:number,table_names:string[])=>managementCall<Database>('enroll_tables',{database_id:id,revision,table_names}),
@@ -272,7 +283,8 @@ export const databases = {
  get: (id: string) => request<Database>(`/api/databases/${encodeURIComponent(id)}`),
  test: (body: NewDatabase) => {const {password,...database}=body;return managementCall<{connected:boolean;table_count:number;schemas:string[];empty:boolean}>('test_database_connection', {database,password});},
  importFile: (name: string, file: File, organization_id="", request_id="") => {
-   const format = file.name.toLowerCase().endsWith('.csv') ? 'csv' : 'sqlite';
+   const format = uploadFormat(file.name);
+   if (!format) throw new Error('Unsupported file extension');
    const params = new URLSearchParams({name, format, organization_id,request_id});
    return request<Database>(`/api/databases/import?${params}`, {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file});
  },

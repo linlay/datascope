@@ -59,9 +59,11 @@ docker run -d --name datascope \
 
 首次初始化需要设置 `ADMIN_PASSWORD`。镜像默认空数据源启动，不携带示例数据或生成器。可以将已有业务库放在 `/app/data` 后从控制台添加。生产环境使用实际 HTTPS 地址配置 `OAUTH_ISSUER`、`MCP_RESOURCE_URL` 和 `SESSION_COOKIE_SECURE=true`。
 
-### 我的文件直连 ONLYOFFICE Document Server
+### 表数据中的 Excel 在线编辑
 
-在 **DataScope 服务**设置以下变量后，「我的文件」使用 DataScope 个人空间和本地账号权限。工作簿原件及最近保存的文件内容保存在 DataScope 管理 SQLite 库，按个人空间隔离。备份管理库时应包含工作簿数据。启用直连后，原 document-hub 文件仍在文档中心；如需转入个人空间，下载原件后上传。
+在「增加数据库 → 上传文件」上传 XLSX 后，「表数据」默认打开工作簿。有原始查询和配置写入权限的用户可以在「预览」和「编辑」中编辑工作簿，切换到「数据库」可查看 SQLite 表。DataScope 接收保存回调后同步各工作表。备份时应同时包含保存工作簿的管理库和对应的业务 SQLite 文件。
+
+在 **DataScope 服务**设置以下变量以启用工作簿在线编辑。
 
 | 环境变量 | 用途 |
 |---|---|
@@ -70,11 +72,11 @@ docker run -d --name datascope \
 | `DATASCOPE_OFFICE_CALLBACK_BASE_URL` | **Document Server 访问 DataScope** 的地址，用于读取原件和提交保存回调。若部署在同一容器网络，且 DataScope 服务名为 `datascope`，可填写 `http://datascope:8080`。经反向代理访问时需包含 DataScope 路径前缀。 |
 | `ONLYOFFICE_JWT_SECRET_FILE` | DataScope 容器中可读取的密钥文件路径。挂载与 Document Server 的编辑配置和回调共用的 HS256 密钥，如 `/run/secrets/onlyoffice_jwt_secret`。 |
 
-Document Server 应能访问回调基址下的 `/api/workbook-service/`，包括网络和 Document Server 的出站访问策略。浏览器通过 DataScope 登录即可新建、上传、编辑和下载工作簿。编辑器保存或最后一个编辑者关闭后，DataScope 校验回调、取回 XLSX 并更新已存版本。
+Document Server 应能访问回调基址下的 `/api/workbook-service/`，包括网络和 Document Server 的出站访问策略。编辑器保存或最后一个编辑者关闭后，DataScope 校验回调、取回 XLSX 并更新已存版本。
 
-### 我的文件与 document-hub
+### 旧版个人文件链接与 document-hub
 
-启用后，普通用户从「我的文件」进入个人 Excel 文件列表。DataScope 使用当前用户的统一登录 JWT 调用 document-hub 的 `/api/v1/me`、文档列表、新建、上传、版本和下载接口；后端向文档中心申请签名编辑配置，网页使用该配置打开在线工作簿。工作簿、权限、历史版本及 ONLYOFFICE 保存回调均由 document-hub 管理。
+原有个人文件链接仍可访问个人 Excel 文件列表。DataScope 使用当前用户的统一登录 JWT 调用 document-hub 的 `/api/v1/me`、文档列表、新建、上传、版本和下载接口；后端向文档中心申请签名编辑配置，网页使用该配置打开在线工作簿。工作簿、权限、历史版本及 ONLYOFFICE 保存回调均由 document-hub 管理。
 
 | 环境变量 | 用途 |
 |---|---|

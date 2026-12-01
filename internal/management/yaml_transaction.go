@@ -150,6 +150,19 @@ func (s *Store) applyChange(ctx context.Context, change configurationChange) err
 			if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO ORG_SOURCE VALUES(?,?,?)", r.ID, change.Registration.Organization, change.Registration.Creator); err != nil {
 				return err
 			}
+			if len(reg.Workbook) > 0 {
+				book := "source-" + r.ID
+				sheets, err := json.Marshal(reg.WorkbookSheets)
+				if err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO PERSONAL_WORKBOOK(ID_,ORG_,TITLE_,UPDATED_,CONTENT_) VALUES(?,?,?,CURRENT_TIMESTAMP,?)", book, reg.Organization, r.Name, reg.Workbook); err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_) VALUES(?,?,?,?)", r.ID, book, reg.WorkbookPath, string(sheets)); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if change.Authentication != nil {

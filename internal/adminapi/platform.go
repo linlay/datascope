@@ -254,6 +254,43 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			writeJSON(w, 200, out)
 			return
 		}
+		if rest == "workbook/editor-config" || rest == "workbook/status" {
+			if err := guard.Require(ctx, m, id, "raw_query"); err != nil {
+				platformError(w, err)
+				return
+			}
+			if rest == "workbook/status" && r.Method == http.MethodGet {
+				var syncError string
+				var revision int64
+				if err := m.DB.QueryRowContext(ctx, "SELECT S.SYNC_ERROR_,B.REVISION_ FROM SOURCE_WORKBOOK S JOIN PERSONAL_WORKBOOK B ON B.ID_=S.BOOK_ JOIN SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE'", id).Scan(&syncError, &revision); err != nil {
+					http.NotFound(w, r)
+					return
+				}
+				writeJSON(w, 200, map[string]any{"sync_error": syncError, "revision": revision})
+				return
+			}
+			if rest != "workbook/editor-config" || r.Method != http.MethodPost {
+				http.NotFound(w, r)
+				return
+			}
+			if err := guard.Require(ctx, m, id, "config.write"); err != nil {
+				platformError(w, err)
+				return
+			}
+			var file workbookInfo
+			if err := m.DB.QueryRowContext(ctx, "SELECT B.ID_,B.TITLE_,B.GENERATION_ FROM SOURCE_WORKBOOK S JOIN PERSONAL_WORKBOOK B ON S.BOOK_=B.ID_ JOIN SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE'", id).Scan(&file.ID, &file.Title, &file.Generation); err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			if direct == nil || !direct.ready() {
+				writeJSON(w, 503, map[string]string{"error": "在线编辑服务配置不完整"})
+				return
+			}
+			if err := direct.editor(w, file, u); err != nil {
+				platformError(w, err)
+			}
+			return
+		}
 		if rest == "business-mcp" {
 			businessWorkbench(app, w, r, id)
 			return

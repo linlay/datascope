@@ -2,6 +2,8 @@ package platform_test
 
 import (
 	"bytes"
+	"database/sql"
+	"datascope-server/internal/application"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
@@ -100,5 +102,90 @@ func TestLocalWorkbookOwnerAndSave(t *testing.T) {
 	must(t, json.Unmarshal(check(owner, "POST", path+"/editor-config", nil, 200), &reopened))
 	if reopened.Document.Key == config.Document.Key || !bytes.Equal(check(http.DefaultClient, "GET", reopened.Document.URL, nil, 200), content.Bytes()) {
 		t.Fatal("reopened stale workbook")
+	}
+
+	t.Run("database workbook", func(t *testing.T) {
+		response, err := owner.Post(server.URL+"/api/databases/import?name=Budget&format=xlsx", "application/octet-stream", bytes.NewReader(content.Bytes()))
+		must(t, err)
+		defer response.Body.Close()
+		if response.StatusCode != 200 {
+			t.Fatalf("import status %d", response.StatusCode)
+		}
+		var source application.DatabaseView
+		must(t, json.NewDecoder(response.Body).Decode(&source))
+		if !source.Workbook {
+			t.Fatal("missing workbook capability")
+		}
+		db, err := sql.Open("sqlite", source.Path)
+		must(t, err)
+		defer db.Close()
+		base := server.URL + "/api/databases/" + source.ID + "/workbook"
+		check(owner, "GET", files+"/source-"+source.ID+"/download", nil, 404)
+		save := func() {
+			must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
+			cb := map[string]any{"status": 2, "key": config.Document.Key, "url": office.URL + "/cache/files/result.xlsx"}
+			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"payload": cb}).SignedString([]byte(key))
+			must(t, err)
+			cb["token"] = token
+			check(http.DefaultClient, "POST", config.EditorConfig.CallbackURL, cb, 200)
+		}
+		must(t, workbook.SetCellValue("Sheet1", "A2", "updated"))
+		content, err = workbook.WriteToBuffer()
+		must(t, err)
+		save()
+		var value string
+		must(t, db.QueryRow("SELECT saved FROM Sheet1").Scan(&value))
+		if value != "updated" {
+			t.Fatal(value)
+		}
+		must(t, workbook.SetCellValue("Sheet1", "A1", "incompatible"))
+		content, err = workbook.WriteToBuffer()
+		must(t, err)
+		save()
+		if !bytes.Contains(check(owner, "GET", base+"/status", nil, 200), []byte("Sheet1")) {
+			t.Fatal("missing synchronization error")
+		}
+		must(t, db.QueryRow("SELECT saved FROM Sheet1").Scan(&value))
+		if value != "updated" {
+			t.Fatal("lost previously synchronized data")
+		}
+	})
+}
+
+func TestLocalWorkbookUploadWithoutEditorConfig(t *testing.T) {
+	f := setup(t)
+	t.Setenv("DOCUMENTSERVER_PUBLIC_ORIGIN", "https://office.example")
+	t.Setenv("DATASCOPE_OFFICE_CALLBACK_BASE_URL", "")
+	server := httptest.NewServer(adminapi.PlatformHandler(f.app, http.NotFoundHandler()))
+	defer server.Close()
+	owner := login(t, server.URL, "reader", "reader-test-password")
+	book := excelize.NewFile()
+	defer book.Close()
+	content, err := book.WriteToBuffer()
+	must(t, err)
+	files := server.URL + "/api/personal-files"
+	req, err := http.NewRequest("PUT", files+"?name=uploaded.xlsx", bytes.NewReader(content.Bytes()))
+	must(t, err)
+	res, err := owner.Do(req)
+	must(t, err)
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("upload status %d", res.StatusCode)
+	}
+	var file struct {
+		ID               string
+		EditorConfigured *bool
+	}
+	must(t, json.NewDecoder(res.Body).Decode(&file))
+	if file.EditorConfigured == nil || *file.EditorConfigured {
+		t.Fatal("upload should indicate that online editing is unavailable")
+	}
+	path := files + "/" + file.ID
+	code, data := request(t, owner, "GET", path+"/download", nil)
+	if code != 200 || !bytes.Equal(data, content.Bytes()) {
+		t.Fatalf("download did not return the uploaded workbook (status %d)", code)
+	}
+	if code, _ := request(t, owner, "POST", path+"/editor-config", nil); code != 503 {
+		t.Fatalf("editor status %d", code)
 	}
 }

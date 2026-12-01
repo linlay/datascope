@@ -23,6 +23,9 @@ type Organization struct {
 	OwnerUsername string `json:"owner_username,omitempty"`
 }
 type Registration struct {
+	Workbook        []byte   `json:",omitempty"`
+	WorkbookSheets  []string `json:",omitempty"`
+	WorkbookPath    string   `json:",omitempty"`
 	PersonalStarter bool
 	Organization    string
 	Source          string
@@ -31,6 +34,15 @@ type Registration struct {
 	Creator         int64
 }
 type registrationKey struct{}
+
+func WithWorkbook(ctx context.Context, path string, content []byte, sheets []string) context.Context {
+	reg, ok := ctx.Value(registrationKey{}).(Registration)
+	if !ok {
+		return ctx
+	}
+	reg.Workbook, reg.WorkbookSheets, reg.WorkbookPath = content, sheets, path
+	return context.WithValue(ctx, registrationKey{}, reg)
+}
 
 // WithPersonalStarter registers a server-created SQLite file for its owner.
 func WithPersonalStarter(ctx context.Context, user int64, request string) context.Context {
@@ -50,6 +62,7 @@ func (s *Store) initOrganizations() error {
   ID_ TEXT PRIMARY KEY, ORG_ TEXT NOT NULL REFERENCES ORGANIZATION(ID_), TITLE_ TEXT NOT NULL,
   REVISION_ INTEGER NOT NULL DEFAULT 1, GENERATION_ INTEGER NOT NULL DEFAULT 1,
   UPDATED_ TEXT NOT NULL, CONTENT_ BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS SOURCE_WORKBOOK (SOURCE_ TEXT PRIMARY KEY REFERENCES ORG_SOURCE(SOURCE_) ON DELETE CASCADE, BOOK_ TEXT NOT NULL UNIQUE REFERENCES PERSONAL_WORKBOOK(ID_), PATH_ TEXT NOT NULL, SHEETS_ TEXT NOT NULL, SYNC_ERROR_ TEXT NOT NULL DEFAULT '');
  CREATE INDEX IF NOT EXISTS WORKBOOK_ORG_UPDATED ON PERSONAL_WORKBOOK(ORG_, UPDATED_);
  CREATE TABLE IF NOT EXISTS WORKBOOK_SAVE_EVENT (
   BOOK_ TEXT NOT NULL REFERENCES PERSONAL_WORKBOOK(ID_) ON DELETE CASCADE, EVENT_ TEXT NOT NULL,

@@ -441,7 +441,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if in.Database == nil {
 			return nil, management.ErrDenied
 		}
-		if in.OrganizationID == "" && !u.SystemAdmin {
+		if in.OrganizationID == "" && (!u.SystemAdmin || in.Kind == "xlsx" && in.Upload != nil) {
 			var err error
 			in.OrganizationID, err = s.Management.EnsurePersonal(ctx, u.ID)
 			if err != nil {
@@ -992,6 +992,7 @@ func (s *Service) readKnowledge(ctx context.Context, in Input, full, drafts bool
 }
 
 type DatabaseView struct {
+	Workbook                       bool                     `json:"workbook,omitempty"`
 	OrganizationID                 string                   `json:"organization_id"`
 	CanRemove                      bool                     `json:"can_remove"`
 	EffectiveQueryTimeoutSeconds   float64                  `json:"effective_query_timeout_seconds"`
@@ -1044,6 +1045,7 @@ func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) Database
 			view.Access = &access
 		}
 	}
+	_ = s.Management.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SOURCE_WORKBOOK WHERE SOURCE_=?)", d.ID).Scan(&view.Workbook)
 	view.OrganizationID, _ = s.Management.SourceOrganization(ctx, d.ID)
 	view.CanRemove = u.SystemAdmin || s.Management.OwnsSource(ctx, u.ID, d.ID)
 	return view

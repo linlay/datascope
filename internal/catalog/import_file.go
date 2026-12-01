@@ -11,19 +11,24 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
 const MaxImportFileBytes = 20 << 20
 
+var ImportFormats = []string{"csv", "tsv", "xlsx", "json", "jsonl", "ndjson", "jsonld", "sqlite"}
+
+func SupportsImportFormat(format string) bool { return slices.Contains(ImportFormats, format) }
+
 // ImportFile materializes a private copy before exposing it through normal source registration.
 func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Reader) (*Database, error) {
 	if name == "" {
 		return nil, errors.New("需要数据源名称")
 	}
-	if format != "csv" && format != "sqlite" {
-		return nil, errors.New("仅支持 CSV 和 SQLite 文件")
+	if !SupportsImportFormat(format) {
+		return nil, fmt.Errorf("支持的文件格式：%s", strings.Join(ImportFormats, ", "))
 	}
 	root, err := c.managedSQLiteDirectory()
 	if err != nil {
@@ -60,9 +65,31 @@ func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Re
 	if err != nil {
 		return nil, err
 	}
-	if format == "csv" {
-		err = importCSV(ctx, db, reader)
-	} else {
+	switch format {
+	case "csv", "tsv":
+		err = importDelimited(ctx, db, reader, format)
+	case "xlsx":
+		var content []byte
+		content, err = io.ReadAll(io.LimitReader(reader, MaxImportFileBytes+1))
+		if err == nil && len(content) > MaxImportFileBytes {
+			err = errors.New("文件不能超过 20 MiB")
+		}
+		if err == nil {
+			var tx *sql.Tx
+			tx, err = db.BeginTx(ctx, nil)
+			if err == nil {
+				defer tx.Rollback()
+				var sheets []string
+				sheets, err = importWorkbook(ctx, tx, bytes.NewReader(content), "main")
+				if err == nil {
+					err = tx.Commit()
+					ctx = management.WithWorkbook(ctx, path, content, sheets)
+				}
+			}
+		}
+	case "json", "jsonl", "ndjson", "jsonld":
+		err = importJSON(ctx, db, reader, format)
+	case "sqlite":
 		var check string
 		err = db.QueryRowContext(ctx, "PRAGMA quick_check(1)").Scan(&check)
 		if err == nil && check != "ok" {
@@ -81,43 +108,32 @@ func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Re
 	return created, err
 }
 
-func importCSV(ctx context.Context, db *sql.DB, src *bufio.Reader) error {
+func importDelimited(ctx context.Context, db *sql.DB, src *bufio.Reader, format string) error {
 	if bom, _ := src.Peek(3); bytes.Equal(bom, []byte{0xef, 0xbb, 0xbf}) {
 		src.Discard(3)
 	}
 	reader := csv.NewReader(src)
+	if format == "tsv" {
+		reader.Comma = '\t'
+	}
 	headers, err := reader.Read()
 	if errors.Is(err, io.EOF) {
-		return errors.New("CSV 文件缺少表头")
+		return fmt.Errorf("%s 文件缺少表头", strings.ToUpper(format))
 	}
 	if err != nil {
 		return err
-	}
-	cols := make([]string, len(headers))
-	seen := map[string]bool{}
-	for i, h := range headers {
-		h = strings.TrimSpace(h)
-		key := strings.ToLower(h)
-		if h == "" || !utf8.ValidString(h) || strings.ContainsRune(h, 0) || seen[key] {
-			return fmt.Errorf("CSV 第 %d 列的表头为空、重复或编码无效", i+1)
-		}
-		seen[key] = true
-		cols[i] = `"` + strings.ReplaceAll(h, `"`, `""`) + `" TEXT`
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "CREATE TABLE data ("+strings.Join(cols, ",")+")"); err != nil {
-		return err
-	}
-	stmt, err := tx.PrepareContext(ctx, "INSERT INTO data VALUES (?"+strings.Repeat(",?", len(cols)-1)+")")
+	stmt, err := createImportTable(ctx, tx, "data", headers, " TEXT")
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
-	values := make([]any, len(cols))
+	values := make([]any, len(headers))
 	for {
 		record, e := reader.Read()
 		if e == io.EOF {
@@ -129,7 +145,7 @@ func importCSV(ctx context.Context, db *sql.DB, src *bufio.Reader) error {
 		for i, v := range record {
 			if !utf8.ValidString(v) {
 				line, _ := reader.FieldPos(i)
-				return fmt.Errorf("CSV 第 %d 行不是有效的 UTF-8 文本", line)
+				return fmt.Errorf("%s 第 %d 行不是有效的 UTF-8 文本", strings.ToUpper(format), line)
 			}
 			values[i] = v
 		}
@@ -138,4 +154,33 @@ func importCSV(ctx context.Context, db *sql.DB, src *bufio.Reader) error {
 		}
 	}
 	return tx.Commit()
+}
+
+func quoteImportName(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+// affinity is TEXT for delimited files and empty for typed SQLite values.
+func createImportTable(ctx context.Context, tx *sql.Tx, name string, headers []string, affinity string) (*sql.Stmt, error) {
+	return createImportTableIn(ctx, tx, "main", name, headers, affinity)
+}
+
+func createImportTableIn(ctx context.Context, tx *sql.Tx, schema, name string, headers []string, affinity string) (*sql.Stmt, error) {
+	if len(headers) == 0 || len(headers) > 2000 {
+		return nil, errors.New("表必须有 1 至 2000 列")
+	}
+	cols := make([]string, len(headers))
+	seen := map[string]bool{}
+	for i, h := range headers {
+		h = strings.TrimSpace(h)
+		key := strings.ToLower(h)
+		if h == "" || !utf8.ValidString(h) || strings.ContainsRune(h, 0) || seen[key] {
+			return nil, fmt.Errorf("第 %d 列的表头为空、重复或编码无效", i+1)
+		}
+		seen[key] = true
+		cols[i] = quoteImportName(h) + affinity
+	}
+	table := quoteImportName(schema) + "." + quoteImportName(name)
+	if _, err := tx.ExecContext(ctx, "CREATE TABLE "+table+" ("+strings.Join(cols, ",")+")"); err != nil {
+		return nil, err
+	}
+	return tx.PrepareContext(ctx, "INSERT INTO "+table+" VALUES (?"+strings.Repeat(",?", len(cols)-1)+")")
 }
