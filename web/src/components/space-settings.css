@@ -36,3 +36,22 @@
   .space-settings .ant-card-body { padding: 14px; }
   .space-settings-toolbar { align-items: flex-start; }
 }
+/* Keep empty form controls visible against the space settings panel. */
+.space-settings {
+  --space-field-border: #8290a0;
+  --space-field-bg: #fff;
+}
+:root[data-theme='dark'] .space-settings {
+  --space-field-border: #78889b;
+  --space-field-bg: #252a31;
+}
+.space-settings.ant-card :is(.ant-input-outlined, .ant-select-outlined, .ant-input-number-outlined):not(:disabled, [readonly], .ant-select-disabled, .ant-input-number-disabled) {
+  background: var(--space-field-bg);
+  border: 1px solid var(--space-field-border);
+}
+.space-settings.ant-card :is(.ant-input-outlined, .ant-select-outlined, .ant-input-number-outlined):not(:disabled, [readonly], .ant-select-disabled, .ant-input-number-disabled):is(:hover, :focus-within) {
+  border-color: var(--primary);
+}
+.space-settings.ant-card :is(.ant-input-outlined, .ant-select-outlined, .ant-input-number-outlined):focus-within {
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
