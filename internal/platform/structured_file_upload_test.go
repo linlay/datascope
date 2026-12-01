@@ -49,7 +49,7 @@ func TestStructuredFileUploads(t *testing.T) {
 		{"xlsx", xlsx.Bytes(), `SELECT count(*) FROM Sheet1,明细 WHERE id='001' AND item='笔' AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name='Hidden')`},
 		{"tsv", []byte("\xef\xbb\xbfid\tnote\n001\t\"a\tb\""), "SELECT count(*) FROM data WHERE id='001' AND note='a\tb'"},
 		{"json", []byte(`[{"id":"001","amount":1.5,"meta":{"tag":true}},{"extra":1}]`), `SELECT count(*) FROM data WHERE typeof(amount)='real' AND id='001' AND extra IS NULL AND json_extract(meta,'$.tag')=1`},
-		{"jsonl", []byte("{\"a\":true}\n{\"a\":false}"), "SELECT count(*) FROM data WHERE a=1"},
+		{"jsonl", append(bytes.Repeat([]byte(" "), 1<<20), []byte("{\"a\":true}\n{\"a\":false}")...), "SELECT count(*) FROM data WHERE a=1"},
 		{"ndjson", []byte("{\"a\":1}\n"), "SELECT count(*) FROM data WHERE a=1"},
 		{"jsonld", []byte(`{"@context":"https://invalid.invalid/context","@graph":[{"@id":"item","tags":["a","b"]}]}`), `SELECT count(*) FROM data WHERE "@id"='item' AND json_array_length(tags)=2`},
 	}

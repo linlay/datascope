@@ -49,22 +49,29 @@ func HTTPHandler(s *Store, source string, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		raw, e := io.ReadAll(io.LimitReader(r.Body, 1048577))
-		if e != nil {
-			http.Error(w, "invalid body", 400)
-			return
+		var raw []byte
+		var largeManagementRequest bool
+		// File imports stream directly to the handler that enforces the upload limit.
+		fileImport := source == "web" && r.URL.Path == "/api/databases/import"
+		if !fileImport {
+			var e error
+			raw, e = io.ReadAll(io.LimitReader(r.Body, 1048577))
+			if e != nil {
+				http.Error(w, "invalid body", 400)
+				return
+			}
+			largeManagementRequest = source == "management-mcp" && len(raw) > 1048576
+			if len(raw) > 1048576 && !largeManagementRequest {
+				http.Error(w, "request too large", 413)
+				return
+			}
+			// Peek only a bounded prefix before authentication. The MCP transport
+			// enforces the full request limit, including on chunked uploads.
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(raw), r.Body), r.Body}
 		}
-		largeManagementRequest := source == "management-mcp" && len(raw) > 1048576
-		if len(raw) > 1048576 && !largeManagementRequest {
-			http.Error(w, "request too large", 413)
-			return
-		}
-		// Peek only a bounded prefix before authentication. The MCP transport
-		// enforces the full request limit, including on chunked uploads.
-		r.Body = struct {
-			io.Reader
-			io.Closer
-		}{io.MultiReader(bytes.NewReader(raw), r.Body), r.Body}
 		var request struct {
 			Method string `json:"method"`
 			SQL    string `json:"sql"`
@@ -73,7 +80,7 @@ func HTTPHandler(s *Store, source string, next http.Handler) http.Handler {
 				Arguments map[string]json.RawMessage `json:"arguments"`
 			} `json:"params"`
 		}
-		if !largeManagementRequest {
+		if !fileImport && !largeManagementRequest {
 			_ = json.Unmarshal(raw, &request)
 		}
 		requesttiming.Method(r.Context(), request.Method)
