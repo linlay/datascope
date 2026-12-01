@@ -99,7 +99,7 @@ func (c *Catalog) SpaceRealmForResource(base, resource string) (string, bool) {
 		return "", false
 	}
 	ctx := context.Background()
-	configured, err := c.Management.SpaceOneID(ctx, org)
+	configured, err := c.Management.SpaceAuthentication(ctx, org)
 	if err != nil || configured != nil {
 		return "", false
 	}

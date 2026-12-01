@@ -37,18 +37,16 @@ func TestSpaceConnector(t *testing.T) {
 	api := httptest.NewServer(adminapi.PlatformHandler(f.app, http.NotFoundHandler()))
 	defer api.Close()
 	code, body := request(t, http.DefaultClient, "POST", api.URL+"/api/spaces/"+org+"/token", map[string]any{"username": a.Username, "password": "space-password", "expires_in": 3600})
-	if code != 200 {
-		t.Fatalf("login %d: %s", code, body)
+	if code != 410 {
+		t.Fatalf("retired credential issuer: %d %s", code, body)
 	}
-	var issued struct {
-		Token string `json:"access_token"`
-	}
-	must(t, json.Unmarshal(body, &issued))
+	legacyToken, err := f.m.SpaceLogin(f.ctx, org, a.Username, "space-password", 3600)
+	must(t, err)
 	h, err := mcpserver.ManagedHTTPHandler(f.c, f.st, mcpserver.Options{Management: f.m, Application: f.app}, "none", "", "", "/mcp")
 	must(t, err)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	session := connectMCP(t, srv.URL+"/mcp/spaces/"+org, issued.Token)
+	session := connectMCP(t, srv.URL+"/mcp/spaces/"+org, legacyToken)
 	defer session.Close()
 	for id, want := range map[string]string{"default": `"row_count":2`, "other": `"row_count":1`} {
 		out, e := callMCP(t, session, "query", map[string]any{"source_id": id, "sql": "SELECT id FROM items ORDER BY id"})
@@ -58,7 +56,7 @@ func TestSpaceConnector(t *testing.T) {
 			t.Fatalf("%s: %s", id, raw)
 		}
 	}
-	if _, err = f.m.SpacePrincipal(f.ctx, "another-space", issued.Token); err == nil {
+	if _, err = f.m.SpacePrincipal(f.ctx, "another-space", legacyToken); err == nil {
 		t.Fatal("cross-space token accepted")
 	}
 	aGrant, err := f.m.BusinessAccount(f.ctx, "default", a.Username)
@@ -323,7 +321,7 @@ func TestSpaceOneIDUsesBoundPlatformGrants(t *testing.T) {
 	}
 	token := sign(map[string]any{"username": f.reader.Username}, "RS256")
 	probe(endpoint, token, 401)
-	_, err = f.m.DB.Exec("INSERT INTO PLATFORM_OIDC_IDENTITY(ISSUER_,SUBJECT_,USER_ID_,AUTO_CREATED_) VALUES(?,?,?,0)", provider.Issuer, "stable-employee", f.reader.ID)
+	_, err = f.m.DB.Exec("INSERT INTO OIDC_ACCOUNT(ISSUER_,SUBJECT_,USER_ID_) VALUES(?,?,?)", provider.Issuer, "stable-employee", f.reader.ID)
 	must(t, err)
 	probe(endpoint, sign(map[string]any{"aud": "other"}, "RS256"), 401)
 	oldToken, err := f.m.SpaceLogin(f.ctx, org, "E0001", "employee-default-password", 3600)
@@ -384,4 +382,189 @@ func TestSpaceOneIDUsesBoundPlatformGrants(t *testing.T) {
 	probe(endpoint, token, 401)
 	old := connectMCP(t, endpoint, oldToken)
 	defer old.Close()
+}
+func TestIndependentSpaceAuthentication(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	org := management.LegacyOrganization
+	endpoint := env.resource + "/spaces/" + org
+	apply := func(cfg management.SpaceAuthentication) management.SpaceAuthentication {
+		t.Helper()
+		input := application.Input{OrganizationID: org, SpaceAuthentication: &cfg}
+		if _, err := f.app.Call(f.readerContext(), "configure_space_authentication", input); err == nil {
+			t.Fatal("reader configured authentication")
+		}
+		_, err := f.app.Call(f.ctx, "configure_space_authentication", input)
+		must(t, err)
+		saved, err := f.m.SpaceAuthentication(f.ctx, org)
+		must(t, err)
+		return *saved
+	}
+	sources := func(token string, want bool) {
+		t.Helper()
+		session := connectMCP(t, endpoint, token)
+		defer session.Close()
+		out, err := callMCP(t, session, "list_sources", map[string]any{})
+		must(t, err)
+		raw, _ := json.Marshal(out)
+		if strings.Contains(string(raw), "default") != want || strings.Contains(string(raw), "second") {
+			t.Fatalf("unexpected sources %s", raw)
+		}
+	}
+	anonymous := apply(management.SpaceAuthentication{Mode: "NONE"})
+	sources("", false)
+	accounts, err := f.m.SpaceAccounts(f.ctx, org)
+	must(t, err)
+	var name string
+	for _, a := range accounts {
+		if a.ID == anonymous.ServiceAccountID && a.Service {
+			name = a.Username
+			if err := f.m.SaveSpaceAccount(f.ctx, org, a, "new-password"); err == nil {
+				t.Fatal("set a service password")
+			}
+		}
+	}
+	if name == "" {
+		t.Fatal("missing dedicated principal")
+	}
+	must(t, f.m.SaveSourceGrant(f.ctx, org, management.BusinessAccount{Username: name, DatabaseID: "default", Permissions: []string{"query"}, BusinessUserID: 10}, 0))
+	sources("", true)
+	cfg := apply(management.SpaceAuthentication{Mode: "TOKEN", ServiceAccountID: anonymous.ServiceAccountID, AuthProvider: management.AuthProvider{ID: "key", Type: "STATIC_TOKEN", Name: "Key", Enabled: true}})
+	if cfg.ServiceAccountID == anonymous.ServiceAccountID {
+		t.Fatal("shared anonymous principal")
+	}
+	key, err := f.m.SpaceAPIKey(f.ctx, org, true)
+	must(t, err)
+	sources(key, false)
+	keys, err := f.m.SpaceAccounts(f.ctx, org)
+	must(t, err)
+	for _, a := range keys {
+		if a.ID == cfg.ServiceAccountID {
+			must(t, f.m.SaveSourceGrant(f.ctx, org, management.BusinessAccount{Username: a.Username, DatabaseID: "default", Permissions: []string{"query"}, BusinessUserID: 20}, 0))
+		}
+	}
+	sources(key, true)
+	next, err := f.m.SpaceAPIKey(f.ctx, org, true)
+	must(t, err)
+	if _, err = f.m.SpaceConnectorGrants(f.ctx, org, cfg, key); err == nil {
+		t.Fatal("rotated key accepted")
+	}
+	key = next
+	_, err = f.m.SpaceAPIKey(f.ctx, org, false)
+	must(t, err)
+	if _, err = f.m.SpaceConnectorGrants(f.ctx, org, cfg, key); err == nil {
+		t.Fatal("revoked key accepted")
+	}
+	apply(management.SpaceAuthentication{Mode: "ACCOUNT", AuthProvider: management.AuthProvider{ID: "personal", Type: "BUSINESS_ACCOUNT", Name: "Personal", Enabled: true}})
+	oldToken, err := f.m.SpaceLogin(f.ctx, org, "E0001", "employee-default-password", 3600)
+	must(t, err)
+	if _, err = f.m.SpaceConnectorGrants(f.ctx, org, management.SpaceAuthentication{Mode: "ACCOUNT"}, oldToken); err == nil {
+		t.Fatal("legacy token accepted by directory mode")
+	}
+	token, err := f.m.IssueDirectoryToken(f.ctx, org, f.reader, "test", 3600)
+	must(t, err)
+	sources(token, true)
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/userinfo" || r.Header.Get("Authorization") != "Bearer external-token" {
+			http.Error(w, "denied", 401)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"sub": "employee-sub", "employee_id": 10})
+	}))
+	defer idp.Close()
+	apply(management.SpaceAuthentication{Mode: "OAUTH", AuthProvider: management.AuthProvider{ID: "sso", Name: "Enterprise", Type: "ENTERPRISE_OAUTH", Enabled: true, Issuer: idp.URL, AuthorizeURL: idp.URL + "/authorize", TokenURL: idp.URL + "/token", UserInfoURL: idp.URL + "/userinfo", ClientID: "client"}})
+	_, err = f.m.DB.Exec("INSERT INTO OIDC_ACCOUNT(ISSUER_,SUBJECT_,USER_ID_) VALUES(?,?,?)", idp.URL, "employee-sub", f.reader.ID)
+	must(t, err)
+	meta := strings.Replace(endpoint, "/mcp/", "/.well-known/oauth-protected-resource/mcp/", 1)
+	status, data := request(t, http.DefaultClient, "GET", meta, nil)
+	if status != 200 || !strings.Contains(string(data), idp.URL) {
+		t.Fatalf("metadata %d %s", status, data)
+	}
+	sources("external-token", true)
+}
+func TestDirectoryTokenLifecycleAndSpaceDelegation(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	org, err := f.m.SourceOrganization(f.ctx, "second")
+	must(t, err)
+	must(t, f.m.ChangeMember(f.ctx, org, f.admin, f.reader.Username, "add_member"))
+	grant := management.Grant{DatabaseID: "second", UserID: f.reader.ID, BusinessUserID: 20, Permissions: []string{"query", "grant", "action.write"}}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, grant))
+	issue := func(name string) string {
+		t.Helper()
+		v, err := f.app.Call(f.readerContext(), "issue_personal_token", application.Input{OrganizationID: org, Name: name})
+		must(t, err)
+		return v.(map[string]string)["access_token"]
+	}
+	first, second := issue("client-a"), issue("client-b")
+	session := connectMCP(t, env.resource+"/spaces/"+org, second)
+	out, err := callMCP(t, session, "list_sources", map[string]any{})
+	must(t, err)
+	raw, _ := json.Marshal(out)
+	if !strings.Contains(string(raw), "second") || strings.Contains(string(raw), "default") {
+		t.Fatal(string(raw))
+	}
+	rows, err := f.m.SpaceCredentials(f.ctx, org, f.reader)
+	must(t, err)
+	if len(rows) != 2 {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		if row.Name == "client-a" {
+			if row.Expires-row.Created != 3600 {
+				t.Fatal(row)
+			}
+			must(t, f.m.RevokeSpaceCredential(f.ctx, org, f.reader, row.ID))
+		}
+	}
+	if _, err = f.m.DirectoryTokenGrants(f.ctx, org, first); err == nil {
+		t.Fatal("revoked token accepted")
+	}
+	if _, err = f.m.DirectoryTokenGrants(f.ctx, management.LegacyOrganization, second); err == nil {
+		t.Fatal("cross-space token accepted")
+	}
+	active, err := f.m.DirectoryTokenGrants(f.ctx, org, second)
+	must(t, err)
+	if len(active) != 1 || active[0].BusinessUserID != 20 {
+		t.Fatal(active)
+	}
+	diag := application.Input{DatabaseID: "second", OrganizationID: org, UserID: f.reader.ID}
+	v, err := f.app.Call(f.ctx, "check_space_access", diag)
+	must(t, err)
+	if !strings.Contains(strings.Join(v.([]string), " "), "可列出") {
+		t.Fatal(v)
+	}
+	if _, err = f.app.Call(f.readerContext(), "check_space_access", diag); err == nil {
+		t.Fatal("member ran admin diagnosis")
+	}
+	grant.Permissions = []string{"grant", "action.write"}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, grant))
+	active, err = f.m.DirectoryTokenGrants(f.ctx, org, second)
+	must(t, err)
+	if len(active) != 0 {
+		t.Fatal(active)
+	}
+	must(t, f.m.ChangeMember(f.ctx, org, f.admin, f.reader.Username, "transfer_organization"))
+	a, err := f.m.BusinessAccount(f.ctx, "second", "E0001")
+	must(t, err)
+	a.Permissions = []string{"action"}
+	in := application.Input{OrganizationID: org, DatabaseID: "second", Account: &a, Revision: int(a.AuthVersion)}
+	if _, err = f.app.Call(f.readerContext(), "save_space_source_grant", in); err == nil {
+		t.Fatal("action editor delegated execution")
+	}
+	grant.Permissions = []string{"grant", "action.execute"}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, grant))
+	_, err = f.app.Call(f.readerContext(), "save_space_source_grant", in)
+	must(t, err)
+	must(t, f.m.ChangeMember(f.ctx, org, f.reader, f.admin.Username, "transfer_organization"))
+	must(t, f.m.ChangeMember(f.ctx, org, f.admin, f.reader.Username, "remove_member"))
+	must(t, f.m.ChangeMember(f.ctx, org, f.admin, f.reader.Username, "add_member"))
+	if _, err = f.m.DirectoryTokenGrants(f.ctx, org, second); err == nil {
+		t.Fatal("token resurrected after rejoining")
+	}
+	third := issue("post-rejoin")
+	must(t, f.m.DisableUser(f.ctx, f.reader.ID))
+	if _, err = f.m.DirectoryTokenGrants(f.ctx, org, third); err == nil {
+		t.Fatal("disabled user retained token")
+	}
 }

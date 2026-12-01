@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"datascope-server/internal/audit"
@@ -85,6 +86,48 @@ func (s *Service) configureSpaceOneID(ctx context.Context, u management.User, in
 	return management.ErrDenied
 }
 
+type executionGrant struct {
+	Database string `json:"database"`
+	Username string `json:"username"`
+	Kind     string `json:"kind"`
+	Active   bool   `json:"active"`
+}
+
+func (s *Service) spaceExecutionGrants(ctx context.Context, u management.User, org string) ([]executionGrant, error) {
+	o, err := s.Management.Organization(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	if !u.SystemAdmin && o.Owner != u.ID {
+		return nil, management.ErrDenied
+	}
+	sources, err := s.Management.OrganizationSources(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	result := []executionGrant{}
+	for _, src := range sources {
+		for _, g := range src.Grants {
+			if slices.Contains(g.Permissions, "action.execute") {
+				user, err := s.Management.User(ctx, g.UserID)
+				if err != nil {
+					return nil, err
+				}
+				result = append(result, executionGrant{src.Name, user.Username, user.Source, user.Active})
+			}
+		}
+		business, err := s.Management.BusinessAccountsInSpace(ctx, org, src.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range business {
+			if slices.Contains(a.Permissions, "action") {
+				result = append(result, executionGrant{src.Name, a.Username, "space", a.Active})
+			}
+		}
+	}
+	return result, nil
+}
 func (s *Service) organizationSettings(ctx context.Context, u management.User, id string) (any, error) {
 	o, err := s.Management.Organization(ctx, id)
 	if err != nil {
@@ -134,15 +177,19 @@ func (s *Service) organizationSettings(ctx context.Context, u management.User, i
 		key := p.SpaceProfile(src.ID)
 		options = append(options, option{src.ID, key, p.Policy.Mode, p.Provider.Name, p.Provider.HeaderName, p.MatchesSpacePublication(src.ID, published[src.ID], key)})
 	}
-	spaceProvider, err := s.Management.SpaceOneID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
 	choices, err := s.spaceOneIDChoices(ctx, sources)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"space_oneid": spaceProvider, "oneid_choices": choices, "connector_options": options, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
+	cfg, err := s.Management.SpaceAuthentication(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var spaceProvider *management.AuthProvider
+	if cfg != nil && cfg.Mode == "ONEID" {
+		spaceProvider = &cfg.AuthProvider
+	}
+	return map[string]any{"space_authentication": cfg, "space_oneid": spaceProvider, "oneid_choices": choices, "connector_options": options, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
 }
 
 var probeSlots = make(chan struct{}, 8)

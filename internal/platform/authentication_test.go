@@ -118,6 +118,12 @@ func TestGlobalAuthenticationBindingsAndAllBusinessModes(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
 	status, _ := request(t, client, "POST", platform.URL+"/api/auth/login", map[string]string{"username": "reader", "password": "enterprise-password"})
+	if status == 200 {
+		t.Fatal("same-name local account accepted")
+	}
+	_, e = f.m.CreateEnterpriseUser(f.ctx, "enterprise", "stable-employee", "corporate-reader", "Reader")
+	must(t, e)
+	status, _ = request(t, client, "POST", platform.URL+"/api/auth/login", map[string]string{"username": "reader", "password": "enterprise-password"})
 	if status != 200 {
 		t.Fatalf("enterprise platform account login: %d", status)
 	}
@@ -198,6 +204,8 @@ func TestGlobalAuthenticationBindingsAndAllBusinessModes(t *testing.T) {
 	if out.IsError || !strings.Contains(string(raw), `"row_count":2`) {
 		t.Fatalf("enterprise OAuth query: %s", raw)
 	}
+	_, e = f.m.CreateEnterpriseUser(f.ctx, "enterprise", "stable-employee", "oauth-reader", "Reader")
+	must(t, e)
 	managementHandler, e := mcpserver.HTTPHandlerWithManagement(managementmcp.New(f.app), nil, "oauth", identity.URL, "http://127.0.0.1/mcp/admin", "/mcp/admin", true, f.m, "")
 	must(t, e)
 	managementServer := httptest.NewServer(managementHandler)
@@ -265,6 +273,8 @@ func TestEnterpriseOAuthBrowserAndActionConfirmation(t *testing.T) {
 		}
 	}
 	must(t, f.m.SaveAuthConfig(f.ctx, cfg))
+	_, err := f.m.CreateEnterpriseUser(f.ctx, "enterprise", "stable-employee", "corporate-reader", "Reader")
+	must(t, err)
 	server := httptest.NewServer(adminapi.PlatformHandler(f.app, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("DataScope")) })))
 	defer server.Close()
 	f.app.ManagementMCPURL = server.URL + "/mcp/admin"

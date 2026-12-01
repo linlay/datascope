@@ -7,7 +7,7 @@ import { JsonData } from './ToolCallTrace';
 import { useI18n } from '../ui/preferences';
 import { readRoute, selectResource, useNavigationBlocker, useRoute } from '../navigation';
 
-type Info = { mode: string; provider_type: string; authorization_url: string; redirect_uri: string; resource: string };
+type Info = { space_token?:boolean; mode: string; provider_type: string; authorization_url: string; redirect_uri: string; resource: string };
 type Response = ActionPreview & { confirmation_url?: string };
 type ToolResult<T> = { isError?: boolean; structuredContent?: T; content?: { type: string; text?: string }[] };
 
@@ -141,7 +141,7 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
    <Space orientation="vertical" style={{ width: '100%' }}>
     <Typography.Text>{info?.mode} · {info?.provider_type}</Typography.Text>
     {info?.mode === 'NONE' ? <Typography.Text>{t('按当前库无需认证入口的身份和能力执行。')}</Typography.Text> : <>
-     {info?.mode === 'ACCOUNT' && <Space wrap><Input aria-label={t('业务用户名')} placeholder={t('业务用户名')} autoComplete="off" disabled={busy} value={username} onChange={e => setUsername(e.target.value)} /><Input.Password aria-label={t('业务账号密码')} placeholder={t('业务账号密码')} autoComplete="off" disabled={busy} value={password} onChange={e => setPassword(e.target.value)} /><Button disabled={busy || !username || !password} onClick={() => void login()}>{t('获取业务 Token')}</Button></Space>}
+     {info?.mode === 'ACCOUNT' && !info.space_token && <Space wrap><Input aria-label={t('业务用户名')} placeholder={t('业务用户名')} autoComplete="off" disabled={busy} value={username} onChange={e => setUsername(e.target.value)} /><Input.Password aria-label={t('业务账号密码')} placeholder={t('业务账号密码')} autoComplete="off" disabled={busy} value={password} onChange={e => setPassword(e.target.value)} /><Button disabled={busy || !username || !password} onClick={() => void login()}>{t('获取业务 Token')}</Button></Space>}
      {info?.provider_type === 'DEMO_OAUTH' && <Button disabled={busy} onClick={authorize}>{t('使用业务账号 OAuth 登录')}</Button>}
      <Input.Password aria-label={t('本人业务 Token')} placeholder={t('粘贴本人业务 Token')} autoComplete="off" disabled={busy} value={token} onChange={e => setToken(e.target.value)} />
      <Button size="small" disabled={busy || !token} onClick={() => { setToken(''); setPassword(''); }}>{t('清除业务 Token')}</Button>

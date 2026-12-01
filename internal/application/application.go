@@ -33,6 +33,10 @@ type Service struct {
 	sources          *datasource.Manager
 }
 type Input struct {
+	ExpiresIn int `json:"expires_in,omitempty"`
+
+	SpaceAuthentication *management.SpaceAuthentication `json:"space_authentication,omitempty"`
+
 	WindowHours      int                    `json:"window_hours,omitempty"`
 	OrganizationID   string                 `json:"organization_id,omitempty"`
 	Capability       string                 `json:"capability,omitempty"`
@@ -182,6 +186,31 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return s.platformDashboard(ctx, u, in.WindowHours)
 	case "platform_directory":
 		return s.Management.PlatformDirectory(ctx, u)
+	case "list_space_execution_grants":
+		return s.spaceExecutionGrants(ctx, u, in.OrganizationID)
+	case "list_space_credentials":
+		rows, err := s.Management.SpaceCredentials(ctx, in.OrganizationID, u)
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := s.Management.SpaceAuthentication(ctx, in.OrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"items": rows, "can_issue": (cfg == nil || cfg.Mode == "ACCOUNT") && s.Management.Member(ctx, in.OrganizationID, u.ID)}, nil
+	case "revoke_space_credential":
+		return nil, s.Management.RevokeSpaceCredential(ctx, in.OrganizationID, u, in.ID)
+	case "issue_personal_token":
+		if in.ExpiresIn == 0 {
+			in.ExpiresIn = 3600
+		}
+		token, err := s.Management.IssueDirectoryToken(ctx, in.OrganizationID, u, in.Name, in.ExpiresIn)
+		return map[string]string{"access_token": token}, err
+	case "check_space_access":
+		if !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		return s.checkSpaceAccess(ctx, in)
 	case "list_organizations":
 		return s.Management.Organizations(ctx, u)
 	case "create_organization":
@@ -207,15 +236,38 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if a.DatabaseID != in.DatabaseID || in.DatabaseID == "" {
 			return nil, management.ErrDenied
 		}
+		if !s.Management.Can(ctx, u.ID, in.DatabaseID, "grant") {
+			return nil, management.ErrDenied
+		}
+		if !u.SystemAdmin && len(a.Permissions) > 0 {
+			grant, err := s.Management.Grant(ctx, u.ID, in.DatabaseID)
+			if err != nil || grant.BusinessUserID != a.BusinessUserID {
+				return nil, management.ErrDenied
+			}
+		}
 		for _, permission := range a.Permissions {
 			if permission == "action" {
-				permission = "action.write"
+				permission = "action.execute"
 			}
 			if !s.Management.Can(ctx, u.ID, in.DatabaseID, permission) {
 				return nil, management.ErrDenied
 			}
 		}
 		return nil, s.Management.SaveSourceGrant(ctx, o.ID, a, int64(in.Revision))
+	case "rotate_space_api_key", "revoke_space_api_key":
+		if !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		key, err := s.Management.SpaceAPIKey(ctx, in.OrganizationID, action == "rotate_space_api_key")
+		return map[string]string{"api_key": key}, err
+	case "configure_space_authentication":
+		if !u.SystemAdmin || in.SpaceAuthentication == nil {
+			return nil, management.ErrDenied
+		}
+		if _, err := s.Management.Organization(ctx, in.OrganizationID); err != nil {
+			return nil, err
+		}
+		return nil, s.Management.SaveSpaceAuthentication(ctx, in.OrganizationID, in.SpaceAuthentication)
 	case "configure_space_oneid":
 		return nil, s.configureSpaceOneID(ctx, u, in)
 	case "publish_space_auth":
@@ -357,6 +409,9 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		case "list_users":
 			return s.Management.Users(ctx)
 		case "create_user":
+			if in.Source != "" {
+				return s.Management.CreateEnterpriseUser(ctx, in.Source, in.ID, in.Username, in.Name)
+			}
 			return s.Management.CreateUser(ctx, in.Username, in.Name, in.Password)
 		case "disable_user":
 			return nil, s.Management.DisableUser(ctx, in.UserID)

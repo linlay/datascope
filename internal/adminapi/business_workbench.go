@@ -64,21 +64,21 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 		resource = strings.TrimRight(app.MCPBase, "/") + "/spaces/" + org
 		p.Policy.Mode = "ACCOUNT"
 		p.Provider.Type = "BUSINESS_ACCOUNT"
-		provider, e := app.Management.SpaceOneID(r.Context(), org)
+		provider, e := app.Management.SpaceAuthentication(r.Context(), org)
 		if e != nil {
 			platformError(w, e)
 			return
 		}
 		if provider != nil {
-			p.Provider = *provider
-			p.Policy.Mode = "ONEID"
+			p.Provider = provider.AuthProvider
+			p.Policy.Mode = provider.Mode
 		}
 	}
 	base := strings.TrimSuffix(app.ManagementMCPURL, "/mcp/admin")
 	issuer := d.AuthorizationIssuer(base)
 	redirect := strings.TrimRight(app.WebURL, "/") + "/api/action-oauth/callback"
 	if r.Method == "GET" {
-		writeJSON(w, 200, map[string]any{"mode": p.Policy.Mode, "provider_type": p.Provider.Type, "authorization_url": issuer + "/oauth/authorize", "redirect_uri": redirect, "resource": resource})
+		writeJSON(w, 200, map[string]any{"mode": p.Policy.Mode, "provider_type": p.Provider.Type, "authorization_url": issuer + "/oauth/authorize", "redirect_uri": redirect, "resource": resource, "space_token": spaceLocal})
 		return
 	}
 	if r.Method != "POST" {
@@ -174,12 +174,7 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 			return
 		}
 		if spaceLocal {
-			token, err := app.Management.SpaceLogin(ctx, org, in.Username, in.Password, 3600)
-			if err != nil {
-				platformError(w, err)
-				return
-			}
-			writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600})
+			platformError(w, fmt.Errorf("请在组织设置中签发个人 Token"))
 			return
 		}
 		endpoint = base + "/auth/databases/" + url.PathEscape(id) + "/token"

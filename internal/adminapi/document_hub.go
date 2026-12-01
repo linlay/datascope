@@ -122,9 +122,16 @@ func (h *documentHub) serve(w http.ResponseWriter, r *http.Request, user managem
 	err := h.readJSON(ctx, token, "GET", "me", "", nil, &me)
 	if err == nil {
 		matched := me.User.Username == user.Username
-		if user.OIDCBound {
+		if user.Source == "enterprise" {
+			policy, e := m.ResolveAuth(ctx, "API", "platform")
+			matched = false
+			if e == nil && policy.Provider.Type == "ENTERPRISE_OAUTH" && me.User.Issuer == policy.Provider.Issuer {
+				principal, e := m.PlatformIdentity(ctx, policy, management.BusinessAccount{ExternalSubject: me.User.Subject})
+				matched = e == nil && principal.ID == user.ID
+			}
+		} else if user.Source == "oidc" {
 			var issuer, subject string
-			err = m.DB.QueryRowContext(ctx, "SELECT ISSUER_,SUBJECT_ FROM PLATFORM_OIDC_IDENTITY WHERE USER_ID_=? AND ISSUER_=? AND SUBJECT_=?", user.ID, me.User.Issuer, me.User.Subject).Scan(&issuer, &subject)
+			err = m.DB.QueryRowContext(ctx, "SELECT ISSUER_,SUBJECT_ FROM OIDC_ACCOUNT WHERE USER_ID_=? AND ISSUER_=? AND SUBJECT_=?", user.ID, me.User.Issuer, me.User.Subject).Scan(&issuer, &subject)
 			matched = err == nil
 		}
 		if me.Anonymous || me.User.Subject == "" || !matched {

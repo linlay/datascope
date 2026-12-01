@@ -49,7 +49,7 @@ export function PlatformOIDCSettings({ onClose }: { onClose: () => void }) {
       <Form.Item label={t('首次 OIDC 登录自动创建用户')} extra={t('新用户以普通账号登录，数据库权限由管理员分配。关闭时仅允许已有账号登录。')}>
         <Switch aria-label={t('首次 OIDC 登录自动创建用户')} checked={value.auto_create_users} onChange={auto_create_users => set({ auto_create_users })} />
       </Form.Item>
-      <Form.Item label={t('平台用户名字段')} extra={t('首次登录用此字段匹配或创建账号。填写由身份提供方管理的唯一标识，例如 staffuserid，默认使用 sub。')}>
+      <Form.Item label={t('平台用户名字段')} extra={t('首次创建 OIDC 用户时使用此字段作为用户名。用户名已被占用时会拒绝创建。默认使用 sub。')}>
         <Input aria-label={t('平台用户名字段')} placeholder="sub" value={value.username_claim} onChange={e => set({ username_claim: e.target.value.trim() })} />
       </Form.Item>
       <details>

@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Divider, Form, Input, InputNumber, Modal, Select, Space, Switch, Typography } from 'antd';
-import { managementCall } from '../api';
+import { Alert, Button, Divider, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Typography } from 'antd';
+import { useAuth } from '../Auth';
+import { OneIDKeyInput } from '../components/OneIDConfiguration';
+import { managementCall, type AuthProvider } from '../api';
 import { buildConnectorZip, type ConnectorOption } from '../connectorZip';
 import { useI18n } from '../ui/preferences';
 
-export type SpaceAccount = { id: number; username: string; name: string; active: boolean; revision: number };
+export type SpaceAccount = { id: number; username: string; name: string; active: boolean; revision: number; service?:boolean };
+type Mode = 'NONE' | 'ONEID' | 'OAUTH' | 'TOKEN' | 'ACCOUNT';
+type SpacePolicy = AuthProvider & { mode: Mode; service_account_id?: number };
+const modes = {NONE:'无需认证', OAUTH:'SSO / MCP OAuth（mcp）', ONEID:'企业 OneID（oneid）', TOKEN:'Token / API Key', ACCOUNT:'空间个人 Token'};
+const types = {NONE:'', OAUTH:'ENTERPRISE_OAUTH', ONEID:'ONEID', TOKEN:'STATIC_TOKEN', ACCOUNT:'BUSINESS_ACCOUNT'};
+const fields = {issuer:'身份签发方（Issuer）', audience:'接收方（Audience）', authorize_url:'登录授权地址',token_url:'Token 地址',userinfo_url:'用户信息地址',client_id:'应用标识（Client ID）',business_id_claim:'业务员工编号字段',secret_env:'密钥环境变量',header_name:'API Key 请求头（留空使用 Bearer）'};
 export interface SpaceAuthSettings {
+  space_authentication?: SpacePolicy | null;
   space_oneid?: { name: string; issuer: string; audience: string } | null;
   oneid_choices: { key: string; name: string; profile: string }[];
 }
@@ -106,7 +114,19 @@ export function SpaceBusinessAccounts({
   }
   const [connectorSource, setConnectorSource] = useState('');
   const [authChoice, setAuthChoice] = useState<string>();
-  const active = auth.space_oneid;
+  const {user}=useAuth();
+  const [issuedKey,setIssuedKey]=useState('');
+  const [draft,setDraft]=useState<SpacePolicy>();
+  const active = auth.space_authentication;
+  const changeMode=(mode:Mode)=>setDraft(active?.mode===mode ? {...active} : {mode,id:'space-provider',type:types[mode],name:modes[mode],enabled:true});
+  async function saveIndependent(){
+    if(!draft)return;
+    setBusy(true);
+    try{
+      await managementCall('configure_space_authentication',{organization_id:org.id,space_authentication:draft});
+      setIssuedKey(''); await refresh(); setDraft(undefined);setAuthChoice(undefined);setConnectorSource('');setError('');
+    }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  }
   const currentChoice = active ? 'current' : 'fallback';
   const picked = authChoice ?? currentChoice;
   async function saveSpaceAuth() {
@@ -122,8 +142,11 @@ export function SpaceBusinessAccounts({
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  useEffect(()=>{
+    if(active?.service_account_id) setUsername(accounts.find(a=>a.id===active.service_account_id)?.username);
+  },[active?.service_account_id,accounts]);
   const selected = options.find(o => o.source === connectorSource);
-  const downloadable = picked === currentChoice && (!!active || connectorSource === '' || selected?.published === true);
+  const downloadable = !draft && picked === currentChoice && (!!active || connectorSource === '' || selected?.published === true);
   const connectorEndpoint = !active && selected ? endpoint + '/auth/' + selected.profile : endpoint;
   const modeLabels = { NONE: '无需认证', ONEID: '企业 OneID（oneid）', TOKEN: 'Token / API Key', OAUTH: 'SSO / MCP OAuth（mcp）', ACCOUNT: 'Token · 账号密码' };
   const loginParams = new URLSearchParams({ space: org.id });
@@ -140,7 +163,7 @@ export function SpaceBusinessAccounts({
   }
   function download() {
     try {
-      const { bytes, filename } = buildConnectorZip(org, new URL(connectorEndpoint, window.location.origin), active ? {source: org.id, profile: 'space', mode: 'ONEID', provider: active.name, published: true} : selected);
+      const { bytes, filename } = buildConnectorZip(org, new URL(connectorEndpoint, window.location.origin), active ? {source: org.id, profile: 'space', mode: active.mode, header:active.header_name, provider: active.name, published: true} : selected);
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
       const a = document.createElement('a');
       a.href = url;
@@ -154,15 +177,35 @@ export function SpaceBusinessAccounts({
   return (
     <>
       <Divider>{t('空间 MCP 连接器')}</Divider>
+      {user.system_admin && <Space orientation="vertical" style={{width:'100%'}}>
+        <Radio.Group aria-label={t('空间独立鉴权')} value={draft?.mode ?? active?.mode} disabled={busy} options={Object.entries(modes).map(([value,label])=>({value,label:t(label)}))} onChange={e=>changeMode(e.target.value)} />
+        {active && !draft && <Button onClick={()=>setDraft({...active})}>{t('编辑空间鉴权')}</Button>}
+        {draft && <Form layout="vertical" disabled={busy}>
+          {Object.entries(fields).filter(([key])=>({
+            NONE:[], ONEID:['issuer','audience','business_id_claim'], OAUTH:['issuer','authorize_url','token_url','userinfo_url','client_id','business_id_claim'],TOKEN:['header_name'],ACCOUNT:[]
+          } as Record<Mode,string[]>)[draft.mode].includes(key)).map(([key,label])=><Form.Item key={key} label={t(label)}><Input aria-label={t(label)} value={String(draft[key as keyof SpacePolicy] ?? '')} onChange={e=>setDraft({...draft,[key]:e.target.value})}/></Form.Item>)}
+          {draft.mode==='ONEID' && <OneIDKeyInput jwksUrl={draft.jwks_url} publicKeyPem={draft.public_key_pem} onChange={patch=>setDraft({...draft,...patch})}/>}
+          {(draft.mode==='NONE'||draft.mode==='TOKEN') && <Typography.Paragraph>{t('保存后可为此模式的专用服务身份授予数据库权限。')}</Typography.Paragraph>}
+          <Space><Button type="primary" loading={busy} onClick={()=>void saveIndependent()}>{t('保存空间鉴权')}</Button><Button onClick={()=>setDraft(undefined)}>{t('取消')}</Button></Space>
+        </Form>}
+      </Space>}
+      {active?.mode==='TOKEN' && !active.secret_env && !draft && user.system_admin && <Space>
+        {(['rotate_space_api_key','revoke_space_api_key'] as const).map(op=><Button key={op} onClick={()=>Modal.confirm({title:t(op==='rotate_space_api_key'?'生成或重置 API Key':'撤销 API Key'),content:t('旧 API Key 将立即失效，请同步更新连接器。'),onOk:async()=>{
+          setIssuedKey('');
+          try{const r=await managementCall<{api_key:string}>(op,{organization_id:org.id});setIssuedKey(r.api_key);setError('')}catch(e){setError((e as Error).message)}
+        }})}>{t(op==='rotate_space_api_key'?'生成或重置 API Key':'撤销 API Key')}</Button>)}
+      </Space>}
+      <Modal open={!!issuedKey} title={t('API Key 已生成')} onCancel={()=>setIssuedKey('')} onOk={()=>setIssuedKey('')}><Input.Password readOnly value={issuedKey}/><Button onClick={()=>void navigator.clipboard.writeText(issuedKey).catch(()=>setError(t('复制失败，请手动复制')))}>{t('复制 API Key')}</Button></Modal>
+      {!draft && <details><summary>{t('兼容配置与 OneID 模板')}</summary>
       <Select aria-label={t('空间鉴权')} value={picked} onChange={setAuthChoice} style={{width:'100%'}}
         options={[
           { value:'fallback', label:t('沿用数据源鉴权') },
-          ...(active ? [{value:'current',label:t('当前空间 OneID') + ' · ' + active.name}] : []),
+          ...(active ? [{value:'current',label:t('空间独立鉴权') + ' · ' + t(modes[active.mode])}] : []),
           ...(auth.oneid_choices ?? []).map(item => ({value:item.key,label:t(item.key.startsWith('global/') ? '复制全局 OneID 配置' : '复制数据源 OneID 配置') + ' · ' + item.name})),
         ]} />
       <Button loading={busy} disabled={picked === currentChoice} onClick={() => void saveSpaceAuth()}>{t('保存空间鉴权')}</Button>
-      {active && <Typography.Text>{t('空间 OneID 按平台用户的数据库权限开放已开启 MCP 的本空间数据源。')}</Typography.Text>}
-      {!active && !auth.oneid_choices?.length && <Typography.Text type="secondary">{t('要启用空间 OneID，请先配置全局或本空间数据源的 OneID 提供方。')}</Typography.Text>}
+      </details>}
+      {(active?.mode==='ONEID' || active?.mode==='OAUTH') && <Typography.Text>{t('空间按平台用户的数据库权限开放已开启 MCP 的本空间数据源。')}</Typography.Text>}
       {!active && picked === currentChoice && <Select aria-label={t('认证方式')} value={connectorSource} onChange={setConnectorSource} style={{ width: '100%' }}
         options={[{ value: '', label: t('空间个人 Token') }, ...options.map(o => ({
           value: o.source, label: t(modeLabels[o.mode]) + ' · ' + (sources.find(s => s.id === o.source)?.name || o.source),
@@ -171,11 +214,11 @@ export function SpaceBusinessAccounts({
       {downloadable && <Typography.Text copyable>{connectorEndpoint}</Typography.Text>}
       <Space wrap>
         <Button disabled={!downloadable} onClick={download}>{t('下载连接器 ZIP')}</Button>
-        {(!active && downloadable && (!selected || selected.mode === 'ACCOUNT')) && <Button href={'#/business-login?' + loginParams} target="_blank" rel="noreferrer">
+        {(downloadable && !active && selected?.mode==='ACCOUNT') && <Button href={'#/business-login?' + loginParams} target="_blank" rel="noreferrer">
           {t('登录并获取个人 Token')}
         </Button>}
       </Space>
-      {!active && <>
+      {(!active || active.mode==='ACCOUNT' || active.mode==='NONE' || active.mode==='TOKEN' || draft?.mode==='NONE' || draft?.mode==='TOKEN') && <>
       <Divider>{t('空间业务账号')}</Divider>
       <Select
         placeholder={t('选择业务账号')}
@@ -188,7 +231,7 @@ export function SpaceBusinessAccounts({
       />
       <Space>
         <Button onClick={() => edit()}>{t('创建业务账号')}</Button>
-        <Button disabled={!account} onClick={() => edit(account)}>
+        <Button disabled={!account || account.service} onClick={() => edit(account)}>
           {t('编辑 / 重置密码')}
         </Button>
       </Space>

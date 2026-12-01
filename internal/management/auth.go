@@ -7,6 +7,7 @@ import (
 	"datascope-server/internal/requesttiming"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -77,7 +78,12 @@ type ResolvedAuth struct {
 }
 
 func (s *Store) initAuth() error {
-	_, e := s.DB.Exec(`CREATE TABLE IF NOT EXISTS AUTH_PROVIDER(ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,TYPE_ TEXT NOT NULL,CONFIG_JSON_ TEXT NOT NULL);
+	tx, e := s.DB.Begin()
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	_, e = tx.Exec(`CREATE TABLE IF NOT EXISTS AUTH_PROVIDER(ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,TYPE_ TEXT NOT NULL,CONFIG_JSON_ TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS AUTH_POLICY(ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,MODE_ TEXT NOT NULL,PROVIDER_ID_ TEXT NOT NULL,CONFIG_JSON_ TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS AUTH_BINDING(TARGET_TYPE_ TEXT NOT NULL,TARGET_ID_ TEXT NOT NULL,POLICY_ID_ TEXT NOT NULL,PRIMARY KEY(TARGET_TYPE_,TARGET_ID_));
  CREATE TABLE IF NOT EXISTS AUTH_SETTING(ID_ INTEGER PRIMARY KEY CHECK(ID_=1),REVISION_ INTEGER NOT NULL,DEFAULT_POLICY_ID_ TEXT NOT NULL);
@@ -87,8 +93,15 @@ func (s *Store) initAuth() error {
    USER_ID_ INTEGER NOT NULL UNIQUE REFERENCES PLATFORM_USER(ID_) ON DELETE CASCADE,
    AUTO_CREATED_ INTEGER NOT NULL CHECK(AUTO_CREATED_ IN (0,1)),
    PRIMARY KEY(ISSUER_,SUBJECT_));
+ CREATE TABLE IF NOT EXISTS ENTERPRISE_ACCOUNT(USER_ID_ INTEGER PRIMARY KEY REFERENCES PLATFORM_USER(ID_) ON DELETE CASCADE, REALM_ TEXT NOT NULL,SUBJECT_ TEXT NOT NULL,UNIQUE(REALM_,SUBJECT_));
+ CREATE TABLE IF NOT EXISTS OIDC_ACCOUNT(USER_ID_ INTEGER PRIMARY KEY REFERENCES PLATFORM_USER(ID_) ON DELETE CASCADE, ISSUER_ TEXT NOT NULL, SUBJECT_ TEXT NOT NULL, UNIQUE(ISSUER_,SUBJECT_));
+ INSERT INTO OIDC_ACCOUNT(USER_ID_,ISSUER_,SUBJECT_) SELECT USER_ID_,ISSUER_,SUBJECT_ FROM PLATFORM_OIDC_IDENTITY WHERE AUTO_CREATED_=1 AND NOT EXISTS(SELECT 1 FROM SCHEMA_VERSION WHERE VERSION_=5);
+ INSERT OR IGNORE INTO SCHEMA_VERSION VALUES(5,CURRENT_TIMESTAMP);
  INSERT OR IGNORE INTO PLATFORM_OIDC_SETTING VALUES(1,0,'{}');`)
 	if e != nil {
+		return e
+	}
+	if e = tx.Commit(); e != nil {
 		return e
 	}
 	var count int
@@ -568,7 +581,11 @@ func (r ResolvedAuth) Identity(database string, claims map[string]any) (Business
 	if r.Source == "DATABASE" {
 		providerKey = "database:" + database + ":" + providerKey
 	}
-	a := BusinessAccount{ID: externalID(providerKey, subject), DatabaseID: database, Username: subject, Name: name, BusinessUserID: business, Permissions: r.Policy.Permissions, Active: true, AuthVersion: int64(r.Revision)}
+	externalSubject := subject
+	if r.Provider.Type == "ENTERPRISE_OAUTH" {
+		externalSubject, _ = claims["sub"].(string)
+	}
+	a := BusinessAccount{ExternalSubject: externalSubject, ID: externalID(providerKey, subject), DatabaseID: database, Username: subject, Name: name, BusinessUserID: business, Permissions: r.Policy.Permissions, Active: true, AuthVersion: int64(r.Revision)}
 	if r.Provider.UsernameClaim != "" {
 		name := claimString(claims[r.Provider.UsernameClaim])
 		if name == "" {
@@ -670,15 +687,61 @@ func (s *Store) VerifyAccount(ctx context.Context, r ResolvedAuth, database, use
 	return r.Identity(database, claims)
 }
 
-// PlatformIdentity grants no rights from remote claims. The enterprise subject
-// must already have an enabled local platform account with configured grants.
+// Changing the identity endpoint or claim mapping creates a distinct trust domain.
+func (p AuthProvider) enterpriseRealm() string {
+	endpoint := p.AccountURL
+	if p.Type == "ENTERPRISE_OAUTH" {
+		endpoint = p.Issuer
+	} else if p.Type != "ENTERPRISE_ACCOUNT_API" {
+		return ""
+	}
+	claim := p.SubjectClaim
+	if claim == "" || p.Type == "ENTERPRISE_OAUTH" {
+		claim = "sub"
+	}
+	key, _ := json.Marshal([]string{p.Type, p.ID, endpoint, claim})
+	return string(key)
+}
+
+func (s *Store) CreateEnterpriseUser(ctx context.Context, provider, subject, name, display string) (User, error) {
+	if subject == "" || name == "" || len(name) > 80 || strings.TrimSpace(name) != name {
+		return User{}, fmt.Errorf("需要唯一用户名和企业身份标识")
+	}
+	providers, err := s.GlobalAuthProviders(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	var id int64
+	for _, p := range providers {
+		realm := p.enterpriseRealm()
+		if p.ID != provider || !p.Enabled || realm == "" {
+			continue
+		}
+		err = s.Change(ctx, "user.enterprise.create", "", map[string]string{"username": name, "provider": provider}, func(tx *sql.Tx) error {
+			if err := insertDirectoryUser(ctx, tx, name, display, "!", &id); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, "INSERT INTO ENTERPRISE_ACCOUNT VALUES(?,?,?)", id, realm, subject)
+			return err
+		})
+		if err != nil {
+			return User{}, err
+		}
+		return s.User(ctx, id)
+	}
+	return User{}, ErrDenied
+}
+
 func (s *Store) PlatformIdentity(ctx context.Context, p ResolvedAuth, a BusinessAccount) (User, error) {
-	name := a.Username
-	u, e := s.ByUsername(ctx, name)
-	if e != nil || !u.Active {
+	realm := p.Provider.enterpriseRealm()
+	if realm == "" || a.ExternalSubject == "" {
 		return User{}, ErrDenied
 	}
-	return u, nil
+	u, err := scanUser(s.DB.QueryRowContext(ctx, selectUser+" WHERE u.ID_=(SELECT USER_ID_ FROM ENTERPRISE_ACCOUNT WHERE REALM_=? AND SUBJECT_=?)", realm, a.ExternalSubject))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !u.Active {
+		return User{}, ErrDenied
+	}
+	return u, err
 }
 
 // ExchangeCode uses PKCE and a fixed server callback; claims come only from

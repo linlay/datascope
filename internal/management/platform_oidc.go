@@ -269,7 +269,7 @@ func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code
 	return oidcIdentity{AccessToken: response.AccessToken, issuer: c.Issuer, subject: sub, username: username, name: strings.TrimSpace(name)}, nil
 }
 
-// ResolveOIDCUser binds a verified subject once. The immediate transaction
+// ResolveOIDCUser finds or creates an OIDC account in the shared username directory. The immediate transaction
 // serializes first logins with account creation, disablement and policy changes.
 func (s *Store) ResolveOIDCUser(ctx context.Context, cfg PlatformOIDCConfig, identity oidcIdentity) (User, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -295,35 +295,20 @@ func (s *Store) ResolveOIDCUser(ctx context.Context, cfg PlatformOIDCConfig, ide
 		return User{}, err
 	}
 
-	if identity.username == "" || strings.TrimSpace(identity.username) != identity.username {
+	if identity.username == "" || len(identity.username) > 80 || strings.TrimSpace(identity.username) != identity.username {
 		return User{}, ErrOIDCUsername
 	}
-	u, err = scanUser(tx.QueryRowContext(ctx, selectUser+" WHERE USERNAME_=?", identity.username))
-	created := errors.Is(err, sql.ErrNoRows)
-	switch {
-	case created:
-		if !cfg.AutoCreateUsers {
-			return User{}, ErrDenied
-		}
-		name := identity.name
-		if name == "" {
-			name = identity.username
-		}
-		// This is not a password hash. Password login requires an explicit reset.
-		result, err := tx.ExecContext(ctx, "INSERT INTO PLATFORM_USER(USERNAME_,NAME_,PASSWORD_HASH_) VALUES(?,?,'!')", identity.username, name)
-		if err != nil {
-			return User{}, err
-		}
-		u.ID, err = result.LastInsertId()
-		if err != nil {
-			return User{}, err
-		}
-	case err != nil:
-		return User{}, err
-	case !u.Active || u.OIDCBound:
+	if !cfg.AutoCreateUsers {
 		return User{}, ErrDenied
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO PLATFORM_OIDC_IDENTITY(ISSUER_,SUBJECT_,USER_ID_,AUTO_CREATED_) VALUES(?,?,?,?)", identity.issuer, identity.subject, u.ID, created); err != nil {
+	name := identity.name
+	if name == "" {
+		name = identity.username
+	}
+	if err := insertDirectoryUser(ctx, tx, identity.username, name, "!", &u.ID); err != nil {
+		return User{}, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO OIDC_ACCOUNT(USER_ID_,ISSUER_,SUBJECT_) VALUES(?,?,?)", u.ID, identity.issuer, identity.subject); err != nil {
 		return User{}, err
 	}
 	u, err = scanUser(tx.QueryRowContext(ctx, selectUser+" WHERE ID_=?", u.ID))
@@ -333,6 +318,6 @@ func (s *Store) ResolveOIDCUser(ctx context.Context, cfg PlatformOIDCConfig, ide
 	if err := tx.Commit(); err != nil {
 		return User{}, err
 	}
-	s.auditChange(ctx, s.Audit, "", "user.oidc.bind", map[string]any{"user_id": u.ID, "auto_created": created})
+	s.auditChange(ctx, s.Audit, "", "user.oidc.create", map[string]any{"user_id": u.ID})
 	return u, nil
 }

@@ -134,6 +134,9 @@ func (s *Store) applyChange(ctx context.Context, change configurationChange) err
 		}
 	}
 	if member := change.RemovedMember; member != nil {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM DIRECTORY_TOKEN WHERE ORG_=? AND USER_=?", member.Organization, member.User); err != nil {
+			return err
+		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM ORG_MEMBER WHERE ORG_=? AND USER_=?", member.Organization, member.User); err != nil {
 			return err
 		}

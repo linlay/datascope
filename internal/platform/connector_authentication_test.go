@@ -282,7 +282,7 @@ func TestSpaceOneIDActionConfirmationRechecksDatabaseGrant(t *testing.T) {
 	provider, sign := oneIDFixture(t)
 	const org = management.LegacyOrganization
 	must(t, f.m.SaveSpaceOneID(f.ctx, org, &provider))
-	_, err := f.m.DB.Exec("INSERT INTO PLATFORM_OIDC_IDENTITY(ISSUER_,SUBJECT_,USER_ID_,AUTO_CREATED_) VALUES(?,?,?,0)", provider.Issuer, "stable-employee", f.reader.ID)
+	_, err := f.m.DB.Exec("INSERT INTO OIDC_ACCOUNT(ISSUER_,SUBJECT_,USER_ID_) VALUES(?,?,?)", provider.Issuer, "stable-employee", f.reader.ID)
 	must(t, err)
 	grant, err := f.m.Grant(f.ctx, f.reader.ID, "default")
 	must(t, err)
@@ -296,7 +296,7 @@ func TestSpaceOneIDActionConfirmationRechecksDatabaseGrant(t *testing.T) {
 	}
 	preview, err := f.app.InvokeAction(guard.WithBusiness(f.ctx, accounts[0]), "default", "rename_item", "space-confirm", map[string]any{"id": 1, "name": "space update"})
 	must(t, err)
-	if !preview.SpaceOneID || preview.Status != "confirm_required" {
+	if !preview.AuthSpace || preview.Status != "confirm_required" {
 		t.Fatal("wrong confirmation method")
 	}
 	if _, err = f.app.ConfirmAction(f.ctx, preview.ConfirmationToken, sign(map[string]any{"sub": "other"}, "RS256")); err == nil {

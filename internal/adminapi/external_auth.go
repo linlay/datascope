@@ -262,12 +262,16 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 		}
 		accessToken = identity.AccessToken
 		u, err = m.ResolveOIDCUser(r.Context(), config, identity)
+		if errors.Is(err, management.ErrUsernameConflict) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if errors.Is(err, management.ErrOIDCUsername) {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
 		if err != nil && !errors.Is(err, management.ErrDenied) {
-			slog.ErrorContext(r.Context(), "读取或绑定 OIDC 平台账号失败", "error", err)
+			slog.ErrorContext(r.Context(), "读取或创建 OIDC 账号失败", "error", err)
 			http.Error(w, "暂时无法读取或保存平台账号", http.StatusInternalServerError)
 			return
 		}

@@ -178,4 +178,8 @@ Token 仅保留在当前页面内存，不进入 localStorage、配置、请求�
 
 动作列表表头和 MCP 配置页共用同一总开关（`write_enabled`）。`configure_capability` 的 actions 组原子启停 `list_actions`、`describe_action`、`invoke_action`，保留动作内容及发布状态。需 `action.write`，网络库需独立写入账号。关闭后正式执行及回滚试运行均被拒绝，管理端仍可编辑和发布草稿。
 
-通过空间 OneID 入口调用正式动作时，需要已绑定的平台用户在目标库获得 `action.execute` 权限。需要本人确认的动作在提交时再次验证同一空间 OneID 身份、数据源归属与当前授权。
+通过空间 OneID 或企业 SSO 入口调用正式动作时，需要已启用的 OIDC 用户在目标库获得 `action.execute` 权限。需要本人确认的动作在提交时再次验证同一空间个人身份、数据源归属与当前授权。
+
+空间匿名访问与共享 API Key 分别使用专用服务身份。仅获得目标库动作权限的服务身份可以调用无需本人确认的动作。
+
+目录个人 Token 的动作授权使用目标库的 `action.execute`。向空间业务账号委派动作执行权需具备目标库的 `grant` 与 `action.execute`；已有授权可在组织设置中核对。

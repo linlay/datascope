@@ -2,13 +2,22 @@ package management
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 )
 
-func (s *Store) SpaceOneID(ctx context.Context, org string) (*AuthProvider, error) {
+// SpaceAuthentication embeds provider fields so existing OneID records remain readable.
+type SpaceAuthentication struct {
+	AuthProvider
+	Mode             string `json:"mode"`
+	ServiceAccountID int64  `json:"service_account_id,omitempty"`
+}
+
+func (s *Store) SpaceAuthentication(ctx context.Context, org string) (*SpaceAuthentication, error) {
 	var raw string
 	err := s.DB.QueryRowContext(ctx, "SELECT PROVIDER_ FROM SPACE_ONEID WHERE ORG_=?", org).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -17,31 +26,68 @@ func (s *Store) SpaceOneID(ctx context.Context, org string) (*AuthProvider, erro
 	if err != nil {
 		return nil, err
 	}
-	var p AuthProvider
-	if err = json.Unmarshal([]byte(raw), &p); err != nil {
+	var p SpaceAuthentication
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return nil, err
 	}
-	if p.Type != "ONEID" || !p.Enabled {
-		return nil, ErrDenied
+	if p.Mode == "" && p.Type == "ONEID" {
+		p.Mode = "ONEID"
+	}
+	if err := p.validate(); err != nil {
+		return nil, err
 	}
 	return &p, nil
 }
 
-// Copy the trusted public verification settings into the space. Subsequent
-// changes to the template source cannot silently change this trust boundary.
+func (p SpaceAuthentication) validate() error {
+	if p.Mode == "NONE" {
+		return nil
+	}
+	if !p.Enabled || !authProviderMatches(p.Mode, p.Type) || !(p.Type == "ONEID" || p.Type == "ENTERPRISE_OAUTH" || p.Type == "STATIC_TOKEN" || p.Type == "BUSINESS_ACCOUNT") {
+		return fmt.Errorf("不支持的空间鉴权配置")
+	}
+	return validateAuthProvider(p.AuthProvider)
+}
+
 func (s *Store) SaveSpaceOneID(ctx context.Context, org string, p *AuthProvider) error {
+	if p == nil {
+		return s.SaveSpaceAuthentication(ctx, org, nil)
+	}
+	return s.SaveSpaceAuthentication(ctx, org, &SpaceAuthentication{AuthProvider: *p, Mode: "ONEID"})
+}
+func (s *Store) SaveSpaceAuthentication(ctx context.Context, org string, p *SpaceAuthentication) error {
 	if p != nil {
-		if p.Type != "ONEID" || !p.Enabled {
-			return ErrDenied
-		}
-		if err := validateAuthProvider(*p); err != nil {
+		if err := p.validate(); err != nil {
 			return err
 		}
 	}
-	return s.Change(ctx, "space.oneid.save", "", map[string]any{"organization_id": org, "enabled": p != nil}, func(tx *sql.Tx) error {
+	return s.Change(ctx, "space.authentication.save", "", map[string]any{"organization_id": org, "enabled": p != nil}, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM SPACE_API_KEY WHERE ORG_=?", org); err != nil {
+			return err
+		}
 		if p == nil {
 			_, err := tx.ExecContext(ctx, "DELETE FROM SPACE_ONEID WHERE ORG_=?", org)
 			return err
+		}
+		if p.Mode == "TOKEN" || p.Mode == "NONE" {
+			// Each mode owns a non-login principal. Never adopt a caller-supplied account.
+			copy := *p
+			p = &copy
+
+			err := tx.QueryRowContext(ctx, "SELECT ACCOUNT_ FROM SPACE_SERVICE_IDENTITY WHERE ORG_=? AND MODE_=?", org, p.Mode).Scan(&p.ServiceAccountID)
+			if errors.Is(err, sql.ErrNoRows) {
+				label := "匿名 MCP 服务身份"
+				if p.Mode == "TOKEN" {
+					label = "API Key MCP 服务身份"
+				}
+				err = tx.QueryRowContext(ctx, "INSERT INTO SPACE_ACCOUNT(ORG_,USERNAME_,NAME_,HASH_,ACTIVE_) VALUES(?,?,?,?,1) RETURNING ID_", org, "mcp-"+rand.Text(), label, "!").Scan(&p.ServiceAccountID)
+				if err == nil {
+					_, err = tx.ExecContext(ctx, "INSERT INTO SPACE_SERVICE_IDENTITY(ORG_,MODE_,ACCOUNT_) VALUES(?,?,?)", org, p.Mode, p.ServiceAccountID)
+				}
+			}
+			if err != nil {
+				return err
+			}
 		}
 		raw, err := json.Marshal(p)
 		if err != nil {
@@ -52,8 +98,86 @@ func (s *Store) SaveSpaceOneID(ctx context.Context, org string, p *AuthProvider)
 	})
 }
 
+// A key belongs to a single saved policy. Saving a replacement policy revokes it.
+func (s *Store) SpaceAPIKey(ctx context.Context, org string, rotate bool) (string, error) {
+	var key string
+	err := s.Change(ctx, "space.api_key.change", "", map[string]any{"organization_id": org, "rotate": rotate}, func(tx *sql.Tx) error {
+		if !rotate {
+			_, err := tx.ExecContext(ctx, "DELETE FROM SPACE_API_KEY WHERE ORG_=?", org)
+			return err
+		}
+		var raw string
+		if err := tx.QueryRowContext(ctx, "SELECT PROVIDER_ FROM SPACE_ONEID WHERE ORG_=?", org).Scan(&raw); err != nil {
+			return err
+		}
+		var cfg SpaceAuthentication
+		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+			return err
+		}
+		if cfg.Mode != "TOKEN" || cfg.SecretEnv != "" {
+			return ErrDenied
+		}
+		key = rand.Text()
+		_, err := tx.ExecContext(ctx, "INSERT INTO SPACE_API_KEY(ORG_,HASH_) VALUES(?,?) ON CONFLICT(ORG_) DO UPDATE SET HASH_=excluded.HASH_", org, tokenHash(key))
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
 func (s *Store) SpaceOneIDGrants(ctx context.Context, org string, p AuthProvider, token string) ([]BusinessAccount, error) {
-	claims, err := verifyIDToken(ctx, p, token, nil)
+	return s.SpaceMemberGrants(ctx, org, SpaceAuthentication{AuthProvider: p, Mode: "ONEID"}, token)
+}
+
+func (s *Store) SpaceConnectorGrants(ctx context.Context, org string, cfg SpaceAuthentication, credential string) ([]BusinessAccount, error) {
+	if cfg.Mode == "ACCOUNT" {
+		if IsDirectoryToken(credential) {
+			return s.DirectoryTokenGrants(ctx, org, credential)
+		}
+		return nil, ErrDenied
+	}
+	if cfg.Mode != "TOKEN" && cfg.Mode != "NONE" {
+		return s.SpaceMemberGrants(ctx, org, cfg, credential)
+	}
+	if cfg.Mode == "TOKEN" && cfg.SecretEnv == "" {
+		var ok bool
+		if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SPACE_API_KEY WHERE ORG_=? AND HASH_=?)", org, tokenHash(credential)).Scan(&ok); err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrDenied
+		}
+	} else if cfg.Mode == "TOKEN" {
+		policy := ResolvedAuth{Policy: AuthPolicy{Mode: "TOKEN", BusinessUserID: cfg.ServiceAccountID}, Provider: cfg.AuthProvider}
+		if _, err := policy.VerifyBearer(ctx, org, credential); err != nil {
+			return nil, err
+		}
+	}
+	accounts, err := s.SpaceSourceGrants(ctx, org, cfg.ServiceAccountID)
+	for i := range accounts {
+		accounts[i].SharedService = true
+		accounts[i].AuthSpace = org
+	}
+	return accounts, err
+}
+
+func (s *Store) SpaceMemberGrants(ctx context.Context, org string, cfg SpaceAuthentication, token string) ([]BusinessAccount, error) {
+	p := cfg.AuthProvider
+	var claims map[string]any
+	var err error
+	switch cfg.Mode {
+	case "ONEID":
+		claims, err = verifyIDToken(ctx, p, token, nil)
+	case "OAUTH":
+		if token == "" {
+			return nil, ErrDenied
+		}
+		claims, err = providerRequest(ctx, p, p.UserInfoURL, "GET", token, nil)
+	default:
+		return nil, ErrDenied
+	}
 	if err != nil {
 		return nil, ErrDenied
 	}
@@ -61,7 +185,7 @@ func (s *Store) SpaceOneIDGrants(ctx context.Context, org string, p AuthProvider
 	if !ok || subject == "" {
 		return nil, ErrDenied
 	}
-	// Platform OIDC bindings are keyed by the standard issuer and subject;
+	// Identify the OIDC account by its issuer and subject;
 	// never link, provision or match a platform user by a mutable username.
 	user, err := scanUser(s.DB.QueryRowContext(ctx, selectUser+" WHERE i.ISSUER_=? AND i.SUBJECT_=?", p.Issuer, subject))
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !user.Active {
@@ -74,6 +198,28 @@ func (s *Store) SpaceOneIDGrants(ctx context.Context, org string, p AuthProvider
 	if err != nil {
 		return nil, ErrDenied
 	}
+	profile := ResolvedAuth{Policy: AuthPolicy{Mode: cfg.Mode}, Provider: p}
+	identity.AuthSpace = org
+	identity.ID = externalID("space-oneid:"+org+":"+profile.SpaceProfile(""), subject)
+	identity.AuthVersion = user.AuthVersion
+	identity.Username = user.Username
+	return s.directoryGrants(ctx, org, user, identity, true)
+}
+
+func GrantCapabilities(grant Grant) []string {
+	var permissions []string
+	for _, perm := range []string{"query", "raw_query", "knowledge.read"} {
+		if slices.Contains(grant.Permissions, perm) {
+			permissions = append(permissions, perm)
+		}
+	}
+	if slices.Contains(grant.Permissions, "action.execute") {
+		permissions = append(permissions, "action")
+	}
+	return permissions
+}
+
+func (s *Store) directoryGrants(ctx context.Context, org string, user User, identity BusinessAccount, signedRow bool) ([]BusinessAccount, error) {
 	if !s.Member(ctx, org, user.ID) {
 		return nil, nil
 	}
@@ -81,30 +227,20 @@ func (s *Store) SpaceOneIDGrants(ctx context.Context, org string, p AuthProvider
 	if err != nil {
 		return nil, err
 	}
-	profile := ResolvedAuth{Policy: AuthPolicy{Mode: "ONEID"}, Provider: p}
-	identity.SpaceOneID = org
-	identity.ID = externalID("space-oneid:"+org+":"+profile.SpaceProfile(""), subject)
-	identity.AuthVersion = user.AuthVersion
-	identity.Username = user.Username
 	var accounts []BusinessAccount
 	for _, src := range sources {
 		for _, grant := range src.Grants {
-			if grant.UserID != user.ID || grant.BusinessUserID != 0 && grant.BusinessUserID != identity.BusinessUserID {
+			if grant.UserID != user.ID || signedRow && grant.BusinessUserID != 0 && grant.BusinessUserID != identity.BusinessUserID {
 				continue
 			}
-			var permissions []string
-			for _, perm := range []string{"query", "raw_query", "knowledge.read"} {
-				if slices.Contains(grant.Permissions, perm) {
-					permissions = append(permissions, perm)
-				}
-			}
-			if slices.Contains(grant.Permissions, "action.execute") {
-				permissions = append(permissions, "action")
-			}
+			permissions := GrantCapabilities(grant)
 			if len(permissions) == 0 {
 				continue
 			}
 			a := identity
+			if !signedRow {
+				a.BusinessUserID = grant.BusinessUserID
+			}
 			a.DatabaseID = src.ID
 			a.Permissions = permissions
 			accounts = append(accounts, a)

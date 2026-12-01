@@ -1,5 +1,5 @@
 import { useSaveModalProps } from './IconButton';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Form, InputNumber, Modal, Space, Table, Tag, Typography, message } from 'antd';
 import { databases, managementCall, type Database } from '../api';
 import type { PlatformUser } from '../Auth';
@@ -23,10 +23,19 @@ export function PlatformDatabasePermissions({ user, onClose }: { user?: Platform
  const [loading, setLoading] = useState(false);
  const [saving, setSaving] = useState(false);
  const [error, setError] = useState('');
+ const [checking,setChecking]=useState<Entry>();
+ const [checks,setChecks]=useState<string[]>([]);
+ const [rowID,setRowID]=useState<number|null>(null);
+ const sequence=useRef(0);
+ const inspect=async(entry:Entry,row:number|null)=>{
+  if(!user)return;
+  const current=++sequence.current;setChecking(entry);setChecks([]);
+  try{const result=await managementCall<string[]>('check_space_access',{user_id:user.id,database_id:entry.database.id,organization_id:entry.database.organization_id,business_user_id:row??0});if(current===sequence.current)setChecks(result)}catch(e){if(current===sequence.current)setChecks([(e as Error).message])}
+ };
  const [editing, setEditing] = useState<Entry>();
  const [form] = Form.useForm();
  useEffect(() => {
-  setEntries([]); setEditing(undefined); setError('');
+  sequence.current++;setChecking(undefined);setEntries([]); setEditing(undefined); setError('');
   if (!user) return;
   let live = true;
   setLoading(true);
@@ -46,7 +55,7 @@ export function PlatformDatabasePermissions({ user, onClose }: { user?: Platform
   form.setFieldsValue({ business_user_id: entry.grant?.business_user_id || 0, permissions: entry.grant?.permissions || [] });
  };
  const save = async () => {
-  if (!user || !editing || user.system_admin) return;
+  if (!user || !editing) return;
   try {
    const values = await form.validateFields(); setSaving(true); setError('');
    const grant: Grant = { ...values, user_id: user.id, database_id: editing.database.id };
@@ -59,17 +68,22 @@ export function PlatformDatabasePermissions({ user, onClose }: { user?: Platform
   <Modal title={t('数据库权限 · {0}', { '0': user?.username || '' })} open={!!user} onCancel={onClose} width={1040} footer={<Button onClick={onClose}>{t('关闭')}</Button>} styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}>
    <Space orientation="vertical" style={{ width: '100%' }} size="middle">
     {error && !editing && <Alert type="error" showIcon title={error} />}
-    {user?.system_admin && <Alert type="info" showIcon title={t('系统管理员拥有全部数据库权限，无需单独授权。')} />}
+    {user?.system_admin && <Alert type="info" showIcon title={t('系统管理权限用于控制台；空间个人身份按显式数据库授权访问。')} />}
     <Table rowKey={row => row.database.id} loading={loading} dataSource={entries} scroll={{ x: 760 }} columns={[
      { title: t('数据库'), render: (_, row: Entry) => row.database.name, width: 200 },
      { title: t('业务身份'), render: (_, row: Entry) => row.error ? '—' : row.grant?.business_user_id || '—', width: 120 },
-     { title: t('已授予权限'), render: (_, row: Entry) => row.error ? <Typography.Text type="danger">{row.error}</Typography.Text> : user?.system_admin ? <Tag>{t('全部权限')}</Tag> : row.grant?.permissions.length
+     { title: t('已授予权限'), render: (_, row: Entry) => row.error ? <Typography.Text type="danger">{row.error}</Typography.Text> : row.grant?.permissions.length
       ? <Space size={[2,4]} wrap>{row.grant.permissions.map(permission => <Tag key={permission}>{t(permissionLabels[permission] || permission)}</Tag>)}</Space>
       : <Typography.Text type="secondary">{t('未授权')}</Typography.Text> },
-     { title: t('操作'), width: 120, render: (_, row: Entry) => <Button disabled={!!row.error || user?.system_admin} onClick={() => edit(row)}>{t('设置权限')}</Button> },
+     { title: t('操作'), width: 220, render: (_, row: Entry) => <Space><Button onClick={()=>{setRowID(null);void inspect(row,null)}}>{t('检查有效访问')}</Button><Button disabled={!!row.error} onClick={() => edit(row)}>{t('设置权限')}</Button></Space> },
     ]} />
    </Space>
   </Modal>
+  <Modal open={!!checking&&!!user} onCancel={()=>{sequence.current++;setChecking(undefined)}} title={t('检查有效访问')} footer={null}>
+   <Space orientation="vertical"><Typography.Text>{user?.username} · {checking?.database.name}</Typography.Text>
+    <Space><InputNumber min={1} precision={0} placeholder={t('令牌中的业务身份编号')} value={rowID} onChange={setRowID}/><Button onClick={()=>checking&&inspect(checking,rowID)}>{t('检查')}</Button></Space>
+    {checks.map(line=><Typography.Text key={line}>{line}</Typography.Text>)}
+   </Space></Modal>
   <Modal {...saveModalProps} title={t('设置权限 · {0}', { '0': editing?.database.name || '' })} open={!!editing} onCancel={() => setEditing(undefined)} onOk={() => void save()} confirmLoading={saving} width={640}>
    {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
    <Form className="configuration-form" form={form} layout="horizontal" labelAlign="left" labelWrap>

@@ -47,7 +47,6 @@ type User struct {
 	Active      bool   `json:"active"`
 	SystemAdmin bool   `json:"system_admin"`
 	Source      string `json:"source"`
-	OIDCBound   bool   `json:"oidc_bound"`
 	AuthVersion int64  `json:"-"`
 }
 type Grant struct {
@@ -219,13 +218,13 @@ func (s *Store) Bootstrap(ctx context.Context, username, password string) error 
 }
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
-	e := row.Scan(&u.ID, &u.Username, &u.Name, &u.Active, &u.SystemAdmin, &u.AuthVersion, &u.Source, &u.OIDCBound)
+	e := row.Scan(&u.ID, &u.Username, &u.Name, &u.Active, &u.SystemAdmin, &u.AuthVersion, &u.Source)
 	return u, e
 }
 
 const selectUser = `SELECT ID_,USERNAME_,NAME_,ACTIVE_,SYSTEM_ADMIN_,AUTH_VERSION_,
- CASE WHEN i.AUTO_CREATED_=1 THEN 'oidc' ELSE 'platform' END, i.USER_ID_ IS NOT NULL
- FROM PLATFORM_USER u LEFT JOIN PLATFORM_OIDC_IDENTITY i ON i.USER_ID_=u.ID_`
+ CASE WHEN i.USER_ID_ IS NOT NULL THEN 'oidc' WHEN EXISTS(SELECT 1 FROM ENTERPRISE_ACCOUNT x WHERE x.USER_ID_=u.ID_) THEN 'enterprise' ELSE 'platform' END
+ FROM PLATFORM_USER u LEFT JOIN OIDC_ACCOUNT i ON i.USER_ID_=u.ID_`
 
 func (s *Store) User(ctx context.Context, id int64) (User, error) {
 	return scanUser(s.DB.QueryRowContext(ctx, selectUser+" WHERE ID_=?", id))
@@ -259,10 +258,20 @@ func (s *Store) Authenticate(ctx context.Context, name, password string) (User, 
 		hash = "c29tZS1kdW1teS1zYWx0LTEyMw:qGxj+NkGIzvZOMz9ogEY5MWeSVvFY3krDkZ93HnTyf0"
 	}
 	ok := verify(password, hash)
-	if e != nil || !u.Active || !ok {
+	if e != nil || !u.Active || u.Source != "platform" || !ok {
 		return User{}, errors.New("用户名或密码错误")
 	}
 	return u, nil
+}
+
+var ErrUsernameConflict = errors.New("用户名已存在，请使用其他用户名")
+
+func insertDirectoryUser(ctx context.Context, tx *sql.Tx, name, display, hash string, id *int64) error {
+	err := tx.QueryRowContext(ctx, "INSERT INTO PLATFORM_USER(USERNAME_,NAME_,PASSWORD_HASH_) VALUES(?,?,?) ON CONFLICT(USERNAME_) DO NOTHING RETURNING ID_", name, display, hash).Scan(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUsernameConflict
+	}
+	return err
 }
 func (s *Store) CreateUser(ctx context.Context, name, display, password string) (User, error) {
 	if len(name) == 0 || len(name) > 80 || strings.TrimSpace(name) != name || len(password) < 6 {
@@ -274,11 +283,7 @@ func (s *Store) CreateUser(ctx context.Context, name, display, password string) 
 	}
 	var id int64
 	e = s.Change(ctx, "user.create", "", map[string]any{"username": name}, func(tx *sql.Tx) error {
-		r, e := tx.ExecContext(ctx, "INSERT INTO PLATFORM_USER(USERNAME_,NAME_,PASSWORD_HASH_) VALUES(?,?,?)", name, display, hash)
-		if e == nil {
-			id, e = r.LastInsertId()
-		}
-		return e
+		return insertDirectoryUser(ctx, tx, name, display, hash, &id)
 	})
 	if e != nil {
 		return User{}, e
@@ -310,7 +315,7 @@ func (s *Store) ResetPassword(ctx context.Context, id int64, password string) er
 		return e
 	}
 	return s.Change(ctx, "user.password.reset", "", map[string]any{"user_id": id}, func(tx *sql.Tx) error {
-		r, e := tx.ExecContext(ctx, "UPDATE PLATFORM_USER SET PASSWORD_HASH_=?,AUTH_VERSION_=AUTH_VERSION_+1 WHERE ID_=?", h, id)
+		r, e := tx.ExecContext(ctx, "UPDATE PLATFORM_USER SET PASSWORD_HASH_=?,AUTH_VERSION_=AUTH_VERSION_+1 WHERE ID_=? AND ID_ NOT IN (SELECT USER_ID_ FROM OIDC_ACCOUNT UNION ALL SELECT USER_ID_ FROM ENTERPRISE_ACCOUNT)", h, id)
 		if e != nil {
 			return e
 		}
@@ -476,6 +481,9 @@ func (s *Store) saveGrant(ctx context.Context, actor int64, g Grant) error {
 	old, e := s.Grant(ctx, g.UserID, g.DatabaseID)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return e
+	}
+	if !u.SystemAdmin && slices.Contains(g.Permissions, "action.execute") && !slices.Contains(old.Permissions, "action.execute") && (!s.Can(ctx, actor, g.DatabaseID, "grant") || !s.Can(ctx, actor, g.DatabaseID, "action.execute")) {
+		return ErrDenied
 	}
 	for _, p := range g.Permissions {
 		if !slices.Contains(Permissions, p) {

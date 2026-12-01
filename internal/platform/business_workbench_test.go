@@ -87,15 +87,14 @@ func TestBusinessWorkbenchUsesActualMCPAuthentication(t *testing.T) {
 			endpoint := s.URL + "/api/databases/default/business-mcp"
 			token := ""
 			if mode == "ACCOUNT" {
-				status, raw := request(t, client, "POST", endpoint, map[string]any{"operation": "account_token", "username": "E1", "password": "business-password"})
-				if status != 200 {
-					t.Fatalf("token %d %s", status, raw)
+				status, _ := request(t, client, "POST", endpoint, map[string]any{"operation": "account_token", "username": "E1", "password": "business-password"})
+				if status == 200 {
+					t.Fatal("retired business password issuer still active")
 				}
-				var out struct {
-					Token string `json:"access_token"`
-				}
-				must(t, json.Unmarshal(raw, &out))
-				token = out.Token
+				must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: f.reader.ID, DatabaseID: "default", BusinessUserID: 10, Permissions: []string{"action.execute", "query"}}))
+				var err error
+				token, err = f.m.IssueDirectoryToken(f.ctx, management.LegacyOrganization, f.reader, "Workbench", 3600)
+				must(t, err)
 			} else if mode == "OAUTH" {
 				var err error
 				token, err = f.m.SpaceLogin(f.ctx, management.LegacyOrganization, "E1", "business-password", 3600)
@@ -161,6 +160,9 @@ func TestBusinessWorkbenchUsesActualMCPAuthentication(t *testing.T) {
 				}
 			} else {
 				password := "business-password"
+				if mode == "ACCOUNT" {
+					password = token
+				}
 
 				_, err = f.app.ConfirmAction(context.Background(), preview.ConfirmationToken, password)
 				must(t, err)

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Divider, Input, Modal, Popconfirm, Select, Space } from 'antd';
+import { Alert, Button, Divider, Input, Modal, Popconfirm, Select, Space, Table } from 'antd';
 import { managementCall } from '../api';
 import { useI18n } from '../ui/preferences';
 import { permissionLabels } from './PlatformDatabasePermissions';
 import { SpaceBusinessAccounts, type SpaceAccount, type SpaceAuthSettings } from '../pages/BusinessAccounts';
 import type { ConnectorOption } from '../connectorZip';
+import { SpaceCredentials } from './SpaceCredentials';
 import { useAuth } from '../Auth';
 
 export interface Organization { id: string; name: string; owner_id: number; personal: boolean; owner_username?:string }
@@ -15,6 +16,7 @@ interface Settings extends SpaceAuthSettings {connector_options:ConnectorOption[
 export function Organizations({org,initialSource,close,reload}:{org:Organization;initialSource?:string;close:()=>void;reload:(id?:string)=>Promise<void>}) {
  const t=useI18n();
  const {user}=useAuth();
+ const [actionGrants,setActionGrants]=useState<{database:string;username:string;kind:string;active:boolean}[]>();
  const [settings,setSettings]=useState<Settings>();
  const [name,setName]=useState('');
  const [account,setAccount]=useState('');
@@ -41,12 +43,17 @@ export function Organizations({org,initialSource,close,reload}:{org:Organization
  }
  return <Modal open title={org.name} onCancel={close} footer={null}>
  <Space orientation="vertical" style={{width:'100%'}}><Space.Compact><Input placeholder={t('新组织名称')} value={name} maxLength={80} onChange={e=>setName(e.target.value)}/><Button loading={busy} disabled={!name.trim()} onClick={()=>void run('create_organization',{name})}>{t('创建组织')}</Button></Space.Compact>
+ <SpaceCredentials org={org.id}/>
  {manages&&settings&&<>
  <SpaceBusinessAccounts key={org.id} org={org} auth={settings} options={settings.connector_options ?? []} accounts={settings.business_accounts} sources={settings.sources} endpoint={settings.mcp_endpoint} refresh={refresh}/>
  {!org.personal&&<><Divider>{t('组织成员')}</Divider>
  <Space.Compact><Input placeholder={t('平台用户名')} value={account} onChange={e=>setAccount(e.target.value)}/><Button disabled={busy||!account.trim()} onClick={()=>void run('add_member',{username:account.trim()})}>{t('添加成员')}</Button></Space.Compact></>}
  <Select style={{width:'100%'}} placeholder={t('选择成员')} value={member} onChange={setMember} options={settings.members.map(m=>({value:m.id,label:m.name+' ('+m.username+')'}))}/>
  {!org.personal&&target&&target.id!==org.owner_id&&<Space>{(['remove_member','transfer_organization'] as const).map(action=><Popconfirm key={action} title={t(action==='remove_member'?'确认撤销该成员在组织内的全部授权？':'确认转让组织所有权？')} onConfirm={()=>run(action,{username:target.username})}><Button disabled={busy}>{t(action==='remove_member'?'移除成员':'转让所有权')}</Button></Popconfirm>)}</Space>}
+ <Button onClick={async()=>{try{setActionGrants(await managementCall('list_space_execution_grants',{organization_id:org.id}))}catch(e){setError((e as Error).message)}}}>{t('核对已有动作授权')}</Button>
+ <Modal open={!!actionGrants} title={t('核对已有动作授权')} footer={null} onCancel={()=>setActionGrants(undefined)}>
+  <Table dataSource={actionGrants} rowKey={(_,i)=>String(i)} columns={[{title:t('数据库'),dataIndex:'database'},{title:t('用户名'),dataIndex:'username'},{title:t('账号来源'),dataIndex:'kind'},{title:t('状态'),render:(_,r)=>t(r.active?'正常':'已禁用')}]}/>
+ </Modal>
  <Divider>{t('数据源授权')}</Divider>
  <Select style={{width:'100%'}} placeholder={t('选择数据源')} value={db} onChange={setDB} options={settings.sources.map(s=>({value:s.id,label:s.name}))}/>
  {source&&<span>{source.creator && t("登记人")+" "+source.creator+" · "}{(source.bytes/1048576).toFixed(2)} MiB</span>}

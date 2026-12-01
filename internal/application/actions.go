@@ -20,7 +20,7 @@ import (
 )
 
 type ActionResponse struct {
-	SpaceOneID        bool            `json:"-"`
+	AuthSpace         bool            `json:"-"`
 	Status            string          `json:"status"`
 	Result            any             `json:"result,omitempty"`
 	Message           string          `json:"message,omitempty"`
@@ -30,7 +30,7 @@ type ActionResponse struct {
 	ConfirmationURL   string          `json:"confirmation_url,omitempty"`
 }
 type actionPayload struct {
-	SpaceOneID            string          `json:"space_oneid,omitempty"`
+	AuthSpace             string          `json:"space_oneid,omitempty"`
 	TrialFailure          string          `json:"trial_failure,omitempty"`
 	Name                  string          `json:"name"`
 	Arguments             map[string]any  `json:"arguments"`
@@ -191,7 +191,10 @@ func (s *Service) invokeAction(ctx context.Context, database, name, requestID st
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
 	p := actionPayload{Name: name, Arguments: args, UserID: userID, Username: username, AccountRevision: accountRevision, AuthenticationVersion: d.AuthenticationVersion(), CodeFingerprint: actionCodeFingerprint(d, def), Now: time.Now().UTC()}
 	if a, ok := guard.Business(ctx); ok {
-		p.SpaceOneID = a.SpaceOneID
+		if !dryRun && def.Confirm && a.SharedService {
+			return nil, errors.New("此动作需要个人身份确认，空间服务身份无法执行")
+		}
+		p.AuthSpace = a.AuthSpace
 	}
 	data, _ := json.Marshal(p)
 	rec, fresh, e := s.Management.ReserveAction(ctx, management.ActionRequest{DatabaseID: database, Actor: actor, RequestID: requestID, Fingerprint: fingerprint, Revision: d.Revision, State: "running", Data: string(data)})
@@ -268,7 +271,7 @@ func (s *Service) invokeAction(ctx context.Context, database, name, requestID st
 }
 func (s *Service) confirmResponse(rec management.ActionRequest, p *actionPayload) *ActionResponse {
 	base := strings.TrimSuffix(s.ManagementMCPURL, "/mcp/admin")
-	return &ActionResponse{SpaceOneID: p.SpaceOneID != "", Status: "confirm_required", Preview: p.Preview, ConfirmationToken: rec.Token, ConfirmationURL: base + "/actions/confirm?token=" + rec.Token}
+	return &ActionResponse{AuthSpace: p.AuthSpace != "", Status: "confirm_required", Preview: p.Preview, ConfirmationToken: rec.Token, ConfirmationURL: base + "/actions/confirm?token=" + rec.Token}
 }
 func (s *Service) runAction(ctx context.Context, d *catalog.Database, def action.Definition, p actionPayload, preview bool, expected *action.Preview) (out *action.Preview, err error) {
 	meta := audit.From(ctx)
@@ -364,7 +367,7 @@ func (s *Service) ConfirmAction(ctx context.Context, token, password string) (*A
 	if rec.Revision != d.Revision || p.AuthenticationVersion != d.AuthenticationVersion() || p.CodeFingerprint != actionCodeFingerprint(d, def) {
 		return nil, errors.New("数据库配置已变化，请重新预览")
 	}
-	if p.SpaceOneID != "" {
+	if p.AuthSpace != "" {
 		if _, e = s.Catalog.CheckSourceIdentity(ctx, d, a); e != nil {
 			return nil, e
 		}
@@ -439,12 +442,19 @@ func (s *Service) ActionResult(ctx context.Context, database, name, requestID st
 }
 
 func (s *Service) confirmingAccount(ctx context.Context, database string, p actionPayload, password string) (management.BusinessAccount, error) {
-	if p.SpaceOneID != "" {
-		provider, err := s.Management.SpaceOneID(ctx, p.SpaceOneID)
-		if err != nil || provider == nil {
+	if p.AuthSpace != "" {
+		provider, err := s.Management.SpaceAuthentication(ctx, p.AuthSpace)
+		if err == nil && provider == nil {
+			policy, e := s.Management.ResolveAuth(ctx, "DATABASE", database)
+			if e != nil || !policy.Local() {
+				return management.BusinessAccount{}, management.ErrDenied
+			}
+			provider = &management.SpaceAuthentication{Mode: "ACCOUNT"}
+		}
+		if err != nil || provider == nil || provider.Mode == "NONE" || provider.Mode == "TOKEN" {
 			return management.BusinessAccount{}, management.ErrDenied
 		}
-		accounts, err := s.Management.SpaceOneIDGrants(ctx, p.SpaceOneID, *provider, password)
+		accounts, err := s.Management.SpaceConnectorGrants(ctx, p.AuthSpace, *provider, password)
 		if err != nil {
 			return management.BusinessAccount{}, err
 		}

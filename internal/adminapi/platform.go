@@ -59,13 +59,13 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				return
 			}
 			if action == "login-info" || action == "token" {
-				configured, err := m.SpaceOneID(ctx, org)
+				configured, err := m.SpaceAuthentication(ctx, org)
 				if err != nil {
 					http.Error(w, "无法读取空间认证配置", 503)
 					return
 				}
-				if configured != nil {
-					writeJSON(w, 400, map[string]string{"error": "此空间使用企业 OneID，请使用 OneID 连接器"})
+				if configured != nil && configured.Mode != "ACCOUNT" {
+					writeJSON(w, 400, map[string]string{"error": "请使用空间独立鉴权连接器"})
 					return
 				}
 			}
@@ -79,37 +79,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				return
 			}
 			if action == "token" && r.Method == "POST" {
-				if !limiter.Allow() {
-					writeJSON(w, 429, map[string]string{"error": "登录过于频繁，请稍后重试"})
-					return
-				}
-				var in struct {
-					Username string
-					Password string
-					Resource string
-					Expires  *int64 `json:"expires_in"`
-				}
-				if !decode(w, r, &in) {
-					return
-				}
-				seconds := int64(3600)
-				if in.Expires != nil {
-					seconds = *in.Expires
-				}
-				if in.Resource != "" && in.Resource != strings.TrimRight(app.MCPBase, "/")+"/spaces/"+org {
-					writeJSON(w, 400, map[string]string{"error": "空间地址不匹配"})
-					return
-				}
-				if seconds != 0 && (seconds < 60 || seconds > 31536000) {
-					writeJSON(w, 400, map[string]string{"error": "Token 有效期须为 1 分钟至 365 天，或选择永久"})
-					return
-				}
-				token, err := m.SpaceLogin(ctx, org, in.Username, in.Password, seconds)
-				if err != nil {
-					writeJSON(w, 401, map[string]string{"error": "空间账号、密码或有效期无效"})
-					return
-				}
-				writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": seconds})
+				writeJSON(w, http.StatusGone, map[string]string{"error": "请登录 DataScope，在组织设置的个人 Token 中签发目录账号凭据"})
 				return
 			}
 			http.NotFound(w, r)
@@ -470,6 +440,9 @@ func platformError(w http.ResponseWriter, e error) {
 	code := 400
 	if errors.Is(e, management.ErrDenied) {
 		code = 403
+	}
+	if errors.Is(e, management.ErrUsernameConflict) {
+		code = http.StatusConflict
 	}
 	writeJSON(w, code, map[string]string{"error": e.Error()})
 }

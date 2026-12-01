@@ -70,7 +70,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/api/v1/me":
-			json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"issuer": issuer, "subject": "subject-reader", "username": "reader"}})
+			json.NewEncoder(w).Encode(map[string]any{"user": map[string]string{"issuer": issuer, "subject": "subject-oidc-reader", "username": "oidc-reader"}})
 		case "/api/v1/documents":
 			w.Write([]byte(`{"items":[]}`))
 		default:
@@ -151,13 +151,17 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 		grants.Store(state, q)
 		return "/api/auth/oidc/callback?code=" + state + "&state=" + state
 	}
-	callback := begin("reader", true)
+	check(oidc, begin("reader", true), 403)
+	cfg.AutoCreateUsers = true
+	save()
+	check(oidc, begin("reader", true), 409)
+	callback := begin("oidc-reader", true)
 	check(browser(), callback, 403)
 	check(oidc, callback, 303)
 	check(oidc, callback, 403)
 	var user management.User
 	must(t, json.Unmarshal(check(oidc, "/api/auth/me", 200), &user))
-	if user.ID != f.reader.ID || user.SystemAdmin || user.Source != "platform" || !user.OIDCBound {
+	if user.ID == f.reader.ID || user.SystemAdmin || user.Source != "oidc" {
 		t.Fatal(user)
 	}
 	check(oidc, "/api/personal-files", 200)
@@ -172,6 +176,8 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	if body := string(check(oidc, begin("reject-client", true), 401)); !strings.Contains(body, "HTTP 401（invalid_client）") || strings.Contains(body, "upstream-sensitive-detail") {
 		t.Fatal("invalid or unsafe token exchange diagnostic", body)
 	}
+	cfg.AutoCreateUsers = false
+	save()
 	check(oidc, begin("unprovisioned", true), 403)
 	check(oidc, "/api/auth/me", 401)
 
@@ -181,7 +187,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	check(oidc, begin("unprovisioned", true), 303)
 	var created management.User
 	must(t, json.Unmarshal(check(oidc, "/api/auth/me", 200), &created))
-	if !created.Active || created.SystemAdmin || created.Source != "oidc" || !created.OIDCBound || created.Username != "unprovisioned" || created.Name != "Employee unprovisioned" {
+	if !created.Active || created.SystemAdmin || created.Source != "oidc" || created.Username != "unprovisioned" || created.Name != "Employee unprovisioned" {
 		t.Fatal("unexpected provisioned user", created)
 	}
 	if _, err := f.m.Authenticate(f.ctx, created.Username, ""); err == nil {
@@ -195,7 +201,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	out, err := f.app.Call(f.ctx, "list_users", application.Input{})
 	must(t, err)
 	users := out.([]management.User)
-	if len(users) != 3 || users[0].Source != "platform" || users[0].OIDCBound || users[1].Source != "platform" || !users[1].OIDCBound || users[2] != created {
+	if len(users) != 4 || users[0].Source != "platform" || users[1].Source != "platform" || users[2] != user || users[3] != created {
 		t.Fatalf("user management returned unexpected accounts: %+v", users)
 	}
 	cfg.AutoCreateUsers = false
@@ -213,12 +219,12 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	check(oidc, begin("unprovisioned", true), 403)
 	check(oidc, "/api/auth/me", 401)
 
-	pending := begin("reader", true)
+	pending := begin("oidc-reader", true)
 	cfg.TokenAuthMethod = "client_secret_post"
 	save()
 	check(oidc, pending, 403)
-	check(oidc, begin("reader", true), 303)
-	pending = begin("reader", true)
+	check(oidc, begin("oidc-reader", true), 303)
+	pending = begin("oidc-reader", true)
 	var jwks struct {
 		Keys []json.RawMessage `json:"keys"`
 	}
@@ -231,9 +237,9 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	cfg.TokenAuthMethod = ""
 	save()
 	check(oidc, pending, 403)
-	check(oidc, begin("reader", true), 303)
+	check(oidc, begin("oidc-reader", true), 303)
 	check(oidc, "/api/auth/me", 200)
-	pending = begin("reader", true)
+	pending = begin("oidc-reader", true)
 	cfg.Enabled = false
 	save()
 	method(false)
@@ -243,12 +249,13 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	cfg.Enabled = true
 	save()
 	check(oidc, pending, 403)
-	must(t, f.m.DisableUser(f.ctx, f.reader.ID))
-	check(oidc, begin("reader", true), 403)
-	adminCallback, err := oidc.Get(base + begin("admin", true))
-	must(t, err)
-	adminCallback.Body.Close()
-	if got := adminCallback.Header.Get("Location"); adminCallback.StatusCode != http.StatusSeeOther || got != base+"/#/platform" {
-		t.Fatalf("admin sign-in: status %d, redirect %q", adminCallback.StatusCode, got)
+	must(t, f.m.DisableUser(f.ctx, user.ID))
+	check(oidc, begin("oidc-reader", true), 403)
+	check(oidc, begin("admin", true), 409)
+	if _, err := f.m.CreateUser(f.ctx, created.Username, "duplicate", "sample-password"); err != management.ErrUsernameConflict {
+		t.Fatalf("expected username conflict, got %v", err)
+	}
+	if err := f.m.ResetPassword(f.ctx, created.ID, "new-password"); err == nil {
+		t.Fatal("reset OIDC password")
 	}
 }

@@ -6,9 +6,11 @@ import (
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/guard"
 	"datascope-server/internal/management"
+	"encoding/json"
 	"errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -45,9 +47,9 @@ func spaceToolAllowed(a management.BusinessAccount, d *catalog.Database, tool st
 
 // A configured space has exactly one authentication path. A legacy profile
 // URL cannot bypass the space policy, even with a formerly valid credential.
-func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, rest string) bool {
+func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, rest, base string) bool {
 	org, _, profile := strings.Cut(rest, "/")
-	p, err := c.Management.SpaceOneID(r.Context(), org)
+	p, err := c.Management.SpaceAuthentication(r.Context(), org)
 	if err != nil {
 		http.Error(w, "无法读取空间认证配置", 503)
 		return true
@@ -56,19 +58,38 @@ func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Cat
 		return false
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	if profile || strings.HasPrefix(r.URL.Path, "/.well-known/") {
+	if profile {
 		http.NotFound(w, r)
 		return true
 	}
-	fields := strings.Fields(r.Header.Get("Authorization"))
-	if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="DataScope"`)
-		http.Error(w, "需要 OneID ID Token", 401)
+	resource := strings.TrimRight(base, "/") + "/spaces/" + org
+	u, _ := url.Parse(resource)
+	metadata := u.Scheme + "://" + u.Host + "/.well-known/oauth-protected-resource" + u.Path
+	if strings.HasPrefix(r.URL.Path, "/.well-known/") {
+		if p.Mode != "OAUTH" {
+			http.NotFound(w, r)
+			return true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"resource": resource, "authorization_servers": []string{p.Issuer}, "bearer_methods_supported": []string{"header"}})
 		return true
 	}
-	accounts, err := c.Management.SpaceOneIDGrants(r.Context(), org, *p, fields[1])
+	fields := strings.Fields(r.Header.Get("Authorization"))
+	var token string
+	if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") {
+		token = fields[1]
+	}
+	if p.Mode == "TOKEN" && p.HeaderName != "" {
+		token = r.Header.Get(p.HeaderName)
+	}
+	accounts, err := c.Management.SpaceConnectorGrants(r.Context(), org, *p, token)
 	if errors.Is(err, management.ErrDenied) {
-		http.Error(w, "OneID 身份无效或未绑定已启用的平台用户", 401)
+		if p.Mode == "OAUTH" {
+			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+metadata+`"`)
+		} else {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="DataScope"`)
+		}
+		http.Error(w, "空间认证失败", 401)
 		return true
 	}
 	if err != nil {
@@ -87,14 +108,19 @@ func serveSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts
 		return
 	}
 	ctx := r.Context()
-	id, err := c.Management.SpacePrincipal(ctx, org, token)
+	var grants []management.BusinessAccount
+	var err error
+	if management.IsDirectoryToken(token) {
+		grants, err = c.Management.DirectoryTokenGrants(ctx, org, token)
+	} else {
+		var id int64
+		id, err = c.Management.SpacePrincipal(ctx, org, token)
+		if err == nil {
+			grants, err = c.Management.SpaceSourceGrants(ctx, org, id)
+		}
+	}
 	if err != nil {
 		http.Error(w, "空间凭据无效", 401)
-		return
-	}
-	grants, err := c.Management.SpaceSourceGrants(ctx, org, id)
-	if err != nil {
-		http.Error(w, "无法读取空间授权", 500)
 		return
 	}
 	local := grants[:0]

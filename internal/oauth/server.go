@@ -494,7 +494,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.cfg.AccountDatabase == "" {
-			u, e = s.employee(r.Context(), emp)
+			u, e = s.employee(r.Context(), account.Username)
 		}
 	} else {
 		a := sha256.Sum256([]byte(r.PostForm.Get("password")))

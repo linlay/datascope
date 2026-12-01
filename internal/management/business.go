@@ -13,13 +13,15 @@ import (
 
 // BusinessAccount is a space identity projected onto a single source grant.
 type BusinessAccount struct {
-	SpaceOneID     string   `json:"-"`
-	ID             int64    `json:"id"`
-	DatabaseID     string   `json:"database_id"`
-	Username       string   `json:"username"`
-	Name           string   `json:"name"`
-	BusinessUserID int64    `json:"business_user_id"`
-	Permissions    []string `json:"permissions"`
+	ExternalSubject string   `json:"-"`
+	SharedService   bool     `json:"-"`
+	AuthSpace       string   `json:"-"`
+	ID              int64    `json:"id"`
+	DatabaseID      string   `json:"database_id"`
+	Username        string   `json:"username"`
+	Name            string   `json:"name"`
+	BusinessUserID  int64    `json:"business_user_id"`
+	Permissions     []string `json:"permissions"`
 
 	Active      bool  `json:"active"`
 	AuthVersion int64 `json:"revision"`
@@ -28,6 +30,7 @@ type BusinessAccount struct {
 var BusinessPermissions = []string{"query", "knowledge.read", "raw_query", "action"}
 
 type SpaceAccount struct {
+	Service  bool   `json:"service,omitempty"`
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
 	Name     string `json:"name"`
@@ -36,7 +39,7 @@ type SpaceAccount struct {
 }
 
 func (s *Store) SpaceAccounts(ctx context.Context, org string) ([]SpaceAccount, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT ID_,USERNAME_,NAME_,ACTIVE_,VERSION_ FROM SPACE_ACCOUNT WHERE ORG_=? ORDER BY USERNAME_", org)
+	rows, err := s.DB.QueryContext(ctx, "SELECT ID_,USERNAME_,NAME_,ACTIVE_,VERSION_, EXISTS(SELECT 1 FROM SPACE_SERVICE_IDENTITY WHERE ACCOUNT_=SPACE_ACCOUNT.ID_) FROM SPACE_ACCOUNT WHERE ORG_=? ORDER BY USERNAME_", org)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +47,7 @@ func (s *Store) SpaceAccounts(ctx context.Context, org string) ([]SpaceAccount, 
 	out := []SpaceAccount{}
 	for rows.Next() {
 		var a SpaceAccount
-		if err = rows.Scan(&a.ID, &a.Username, &a.Name, &a.Active, &a.Revision); err != nil {
+		if err = rows.Scan(&a.ID, &a.Username, &a.Name, &a.Active, &a.Revision, &a.Service); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -72,7 +75,7 @@ func saveSpaceAccount(ctx context.Context, tx *sql.Tx, org string, a SpaceAccoun
 		err := tx.QueryRowContext(ctx, "INSERT INTO SPACE_ACCOUNT(ORG_,USERNAME_,NAME_,HASH_,ACTIVE_) VALUES(?,?,?,?,?) RETURNING ID_", org, a.Username, a.Name, hash, a.Active).Scan(&id)
 		return id, err
 	}
-	err := tx.QueryRowContext(ctx, "UPDATE SPACE_ACCOUNT SET NAME_=?,ACTIVE_=?,HASH_=COALESCE(NULLIF(?,''),HASH_),VERSION_=VERSION_+1 WHERE ORG_=? AND USERNAME_=? AND VERSION_=? RETURNING ID_", a.Name, a.Active, hash, org, a.Username, a.Revision).Scan(&id)
+	err := tx.QueryRowContext(ctx, "UPDATE SPACE_ACCOUNT SET NAME_=?,ACTIVE_=?,HASH_=COALESCE(NULLIF(?,''),HASH_),VERSION_=VERSION_+1 WHERE ORG_=? AND USERNAME_=? AND VERSION_=? AND ID_ NOT IN (SELECT ACCOUNT_ FROM SPACE_SERVICE_IDENTITY) RETURNING ID_", a.Name, a.Active, hash, org, a.Username, a.Revision).Scan(&id)
 	return id, err
 }
 
@@ -105,7 +108,7 @@ func scanGrant(row interface{ Scan(...any) error }) (BusinessAccount, error) {
 	return a, err
 }
 func (s *Store) BusinessAccount(ctx context.Context, database, username string) (BusinessAccount, error) {
-	return scanGrant(s.DB.QueryRowContext(ctx, grantSelect+" WHERE G.SOURCE_=? AND A.USERNAME_=?", database, username))
+	return scanGrant(s.DB.QueryRowContext(ctx, grantSelect+" WHERE G.SOURCE_=? AND A.USERNAME_=? AND A.ID_ NOT IN (SELECT ACCOUNT_ FROM SPACE_SERVICE_IDENTITY)", database, username))
 }
 func (s *Store) BusinessAccountID(ctx context.Context, database string, id int64) (BusinessAccount, error) {
 	return scanGrant(s.DB.QueryRowContext(ctx, grantSelect+" WHERE G.SOURCE_=? AND A.ID_=?", database, id))
