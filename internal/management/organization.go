@@ -14,6 +14,14 @@ import (
 )
 
 const LegacyOrganization = "legacy"
+const PersonalStarterRequest = "datascope-personal-starter-v1"
+
+// Scoped to the generated SQLite database; DDL still requires administrator opt-in.
+var personalStarterPermissions = []string{
+	"config.read", "config.write", "connection.maintain", "query", "raw_query",
+	"policy.write", "mcp.write", "action.write", "source.write", "knowledge.read",
+	"knowledge.write", "view.write", "audit.read", "ddl.write",
+}
 
 type Organization struct {
 	ID            string `json:"id"`
@@ -23,23 +31,30 @@ type Organization struct {
 	OwnerUsername string `json:"owner_username,omitempty"`
 }
 type Registration struct {
-	Workbook        []byte   `json:",omitempty"`
-	WorkbookSheets  []string `json:",omitempty"`
-	WorkbookPath    string   `json:",omitempty"`
-	PersonalStarter bool
-	Organization    string
-	Source          string
-	Request         string
-	Bytes           int64
-	Creator         int64
+	Workbook          []byte   `json:",omitempty"`
+	WorkbookSheets    []string `json:",omitempty"`
+	DelimitedWorkbook bool     `json:",omitempty"`
+	WorkbookPath      string   `json:",omitempty"`
+	PersonalStarter   bool
+	Organization      string
+	Source            string
+	Request           string
+	Bytes             int64
+	Creator           int64
 }
 type registrationKey struct{}
 
-func WithWorkbook(ctx context.Context, path string, content []byte, sheets []string) context.Context {
+func WantsUploadWorkbook(ctx context.Context) bool {
+	reg, ok := ctx.Value(registrationKey{}).(Registration)
+	return ok && !reg.PersonalStarter
+}
+
+func WithWorkbook(ctx context.Context, path string, content []byte, sheets []string, delimited bool) context.Context {
 	reg, ok := ctx.Value(registrationKey{}).(Registration)
 	if !ok {
 		return ctx
 	}
+	reg.DelimitedWorkbook = delimited
 	reg.Workbook, reg.WorkbookSheets, reg.WorkbookPath = content, sheets, path
 	return context.WithValue(ctx, registrationKey{}, reg)
 }
@@ -70,6 +85,61 @@ func (s *Store) initOrganizations() error {
  CREATE INDEX IF NOT EXISTS ORG_SOURCE_GROUP ON ORG_SOURCE(ORG_);`)
 	return err
 }
+
+// The store migration lock serializes startup. A restart can safely replay an
+// interrupted upgrade because each grant update only adds missing permissions.
+func (s *Store) upgradePersonalStarterGrants(ctx context.Context) error {
+	var done bool
+	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SCHEMA_VERSION WHERE VERSION_=3)").Scan(&done); err != nil || done {
+		return err
+	}
+	if err := s.recoverPending(ctx); err != nil {
+		return err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT R.SOURCE_, O.OWNER_ FROM ORG_REGISTRATION R
+ JOIN ORG_SOURCE S ON S.SOURCE_=R.SOURCE_ AND S.ORG_=R.ORG_
+ JOIN ORGANIZATION O ON O.ID_=S.ORG_ AND O.PERSONAL_=1 AND O.OWNER_=R.CREATOR_
+ JOIN SOURCE_REGISTRY D ON D.DATABASE_ID_=R.SOURCE_ AND D.STATE_='ACTIVE'
+ WHERE R.REQUEST_=?`, PersonalStarterRequest)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var owner int64
+		if err := rows.Scan(&id, &owner); err != nil {
+			return err
+		}
+		err := s.sourceChange(ctx, id, "database.personal_starter_permissions", map[string]any{"owner": owner}, func(st *sourceState) error {
+			// Older versions also accepted client-supplied registration keys.
+			if st.Database["driver"] != "sqlite" {
+				return nil
+			}
+			for i := range st.Grants {
+				g := &st.Grants[i]
+				if g.UserID != owner || !slices.Contains(g.Permissions, "raw_query") {
+					continue
+				}
+				for _, p := range personalStarterPermissions {
+					if !slices.Contains(g.Permissions, p) {
+						g.Permissions = append(g.Permissions, p)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, "INSERT INTO SCHEMA_VERSION VALUES(3,CURRENT_TIMESTAMP)")
+	return err
+}
+
 func personalID(user int64) string { return fmt.Sprintf("personal-%d", user) }
 func (s *Store) EnsurePersonal(ctx context.Context, user int64) (string, error) {
 	id := personalID(user)

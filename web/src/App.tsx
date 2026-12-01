@@ -114,16 +114,19 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  const emptyWorkspace=loaded && items.length===0;
  const openAddDatabase=()=>{setError(undefined);setAdding(true);};
  const can=(p:string)=>user.system_admin||!!current?.permissions?.includes(p);
- const visiblePages=(Object.keys(titles) as Page[]).filter(p=>p==='sources'||p==='data-runs'?can('config.read')&&can('source.write'):p==='ddl'?current?.driver==='sqlite'&&!!current.ddl_enabled&&can('config.read'):p==='audit'?(user.system_admin||items.some(d=>d.permissions?.includes('audit.read'))):p==='database'?(user.system_admin||can('config.read')||can('grant')):p==='tables'?can('config.read'):p==='actions'?can('config.read')&&can('action.write'):p==='views'||p==='view-workbench'?can('config.read')&&can('view.write'):p==='knowledge'?can('knowledge.write'):p==='knowledge-workbench'?can('knowledge.read'):p==='action-workbench'?can('action.write'):p==='table'?can('raw_query'):p==='sql-workbench'?can('query'):(can('mcp.write')||can('action.write')));
+ const canOpen=(p:Page)=>p==='sources'||p==='data-runs'?can('config.read')&&can('source.write'):p==='ddl'?current?.driver==='sqlite'&&!!current.ddl_enabled&&can('config.read'):p==='audit'?(user.system_admin||items.some(d=>d.permissions?.includes('audit.read'))):p==='database'?(user.system_admin||can('config.read')||can('grant')):p==='tables'?can('config.read'):p==='actions'?can('config.read')&&can('action.write'):p==='views'||p==='view-workbench'?can('config.read')&&can('view.write'):p==='knowledge'?can('knowledge.write'):p==='knowledge-workbench'?can('knowledge.read'):p==='action-workbench'?can('action.write'):p==='table'?can('raw_query'):p==='sql-workbench'?can('query'):(can('mcp.write')||can('action.write'));
  const navigationItems: NonNullable<MenuProps['items']> = [];
  navigationGroups.forEach((group, index) => {
-  const pages = group.filter(page => visiblePages.includes(page) && (current || (loaded && page==='audit')));
+  const pages = loaded ? group.filter(page => page !== 'ddl' || (current?.driver === 'sqlite' && current.ddl_enabled)) : [];
   if (!pages.length) return;
   if (navigationItems.length) navigationItems.push({ type: 'divider', key: `section-${index}` });
-  navigationItems.push(...pages.map(key => ({ key, icon: icons[key], label: current && ['actions', 'knowledge', 'views'].includes(key) ? <span className="sidebar-capability-label"><span>{t(titles[key])}</span>{capabilityEnabled(current,key as 'actions'|'knowledge'|'views') && <span className="sidebar-capability-status">{t('已打开')}</span>}</span> : t(titles[key]) })));
+  navigationItems.push(...pages.map(key => ({ key, disabled: !current && !(key === 'audit' && user.system_admin), icon: icons[key], label: current && canOpen(key) && ['actions', 'knowledge', 'views'].includes(key) ? <span className="sidebar-capability-label"><span>{t(titles[key])}</span>{capabilityEnabled(current,key as 'actions'|'knowledge'|'views') && <span className="sidebar-capability-status">{t('已打开')}</span>}</span> : t(titles[key]) })));
  });
- const activePage=!current ? loaded&&route.page==='audit'&&user.system_admin?'audit':undefined :visiblePages.includes(route.page)?route.page:route.page==='ddl'&&visiblePages.includes('database')?'database':visiblePages[0];
- useEffect(()=>{if(current&&activePage&&activePage!==route.page)navigate(activePage,undefined,{database:dbID},true);},[current,activePage,route.page,dbID]);
+ const unavailableDDL = current && route.page === 'ddl' && !(current.driver === 'sqlite' && current.ddl_enabled);
+ const selectedPage = unavailableDDL ? 'database' : route.page;
+ const activePage = current ? (canOpen(selectedPage) ? selectedPage : undefined)
+   : loaded && selectedPage === 'audit' && user.system_admin ? 'audit' : undefined;
+ useEffect(()=>{if(unavailableDDL)navigate('database',undefined,{database:dbID},true);},[unavailableDDL,dbID]);
  const openTable = (table: string, filter?: { col: string; val: string }) => {
     navigate('table', table, {display: current?.workbook ? 'database' : undefined, col: filter?.col, val: filter?.val});
   };
@@ -138,7 +141,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
         <Layout className="workspace-layout" style={{background:'transparent'}}>
         {navigationItems.length>0&&<Layout.Sider className="workspace-sidebar" theme={dark?'dark':'light'} width={184} breakpoint="lg" collapsedWidth={56}>
          <div className="workspace-label">{current?.name||org&&t(org.name)}</div>
-         <Menu mode="inline" theme={dark?'dark':'light'} selectedKeys={activePage?[activePage]:[]} onClick={({key})=>navigate(key as Page)} items={navigationItems}/>
+         <Menu mode="inline" theme={dark?'dark':'light'} selectedKeys={current || activePage ? [selectedPage] : []} onClick={({key})=>navigate(key as Page)} items={navigationItems}/>
         </Layout.Sider>}
         <Layout.Content className={`app-content${['tables', 'actions', 'knowledge', 'views', 'sources'].includes(activePage || '') ? ' configuration-content' : ''}`} key={activePage==='audit'?'audit':dbID}>
  {activePage==='database'&&<DatabaseSettings key={current?.id} db={current} onPermissions={org&&(org.owner_id===user.id||user.system_admin)?()=>{setSettingsSource(current?.id);setManaging(true)}:undefined} onSaved={()=>void refresh()} onRemoved={id=>{
@@ -162,7 +165,9 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  {emptyWorkspace&&!activePage&&<Result icon={<DatabaseOutlined/>} title={t('当前工作区暂无可用数据源')}
   subTitle={org ? <>{t('添加数据库后，即可配置查询和动作。')}<br/>{t('要使用团队已有的数据源，请切换组织或联系组织所有者授权。')}</> : t('请联系管理员确认你的组织归属。')}
   extra={org&&<Button type="primary" onClick={openAddDatabase}>{t('增加数据库')}</Button>}/>}
- {current&&!activePage&&<Alert type="info" title={t("可登记新数据源，或联系组织所有者获得已有数据源的访问权限。")}/>}
+ {current && !activePage && <Result status="403" title={t(titles[selectedPage])}
+  subTitle={t(selectedPage === 'table' ? '查看表数据需要当前数据库的全量查询权限（raw_query）。' : '当前账号缺少此页面所需的数据库权限，请联系组织所有者或管理员。')}
+  extra={selectedPage === 'table' && can('query') && <Button onClick={()=>navigate('sql-workbench')}>{t('查询工作台')}</Button>}/>}
  {error && <Alert type="error" title={error} closable={loaded} onClose={()=>setError(undefined)} action={!loaded&&<Button onClick={()=>{setError(undefined);void loadOrganization(undefined,true).catch(e=>setError(e.message));}}>{t('刷新')}</Button>}/>}
           {activePage === 'table' && (current?.workbook ? <WorkbookDataPage db={current} canEdit={can('config.write')}><DataBrowser table={route.selection} onOpenTable={openTable}/></WorkbookDataPage> : <DataBrowser table={route.selection} onOpenTable={openTable} />)}
           {activePage === 'sql-workbench' && <SqlWorkbench examples={current?.sql_examples} permissions={current?.permissions||[]} businessUserID={current?.business_user_id||0} />}

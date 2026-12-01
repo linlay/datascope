@@ -99,6 +99,11 @@
 .directory-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,254px),1fr));gap:14px;padding:0;margin:0;list-style:none}
 .directory-card {display:grid;grid-template-columns:42px minmax(0,1fr);align-content:start;gap:3px 12px;width:100%;height:100%;padding:16px;border-radius:8px;overflow-wrap:anywhere}
 .directory-card strong {font-size:17px;align-self:end}
+/* Share title, ID, owner, detail and action tracks across cards in each visual row. */
+@supports (grid-template-rows:subgrid) {
+  .directory-grid > li {display:grid;grid-row:span 5;grid-template-rows:subgrid;min-width:0}
+  .directory-card {grid-row:1/-1;grid-template-rows:subgrid;align-items:start;height:auto}
+}
 .directory-card code {font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--muted)}
 .directory-icon {grid-row:span 2;width:42px;height:42px;border-radius:12px;font-size:19px}
 .resource-meta,.resource-detail,.directory-action {grid-column:1/-1}

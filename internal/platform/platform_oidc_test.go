@@ -245,4 +245,10 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	check(oidc, pending, 403)
 	must(t, f.m.DisableUser(f.ctx, f.reader.ID))
 	check(oidc, begin("reader", true), 403)
+	adminCallback, err := oidc.Get(base + begin("admin", true))
+	must(t, err)
+	adminCallback.Body.Close()
+	if got := adminCallback.Header.Get("Location"); adminCallback.StatusCode != http.StatusSeeOther || got != base+"/#/platform" {
+		t.Fatalf("admin sign-in: status %d, redirect %q", adminCallback.StatusCode, got)
+	}
 }

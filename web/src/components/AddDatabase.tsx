@@ -88,7 +88,7 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
     <Form.Item name="name" label={<span className="configuration-label-text">{t('显示名称')}</span>} rules={[{ required: true, whitespace: true }]}><Input placeholder={t('例如：业务数据库')} /></Form.Item>
     <Form.Item name="sourceMode" label={<span className="configuration-label-text">{t('创建方式')}</span>}><Select options={[{ value: 'connection', label: t('配置数据库连接') }, { value: 'upload', label: t('上传文件') }]} /></Form.Item>
     {upload ? <Form.Item name="file" label={<span className="configuration-label-text">{t('数据文件')}</span>} preserve={false}
-     extra={t('支持 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 和 SQLite，最大 20 MiB。XLSX 每个可见工作表导入为一张表。')}
+     extra={t('支持 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 和 SQLite，最大 20 MiB。CSV、TSV 可生成可编辑工作簿；XLSX 按可见工作表导入。')}
      getValueProps={() => ({})} getValueFromEvent={event => event.target.files?.[0]}
      rules={[{ required: true, message: t('请选择文件') }, { validator: async (_, file?: File) => {
       if (file && !uploadFormat(file.name)) throw new Error(t('请选择支持的数据文件'));

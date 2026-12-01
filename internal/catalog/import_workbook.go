@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"database/sql"
@@ -10,11 +11,12 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/xuri/excelize/v2"
 )
 
-func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema string) ([]string, error) {
+func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema string, delimited bool) ([]string, error) {
 	book, err := excelize.OpenReader(src, excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 	if err != nil {
 		return nil, fmt.Errorf("读取 XLSX 工作簿：%w", err)
@@ -33,7 +35,7 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema strin
 		if err != nil {
 			return nil, err
 		}
-		imported, err := importSheet(ctx, tx, schema, name, rows)
+		imported, err := importSheet(ctx, tx, schema, name, rows, delimited && name == "data")
 		closeErr := rows.Close()
 		if err != nil {
 			return nil, fmt.Errorf("工作表 %q：%w", name, err)
@@ -51,7 +53,7 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema strin
 	return sheets, nil
 }
 
-func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *excelize.Rows) (bool, error) {
+func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *excelize.Rows, textRows bool) (bool, error) {
 	var stmt *sql.Stmt
 	var width int
 	for line := 1; rows.Next(); line++ {
@@ -69,7 +71,7 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 				break
 			}
 		}
-		if empty {
+		if empty && !(textRows && stmt != nil) {
 			continue
 		}
 		if stmt == nil {
@@ -85,6 +87,11 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 			return false, fmt.Errorf("第 %d 行超出表头列数", line)
 		}
 		values := make([]any, width)
+		if textRows {
+			for i := range values {
+				values[i] = ""
+			}
+		}
 		for i, cell := range cells {
 			values[i] = cell
 		}
@@ -109,7 +116,7 @@ func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT sync_sheets"); err != nil {
 		return err
 	}
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp")
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", strings.HasPrefix(id, "source-delimited-"))
 	if err == nil {
 		err = publishSheets(ctx, tx, owned, names)
 	}
@@ -168,4 +175,98 @@ SELECT cid,name FROM pragma_table_info(?, 'projection') EXCEPT SELECT cid,name F
 		}
 	}
 	return nil
+}
+
+// delimitedWorkbook renders the validated SQLite rows as literal text cells.
+// Files exceeding workbook limits keep their full SQLite representation.
+func delimitedWorkbook(ctx context.Context, db *sql.DB) ([]byte, error) {
+	rows, err := db.QueryContext(ctx, "SELECT * FROM data")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	headers, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	book := excelize.NewFile()
+	defer book.Close()
+	if err = book.SetSheetName("Sheet1", "data"); err != nil {
+		return nil, err
+	}
+	writer, err := book.NewStreamWriter("data")
+	if err != nil {
+		return nil, err
+	}
+	fields := slices.Clone(headers)
+	dest := make([]any, len(fields))
+	cells := make([]any, len(fields))
+	for i := range fields {
+		dest[i] = &fields[i]
+	}
+	const unpackLimit = 64 << 20
+	minimumBytes := 0
+	for row := 1; ; row++ {
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
+		if row > excelize.TotalRows {
+			return nil, nil
+		}
+		for i, value := range fields {
+			// XML markup alone costs more than 16 bytes per serialized cell.
+			minimumBytes += 16 + len(value)
+			if minimumBytes > unpackLimit {
+				return nil, nil
+			}
+			if len(value) > excelize.TotalCellChars {
+				units := 0
+				for _, r := range value {
+					units += utf16.RuneLen(r)
+					if units > excelize.TotalCellChars {
+						return nil, nil
+					}
+				}
+			}
+			cells[i] = value
+		}
+		axis, err := excelize.CoordinatesToCellName(1, row)
+		if err != nil {
+			return nil, err
+		}
+		if err = writer.SetRow(axis, cells); err != nil {
+			return nil, err
+		}
+		if !rows.Next() {
+			break
+		}
+		if err = rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = writer.Flush(); err != nil {
+		return nil, err
+	}
+	buf, err := book.WriteToBuffer()
+	if err != nil {
+		return nil, err
+	}
+	if buf.Len() > MaxImportFileBytes {
+		return nil, nil
+	}
+	archive, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		return nil, err
+	}
+	var size uint64
+	for _, file := range archive.File {
+		size += file.UncompressedSize64
+	}
+	if size > unpackLimit {
+		return nil, nil
+	}
+	return buf.Bytes(), nil
 }

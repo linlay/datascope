@@ -22,6 +22,10 @@ var ImportFormats = []string{"csv", "tsv", "xlsx", "json", "jsonl", "ndjson", "j
 
 func SupportsImportFormat(format string) bool { return slices.Contains(ImportFormats, format) }
 
+func WorkbookImportFormat(format string) bool {
+	return format == "csv" || format == "tsv" || format == "xlsx"
+}
+
 // ImportFile materializes a private copy before exposing it through normal source registration.
 func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Reader) (*Database, error) {
 	if name == "" {
@@ -68,6 +72,13 @@ func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Re
 	switch format {
 	case "csv", "tsv":
 		err = importDelimited(ctx, db, reader, format)
+		if err == nil && management.WantsUploadWorkbook(ctx) {
+			var content []byte
+			content, err = delimitedWorkbook(ctx, db)
+			if err == nil && content != nil {
+				ctx = management.WithWorkbook(ctx, path, content, []string{"data"}, true)
+			}
+		}
 	case "xlsx":
 		var content []byte
 		content, err = io.ReadAll(io.LimitReader(reader, MaxImportFileBytes+1))
@@ -80,10 +91,10 @@ func (c *Catalog) ImportFile(ctx context.Context, name, format string, src io.Re
 			if err == nil {
 				defer tx.Rollback()
 				var sheets []string
-				sheets, err = importWorkbook(ctx, tx, bytes.NewReader(content), "main")
+				sheets, err = importWorkbook(ctx, tx, bytes.NewReader(content), "main", false)
 				if err == nil {
 					err = tx.Commit()
-					ctx = management.WithWorkbook(ctx, path, content, sheets)
+					ctx = management.WithWorkbook(ctx, path, content, sheets, false)
 				}
 			}
 		}

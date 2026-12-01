@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"datascope-server/internal/adminapi"
@@ -150,6 +151,59 @@ func TestLocalWorkbookOwnerAndSave(t *testing.T) {
 			t.Fatal("lost previously synchronized data")
 		}
 	})
+	for _, format := range []string{"csv", "tsv"} {
+		t.Run(format, func(t *testing.T) {
+			input := "id,note,empty\n001,=2+2,\n,,\n"
+			if format == "tsv" {
+				input = strings.ReplaceAll(input, ",", "\t")
+			}
+			res, err := owner.Post(server.URL+"/api/databases/import?name=Text&format="+format, "application/octet-stream", strings.NewReader(input))
+			must(t, err)
+			defer res.Body.Close()
+			if res.StatusCode != 200 {
+				t.Fatal(res.Status)
+			}
+			var source application.DatabaseView
+			must(t, json.NewDecoder(res.Body).Decode(&source))
+			if !source.Workbook {
+				t.Fatal("missing workbook")
+			}
+			base := server.URL + "/api/databases/" + source.ID + "/workbook"
+			must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
+			data := check(http.DefaultClient, "GET", config.Document.URL, nil, 200)
+			converted, err := excelize.OpenReader(bytes.NewReader(data))
+			must(t, err)
+			defer converted.Close()
+			value, err := converted.GetCellValue("data", "A2")
+			must(t, err)
+			if value != "001" {
+				t.Fatal(value)
+			}
+			value, err = converted.GetCellValue("data", "B2")
+			must(t, err)
+			formula, err := converted.GetCellFormula("data", "B2")
+			must(t, err)
+			if formula != "" || value != "=2+2" {
+				t.Fatalf("expected literal text, got %q, formula %q", value, formula)
+			}
+			must(t, converted.SetCellStr("data", "B2", "changed"))
+			content, err = converted.WriteToBuffer()
+			must(t, err)
+			cb := map[string]any{"status": 2, "key": config.Document.Key, "url": office.URL + "/cache/files/result.xlsx"}
+			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"payload": cb}).SignedString([]byte(key))
+			must(t, err)
+			cb["token"] = token
+			check(http.DefaultClient, "POST", config.EditorConfig.CallbackURL, cb, 200)
+			db, err := sql.Open("sqlite", source.Path)
+			must(t, err)
+			defer db.Close()
+			var matches int
+			must(t, db.QueryRow("SELECT COUNT(*) FROM data WHERE (id='001' AND note='changed' OR id='' AND note='') AND empty=''").Scan(&matches))
+			if matches != 2 {
+				t.Fatalf("unexpected synchronized rows: %d", matches)
+			}
+		})
+	}
 }
 
 func TestLocalWorkbookUploadWithoutEditorConfig(t *testing.T) {

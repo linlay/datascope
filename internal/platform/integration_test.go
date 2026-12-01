@@ -246,7 +246,7 @@ func TestAdminConnectorDownload(t *testing.T) {
 		reader.Close()
 		must(t, err)
 	}
-	for _, path := range []string{"connector.json", "mcp.json", "skills/datascope-admin/SKILL.md", "skills/datascope-admin/references/databases.md", "skills/datascope-admin/references/policies.md", "skills/datascope-admin/references/permissions-users.md", "skills/datascope-admin/references/knowledge.md", "skills/datascope-admin/references/audit.md"} {
+	for _, path := range []string{"connector.json", "mcp.json", "skills/datascope-admin/SKILL.md", "skills/datascope-admin/references/databases.md", "skills/datascope-admin/references/imports.md", "skills/datascope-admin/references/policies.md", "skills/datascope-admin/references/permissions-users.md", "skills/datascope-admin/references/knowledge.md", "skills/datascope-admin/references/audit.md"} {
 		if len(files["datascope-admin/"+path]) == 0 {
 			t.Fatalf("archive missing %s", path)
 		}
@@ -426,11 +426,11 @@ func TestOAuthMCPManagementKnowledgeAndLiveRevocation(t *testing.T) {
 	mgmt := connectMCP(t, adminResource, adminToken)
 	managementTools, e := mgmt.ListTools(ctx, nil)
 	must(t, e)
-	if len(managementTools.Tools) != 3 {
+	if len(managementTools.Tools) != 4 {
 		t.Fatalf("management tools: %+v", managementTools.Tools)
 	}
 	for _, tool := range managementTools.Tools {
-		if !slices.Contains([]string{"datascope_query", "datascope_manage", "datascope_inspect"}, tool.Name) || tool.Annotations == nil || tool.Annotations.ReadOnlyHint != (tool.Name != "datascope_manage") {
+		if !slices.Contains([]string{"datascope_query", "datascope_manage", "datascope_inspect", "datascope_describe"}, tool.Name) || tool.Annotations == nil || tool.Annotations.ReadOnlyHint != (tool.Name != "datascope_manage") {
 			t.Fatalf("unexpected management tool: %+v", tool)
 		}
 	}

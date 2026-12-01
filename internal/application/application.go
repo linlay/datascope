@@ -396,7 +396,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if err != nil {
 			return nil, err
 		}
-		const registration = "datascope-personal-starter-v1"
+		const registration = management.PersonalStarterRequest
 		// A retained receipt also respects an owner's decision to delete the starter.
 		prior, err := s.Management.PriorRegistration(ctx, org, u.ID, registration)
 		if err != nil || prior != "" {
@@ -441,7 +441,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if in.Database == nil {
 			return nil, management.ErrDenied
 		}
-		if in.OrganizationID == "" && (!u.SystemAdmin || in.Kind == "xlsx" && in.Upload != nil) {
+		if in.OrganizationID == "" && (!u.SystemAdmin || catalog.WorkbookImportFormat(in.Kind) && in.Upload != nil) {
 			var err error
 			in.OrganizationID, err = s.Management.EnsurePersonal(ctx, u.ID)
 			if err != nil {
@@ -451,6 +451,9 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if in.OrganizationID != "" {
 			if !s.Management.CanRegister(ctx, in.OrganizationID, u.ID) {
 				return nil, management.ErrDenied
+			}
+			if in.RequestID == management.PersonalStarterRequest {
+				return nil, errors.New("该登记请求标识保留给个人起始库")
 			}
 			if len(in.RequestID) > 128 {
 				return nil, errors.New("request_id 过长")

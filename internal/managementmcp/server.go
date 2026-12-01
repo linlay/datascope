@@ -32,6 +32,8 @@ type operation struct {
 // the application's per-action authorization, revision checks or audit.
 var operations = map[string][]operation{
 	"datascope_query": {
+		{"data_source", "list", "list_data_sources", "database_id", ""},
+		{"import_run", "get", "get_import_run", "database_id id", ""},
 		{"ddl", "list", "list_ddl_objects", "database_id", "object_type query limit offset"},
 		{"ddl", "get", "get_ddl_object", "database_id object_type name", ""},
 		{"ddl", "execution", "get_ddl_execution", "database_id execution_id", ""},
@@ -59,6 +61,18 @@ var operations = map[string][]operation{
 		{"audit", "page", "get_audit_page", "", "database_id request_id actor_id platform_only kind source status tool query started_from started_to min_duration_ms sort limit offset"},
 	},
 	"datascope_manage": {
+		{"organization", "create", "create_organization", "name", ""},
+		{"organization", "add_member", "add_member", "organization_id username", ""},
+		{"organization", "remove_member", "remove_member", "organization_id username", ""},
+		{"organization", "transfer", "transfer_organization", "organization_id username", ""},
+		{"database", "import_file", "create_database", "name format content_base64", "organization_id request_id"},
+		{"source_connection", "save", "save_source_connection", "database_id source_connection", "password"},
+		{"source_connection", "delete", "delete_source_connection", "database_id id", ""},
+		{"import_task", "save", "save_import_task", "database_id import_task", ""},
+		{"import_task", "delete", "delete_import_task", "database_id id", ""},
+		{"import_task", "trial", "trial_import_task", "database_id id", "parameters"},
+		{"import_task", "run", "run_import_task", "database_id id", "parameters"},
+		{"import_run", "stop", "stop_import_run", "database_id id", ""},
 		{"capability", "set", "configure_capability", "database_id capability enabled revision", "database write_password"},
 		{"ddl", "apply", "apply_ddl", "database_id plan_id request_id", ""},
 		{"discovery", "enroll", "enroll_tables", "database_id revision table_names", ""},
@@ -69,11 +83,6 @@ var operations = map[string][]operation{
 		{"discovery", "refresh", "discover_database", "database_id", ""},
 		{"discovery", "apply", "apply_discovery", "database_id id revision", "resolutions"},
 		{"annotation", "save", "save_annotation", "database_id table revision annotation", "column"},
-		{"organization", "create", "create_organization", "name", ""},
-		{"organization", "add_member", "add_member", "organization_id username", ""},
-		{"organization", "remove_member", "remove_member", "organization_id username", ""},
-		{"organization", "transfer", "transfer_organization", "organization_id username", ""},
-		{"database", "import_file", "create_database", "name format content_base64", "organization_id request_id"},
 		{"database", "create", "create_database", "database", "password organization_id create_sqlite request_id"},
 		{"database", "save", "save_database", "database_id database", ""},
 		{"database", "update", "update_database", "database_id database", ""},
@@ -91,6 +100,7 @@ var operations = map[string][]operation{
 		{"knowledge", "save", "save_knowledge", "database_id id name description content published revision", "summary"},
 	},
 	"datascope_inspect": {
+		{"source_connection", "inspect", "inspect_source_connection", "database_id", "id source_connection password table"},
 		{"ddl", "preview", "preview_ddl", "database_id", "sql changes"},
 		{"database", "preview_clone_configuration", "preview_clone_configuration", "database_id clone", ""},
 		{"action", "try", "try_action", "database_id name arguments request_id business_user_id", ""},
@@ -144,6 +154,9 @@ func decode(tool string, in input) (string, application.Input, error) {
 			out, err := decodeFileImport(args)
 			return op.domain, out, err
 		}
+		if op.domain == "inspect_source_connection" && (args["id"] == nil) == (args["source_connection"] == nil) {
+			return "", out, fmt.Errorf("请提供 id 或 source_connection 其中一项")
+		}
 		raw, err := json.Marshal(args)
 		if err != nil {
 			return "", out, err
@@ -166,38 +179,18 @@ func decode(tool string, in input) (string, application.Input, error) {
 			if err := json.Unmarshal(args["database"], &fields); err != nil {
 				return "", out, err
 			}
-			required := "id revision"
+			required := databaseRequiredFields(op.domain)
 			switch op.domain {
-			case "create_database":
-				required = "name driver"
+			case "create_database", "test_database_connection":
 				if out.Database.Driver == "sqlite" && !out.CreateSQLite {
 					required += " path"
 				} else if out.Database.Driver != "sqlite" {
 					required += " connection"
 				}
-			case "test_database_connection":
-				required = "driver"
-				if out.Database.Driver == "sqlite" {
-					required += " path"
-				} else {
-					required += " connection"
-				}
-			case "edit_database_connection", "test_edited_database_connection":
-				required += " connection"
-			case "save_database":
-				required += " name driver path config mcp_enabled mcp_path tools"
 			case "update_database":
 				if fields["ddl_enabled"] == nil && fields["description"] == nil && fields["documentation"] == nil {
 					required += " name"
 				}
-			case "save_policy", "validate_policy":
-				required += " config"
-			case "configure_views":
-				required += " views"
-			case "configure_actions":
-				required += " actions write_enabled"
-			case "configure_mcp":
-				required += " mcp_enabled mcp_path tools"
 			}
 			for _, key := range strings.Fields(required) {
 				value, exists := fields[key]
@@ -208,19 +201,20 @@ func decode(tool string, in input) (string, application.Input, error) {
 		}
 		return op.domain, out, nil
 	}
-	return "", out, fmt.Errorf("%s 不支持 %s.%s；请阅读 datascope-admin skill 的操作矩阵", tool, resource, in.Action)
+	return "", out, fmt.Errorf("%s 不支持 %s.%s，请用 datascope_describe 查询可用动作", tool, resource, in.Action)
 }
 
 func New(app *application.Service) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "datascope-management", Version: "2.0.0", Title: "DataScope 管理平台"}, &mcp.ServerOptions{
-		Instructions: "使用 datascope-admin 连接器及配套 skill 管理用户、数据库连接、SQLite DDL、权限、策略、动作、视图和知识。工具使用 {action,args}，args.resourceType 指定资源。DDL 使用 ddl.preview 生成计划，再用 ddl.apply 执行。网络连接编辑先 test_edited_connection，再 edit_connection；移除登记使用 database.remove。先读取当前配置与 revision，校验后保存并回读。业务查询使用独立数据库 MCP。",
+	server := mcp.NewServer(&mcp.Implementation{Name: "datascope-management", Version: "2.1.0", Title: "DataScope 管理平台"}, &mcp.ServerOptions{
+		Instructions: "用 datascope_describe 列出管理动作和参数。其余工具使用 {action,args}，args.resourceType 指定资源。本机文件导入使用 database.import_file。逐库连接与任务从 data_source.list 开始。DDL 使用 ddl.preview 生成计划，再用 ddl.apply 执行。网络连接编辑先 test_edited_connection，再 edit_connection。先读取当前配置与 revision，校验后保存并回读。业务查询使用独立数据库 MCP。",
 		Capabilities: &mcp.ServerCapabilities{},
 	})
-	for _, name := range []string{"datascope_query", "datascope_manage", "datascope_inspect"} {
+	addDescribeTool(server, app)
+	for _, name := range toolNames {
 		description := map[string]string{
-			"datascope_query":   "查询数据库、SQLite DDL 对象与执行记录、策略、用户、授权、动作、视图模板、知识和审计。使用前阅读 datascope-admin skill。",
-			"datascope_manage":  "创建、修改或移除数据源登记、编辑网络连接、执行 SQLite DDL 计划，管理策略、MCP 配置、授权、用户、动作、视图和知识。使用前阅读 datascope-admin skill。",
-			"datascope_inspect": "测试新建、已保存或候选数据库连接，校验策略、回滚试运行动作、预览配置克隆、SQL 改写或 SQLite DDL 计划；DDL 在副本上验证，不修改业务源库。使用前阅读 datascope-admin skill。",
+			"datascope_query":   "查询数据库、外部来源、导入任务和运行记录、SQLite DDL 对象与执行记录、策略、用户、授权、动作、视图模板、知识和审计。",
+			"datascope_manage":  "导入 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 或 SQLite 文件、管理数据源与导入任务、执行 SQLite DDL 计划，管理策略、MCP 配置、授权、用户、动作、视图和知识。",
+			"datascope_inspect": "检查外部来源的表和字段，测试数据库连接，校验策略，试运行业务动作，预览配置克隆、SQL 改写和 SQLite DDL 计划。",
 		}[name]
 		actions, resources := []string{}, []string{}
 		for _, op := range operations[name] {
@@ -231,25 +225,18 @@ func New(app *application.Service) *mcp.Server {
 				resources = append(resources, op.resource)
 			}
 		}
-		mcp.AddTool(server, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: name != "datascope_manage"}, InputSchema: map[string]any{
+		mcp.AddTool(server, &mcp.Tool{Name: name, Description: description + " 用 datascope_describe 查询本工具的动作和参数。", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: name != "datascope_manage"}, InputSchema: map[string]any{
 			"type": "object", "required": []string{"action", "args"}, "additionalProperties": false,
 			"properties": map[string]any{
 				"action": map[string]any{"type": "string", "enum": actions},
 				"args": map[string]any{"type": "object", "required": []string{"resourceType"}, "properties": map[string]any{
 					"resourceType": map[string]any{"type": "string", "enum": resources},
-				}, "description": "资源参数、版本与操作矩阵见 datascope-admin skill。"},
+				}, "description": "调用 datascope_describe，传 tool、resourceType、action 获取此处所需的参数结构。"},
 			},
 		}}, func(ctx context.Context, req *mcp.CallToolRequest, in input) (*mcp.CallToolResult, any, error) {
-			if req.Extra == nil || req.Extra.TokenInfo == nil {
-				return nil, nil, management.ErrDenied
-			}
-			uid, err := strconv.ParseInt(req.Extra.TokenInfo.UserID, 10, 64)
+			u, err := currentUser(ctx, req, app)
 			if err != nil {
 				return nil, nil, err
-			}
-			u, err := app.Management.User(ctx, uid)
-			if err != nil || !u.Active {
-				return nil, nil, management.ErrDenied
 			}
 			action, args, err := decode(name, in)
 			if err != nil {
@@ -262,4 +249,19 @@ func New(app *application.Service) *mcp.Server {
 		})
 	}
 	return server
+}
+
+func currentUser(ctx context.Context, req *mcp.CallToolRequest, app *application.Service) (management.User, error) {
+	if req.Extra == nil || req.Extra.TokenInfo == nil {
+		return management.User{}, management.ErrDenied
+	}
+	uid, err := strconv.ParseInt(req.Extra.TokenInfo.UserID, 10, 64)
+	if err != nil {
+		return management.User{}, err
+	}
+	u, err := app.Management.User(ctx, uid)
+	if err != nil || !u.Active {
+		return management.User{}, management.ErrDenied
+	}
+	return u, nil
 }

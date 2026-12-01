@@ -17,7 +17,7 @@
 | datascope_query | database | list | 无 | 返回当前用户有权限的数据库 |
 | datascope_query | database | get | database_id | config.read |
 | datascope_manage | database | create | database；可选 password、organization_id、create_sqlite、request_id | 目标组织成员 |
-| datascope_manage | database | import_file | name、format、content_base64；可选 organization_id、request_id | 目标组织成员 |
+| datascope_manage | database | import_file | name、format、content_base64，见[本机文件与逐库导入任务](imports.md) | 目标组织成员 |
 | datascope_manage | database | update | database_id、database | config.read + config.write，修改名称及 Schema 范围 |
 | datascope_manage | database | save | database_id、database | config.read + 实际变更部分的权限 |
 | datascope_manage | mcp | save | database_id、database | config.read + mcp.write |

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -388,8 +389,11 @@ func (s *Store) updateRecords(ctx context.Context, bucket, kind, database string
 								actor = 0
 							}
 							permissions = []string{"config.read", "config.write", "query", "connection.maintain"}
-							if reg.PersonalStarter || len(reg.Workbook) > 0 {
+							if len(reg.Workbook) > 0 {
 								permissions = append(permissions, "raw_query")
+							}
+							if reg.PersonalStarter {
+								permissions = slices.Clone(personalStarterPermissions)
 							}
 						}
 						if actor > 0 {

@@ -61,7 +61,7 @@ docker run -d --name datascope \
 
 ### 表数据中的 Excel 在线编辑
 
-在「增加数据库 → 上传文件」上传 XLSX 后，「表数据」默认打开工作簿。有原始查询和配置写入权限的用户可以在「预览」和「编辑」中编辑工作簿，切换到「数据库」可查看 SQLite 表。DataScope 接收保存回调后同步各工作表。备份时应同时包含保存工作簿的管理库和对应的业务 SQLite 文件。
+在「增加数据库 → 上传文件」上传 XLSX、CSV 或 TSV 后，「表数据」默认打开工作簿。有原始查询和配置写入权限的用户可以在「预览」和「编辑」中编辑工作簿，切换到「数据库」可查看 SQLite 表。DataScope 接收保存回调后同步各工作表。备份时应同时包含保存工作簿的管理库和对应的业务 SQLite 文件。
 
 在 **DataScope 服务**设置以下变量以启用工作簿在线编辑。
 
@@ -246,13 +246,13 @@ OneID 验签支持 JWKS 地址或直接导入／粘贴 RSA `publickey.pem`，两
 
 默认端点：`http://127.0.0.1:8081/mcp/admin`，使用平台账号完成 OAuth 授权。
 
-管理入口收敛为三个工具，统一使用 `{action,args}`，由 `args.resourceType` 指定资源：
+用 `datascope_describe({})` 列出支持的管理动作。传入 `{"tool":"datascope_manage","resourceType":"database","action":"import_file"}` 可获取文件导入参数的 JSON Schema。其余三个工具使用 `{action,args}`，由 `args.resourceType` 指定资源。
 
-| 工具 | 用途 | 支持的资源 |
+| 工具 | 用途 | 资源示例 |
 | --- | --- | --- |
-| `datascope_query` | 查询配置、用户、授权、知识和审计 | database、policy、user、grant、knowledge、audit |
-| `datascope_manage` | 创建与修改管理资源 | database、policy、mcp、user、grant、knowledge |
-| `datascope_inspect` | 连接测试、策略校验、SQL 改写预览 | database、policy |
+| `datascope_query` | 查询配置、授权、审计、逐库外部来源和运行记录 | database、data_source、import_run、policy、user、grant、knowledge、audit |
+| `datascope_manage` | 导入本机 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 或 SQLite、维护管理资源、运行或停止导入任务 | database、source_connection、import_task、import_run、policy、mcp、user、grant、knowledge |
+| `datascope_inspect` | 连接测试、外部表结构检查、策略校验、SQL 改写预览 | database、source_connection、policy |
 
 例如读取数据库配置：
 
@@ -262,7 +262,7 @@ OneID 验签支持 JWKS 地址或直接导入／粘贴 RSA `publickey.pem`，两
 
 `deploy/connectors/datascope-admin/` 提供独立管理连接器，附带 `datascope-admin` skill 和数据库、策略、用户授权、知识、审计操作参考。在管理界面的“右上角齿轮设置 → 管理连接器”点击“下载连接器 ZIP”，下载包中的 MCP 地址由部署的 `OAUTH_ISSUER` 配置生成；通过完整连接器包导入并挂载到 Agent，完成管理端 OAuth 授权后使用。下载接口 `GET /api/connectors/datascope-admin.zip` 需要登录，不包含任何账号凭据。使用源码目录打包时，需按实际部署地址修改包内 `mcp.json`。只导入 MCP 地址不会携带 skill。打包可在仓库根运行 `(cd deploy/connectors && zip -r /tmp/datascope-admin.zip datascope-admin)`。
 
-工具 schema 保留简短的动作和资源枚举；资源与动作矩阵、详细参数和管理流程由配套 skill 描述，服务端严格拒绝不支持的组合、无关参数与错误类型。原有 25 个独立管理工具不再由管理 MCP 暴露；其他 MCP 客户端也需改用上述调用结构。Web 管理端的原业务动作接口保持不变。
+管理工具列表保留简短的动作和资源枚举。客户端可按需调用 `datascope_describe` 获取合法组合、必填参数和嵌套字段类型。配套 skill 提供权限说明与完整操作示例。服务端按动作校验参数并检查当前用户权限。使用旧版 25 个独立管理工具的客户端需要改用上述调用结构。Web 管理端继续使用原业务动作接口。
 
 管理 MCP 通过业务动作维护全局 SQLite 和逐库 YAML，不提供对内部库执行任意 SQL 的能力。Web 控制台与 MCP 复用同一应用服务，继续按原动作检查权限并记录审计。配置修改需要 `args.database.revision`，知识更新需要 `args.revision`，旧版本不能覆盖新配置。查询与诊断不保存业务配置，但仍记录审计；策略校验仍需 `policy.write`。
 

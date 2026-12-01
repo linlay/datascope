@@ -297,6 +297,10 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 		if returnTo == "" {
 			returnTo = "/"
 		}
+		if u.SystemAdmin {
+			base, _, _ := strings.Cut(returnTo, "#")
+			returnTo = base + "#/platform"
+		}
 		http.Redirect(w, r, returnTo, 303)
 	} else {
 		token := audit.ID() + audit.ID()

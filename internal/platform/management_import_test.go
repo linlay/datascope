@@ -12,6 +12,7 @@ import (
 	"datascope-server/internal/application"
 	"datascope-server/internal/audit"
 	"datascope-server/internal/catalog"
+	"datascope-server/internal/datasource"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -93,5 +94,69 @@ func TestManagementMCPImportClientFiles(t *testing.T) {
 	must(t, err)
 	if len(files) != 3 {
 		t.Fatalf("unexpected import files: %v", files)
+	}
+}
+
+func TestManagementMCPSourceWorkflow(t *testing.T) {
+	f, external := importFixture(t)
+	admin := managementSession(t, f, f.admin.ID)
+	reader := managementSession(t, f, f.reader.ID)
+	out, err := callMCP(t, reader, "datascope_describe", map[string]any{"tool": "datascope_manage", "resourceType": "import_task", "action": "save"})
+	must(t, err)
+	raw, err := json.Marshal(out.StructuredContent)
+	must(t, err)
+	if out.IsError || !strings.Contains(string(raw), `"argsSchema"`) || !strings.Contains(string(raw), `"schedule"`) {
+		t.Fatalf("missing nested parameter discovery: %s", raw)
+	}
+	out, err = callMCP(t, reader, "datascope_query", map[string]any{"action": "list", "args": map[string]any{"resourceType": "data_source", "database_id": "default"}})
+	must(t, err)
+	if !out.IsError {
+		t.Fatal("schema discovery conferred database access")
+	}
+	invoke := func(tool, resource, action string, args map[string]any, result any) {
+		t.Helper()
+		args["resourceType"], args["database_id"] = resource, "default"
+		invokeManagement(t, admin, tool, action, args, result)
+	}
+	external.ID = "from_mcp"
+	var saved datasource.Connection
+	invoke("datascope_manage", "source_connection", "save", map[string]any{"source_connection": external}, &saved)
+	var tables struct{ Tables []string }
+	invoke("datascope_inspect", "source_connection", "inspect", map[string]any{"id": saved.ID}, &tables)
+	if saved.Revision != 1 || len(tables.Tables) != 1 || tables.Tables[0] != "records" {
+		t.Fatalf("unexpected connection or tables: %+v %+v", saved, tables)
+	}
+	job := datasource.Task{ID: "mcp_import", Name: "MCP import", Sources: []string{saved.ID}, Schedule: datasource.Schedule{Mode: "manual"}, Script: `function main(params){const rows=sources.get("from_mcp").query("SELECT id FROM records WHERE id=?",[params.id]);db.target().update("INSERT INTO imported(id) VALUES(?)",[rows[0].id]);}`}
+	invoke("datascope_manage", "import_task", "save", map[string]any{"import_task": job}, &job)
+	var overview datasource.Overview
+	invoke("datascope_query", "data_source", "list", map[string]any{}, &overview)
+	if len(overview.Tasks) != 1 || overview.Tasks[0].ID != job.ID {
+		t.Fatal("saved task missing from overview")
+	}
+	for _, tc := range []struct {
+		action, status string
+		count          int
+	}{{"trial", "rolled_back", 0}, {"run", "succeeded", 1}} {
+		var run datasource.Run
+		invoke("datascope_manage", "import_task", tc.action, map[string]any{"id": job.ID, "parameters": map[string]any{"id": 5}}, &run)
+		awaitImport(t, f, run.ID)
+		invoke("datascope_query", "import_run", "get", map[string]any{"id": run.ID}, &run)
+		if run.Status != tc.status || countImported(t, f) != tc.count {
+			t.Fatalf("%s: %+v", tc.action, run)
+		}
+	}
+	job.Script = "function main(){while(true){}}"
+	invoke("datascope_manage", "import_task", "save", map[string]any{"import_task": job}, &job)
+	var run datasource.Run
+	invoke("datascope_manage", "import_task", "run", map[string]any{"id": job.ID}, &run)
+	invoke("datascope_manage", "import_run", "stop", map[string]any{"id": run.ID}, nil)
+	if finished := awaitImport(t, f, run.ID); finished.Status != "stopped" {
+		t.Fatalf("stop failed: %+v", finished)
+	}
+	invoke("datascope_manage", "import_task", "delete", map[string]any{"id": job.ID}, nil)
+	invoke("datascope_manage", "source_connection", "delete", map[string]any{"id": saved.ID}, nil)
+	invoke("datascope_query", "data_source", "list", map[string]any{}, &overview)
+	if len(overview.Tasks) != 0 || len(overview.Connections) != 1 {
+		t.Fatal("task or source still present after delete")
 	}
 }

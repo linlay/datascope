@@ -152,6 +152,9 @@ func (s *Store) applyChange(ctx context.Context, change configurationChange) err
 			}
 			if len(reg.Workbook) > 0 {
 				book := "source-" + r.ID
+				if reg.DelimitedWorkbook {
+					book = "source-delimited-" + r.ID
+				}
 				sheets, err := json.Marshal(reg.WorkbookSheets)
 				if err != nil {
 					return err

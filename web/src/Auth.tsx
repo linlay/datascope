@@ -40,7 +40,11 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
     setBusy(true);
     setError(undefined);
     try {
-      setUser(await platformRequest<PlatformUser>('/api/auth/login', { method: 'POST', body: JSON.stringify(values) }));
+      const authenticated = await platformRequest<PlatformUser>('/api/auth/login', { method: 'POST', body: JSON.stringify(values) });
+      if (authenticated.system_admin) {
+        window.history.replaceState(window.history.state, '', '#/platform');
+      }
+      setUser(authenticated);
     } catch (e) {
       setError((e as Error).message);
     } finally {
