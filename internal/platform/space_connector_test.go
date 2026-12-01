@@ -288,3 +288,100 @@ func TestSpaceOAuthAndAccountRealms(t *testing.T) {
 	must(t, json.Unmarshal(b, &token))
 	verify(url, token.Access)
 }
+
+func TestSpaceOneIDUsesBoundPlatformGrants(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	org := management.LegacyOrganization
+	provider, sign := oneIDFixture(t)
+	// Configure a global template even though neither source uses that provider.
+	cfg, err := f.m.AuthConfig(f.ctx)
+	must(t, err)
+	cfg.Providers = append(cfg.Providers, provider)
+	must(t, f.m.SaveAuthConfig(f.ctx, cfg))
+	selected := management.ResolvedAuth{Policy: management.AuthPolicy{Mode: "ONEID"}, Provider: provider}
+	enabled := true
+	in := application.Input{OrganizationID: org, Enabled: &enabled, Source: "global/" + provider.ID, ID: selected.SpaceProfile("")}
+	if _, err = f.app.Call(f.readerContext(), "configure_space_oneid", in); err == nil {
+		t.Fatal("reader changed space authentication")
+	}
+	_, err = f.app.Call(f.ctx, "configure_space_oneid", in)
+	must(t, err)
+	// An existing platform username or matching employee number cannot bind a token.
+	endpoint := env.resource + "/spaces/" + org
+	probe := func(target, token string, want int) {
+		t.Helper()
+		req, e := http.NewRequest("POST", target, nil)
+		must(t, e)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, e := http.DefaultClient.Do(req)
+		must(t, e)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("%s: got %d want %d", target, res.StatusCode, want)
+		}
+	}
+	token := sign(map[string]any{"username": f.reader.Username}, "RS256")
+	probe(endpoint, token, 401)
+	_, err = f.m.DB.Exec("INSERT INTO PLATFORM_OIDC_IDENTITY(ISSUER_,SUBJECT_,USER_ID_,AUTO_CREATED_) VALUES(?,?,?,0)", provider.Issuer, "stable-employee", f.reader.ID)
+	must(t, err)
+	probe(endpoint, sign(map[string]any{"aud": "other"}, "RS256"), 401)
+	oldToken, err := f.m.SpaceLogin(f.ctx, org, "E0001", "employee-default-password", 3600)
+	must(t, err)
+	probe(endpoint, oldToken, 401)
+	probe(endpoint+"/auth/"+selected.SpaceProfile(""), token, 404)
+	session := connectMCP(t, endpoint, token)
+	defer session.Close()
+	list := func(want bool) {
+		t.Helper()
+		out, e := callMCP(t, session, "list_sources", map[string]any{})
+		must(t, e)
+		data, _ := json.Marshal(out)
+		if strings.Contains(string(data), "default") != want || strings.Contains(string(data), "second") {
+			t.Fatal(string(data))
+		}
+	}
+	// Give the same platform user real access in both spaces under the same
+	// issuer/key. Their lists and direct tool calls must still be isolated.
+	other, err := f.m.SourceOrganization(f.ctx, "second")
+	must(t, err)
+	err = f.m.ChangeMember(f.ctx, other, f.admin, f.reader.Username, "add_member")
+	must(t, err)
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: f.reader.ID, DatabaseID: "second", Permissions: []string{"query"}, BusinessUserID: 10}))
+	must(t, f.m.SaveSpaceOneID(f.ctx, other, &provider))
+	otherSession := connectMCP(t, env.resource+"/spaces/"+other, token)
+	defer otherSession.Close()
+	otherList, e := callMCP(t, otherSession, "list_sources", map[string]any{})
+	must(t, e)
+	otherRaw, _ := json.Marshal(otherList)
+	if !strings.Contains(string(otherRaw), "second") || strings.Contains(string(otherRaw), "default") {
+		t.Fatal(string(otherRaw))
+	}
+
+	list(true)
+	out, e := callMCP(t, session, "query", map[string]any{"source_id": "second", "sql": "SELECT id FROM items"})
+	if e == nil && !out.IsError {
+		t.Fatal("cross-space call accepted")
+	}
+	out, e = callMCP(t, session, "query", map[string]any{"source_id": "default", "sql": "SELECT id FROM items ORDER BY id"})
+	must(t, e)
+	raw, _ := json.Marshal(out)
+	if out.IsError || !strings.Contains(string(raw), `"row_count":2`) {
+		t.Fatalf("row identity: %s", raw)
+	}
+	g, err := f.m.Grant(f.ctx, f.reader.ID, "default")
+	must(t, err)
+	g.Permissions = []string{"config.write", "action.write"}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, g))
+	list(false)
+	g.Permissions = []string{"query"}
+	g.BusinessUserID = 20
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, g))
+	list(false)
+	enabled = false
+	_, err = f.app.Call(f.ctx, "configure_space_oneid", in)
+	must(t, err)
+	probe(endpoint, token, 401)
+	old := connectMCP(t, endpoint, oldToken)
+	defer old.Close()
+}

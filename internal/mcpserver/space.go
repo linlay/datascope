@@ -6,6 +6,7 @@ import (
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/guard"
 	"datascope-server/internal/management"
+	"errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"slices"
@@ -41,6 +42,43 @@ func spaceToolAllowed(a management.BusinessAccount, d *catalog.Database, tool st
 	}
 	return slices.Contains(d.Tools, tool) && slices.Contains(a.Permissions, permission)
 }
+
+// A configured space has exactly one authentication path. A legacy profile
+// URL cannot bypass the space policy, even with a formerly valid credential.
+func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, rest string) bool {
+	org, _, profile := strings.Cut(rest, "/")
+	p, err := c.Management.SpaceOneID(r.Context(), org)
+	if err != nil {
+		http.Error(w, "无法读取空间认证配置", 503)
+		return true
+	}
+	if p == nil {
+		return false
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	if profile || strings.HasPrefix(r.URL.Path, "/.well-known/") {
+		http.NotFound(w, r)
+		return true
+	}
+	fields := strings.Fields(r.Header.Get("Authorization"))
+	if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="DataScope"`)
+		http.Error(w, "需要 OneID ID Token", 401)
+		return true
+	}
+	accounts, err := c.Management.SpaceOneIDGrants(r.Context(), org, *p, fields[1])
+	if errors.Is(err, management.ErrDenied) {
+		http.Error(w, "OneID 身份无效或未绑定已启用的平台用户", 401)
+		return true
+	}
+	if err != nil {
+		http.Error(w, "无法读取空间授权", 503)
+		return true
+	}
+	serveSpaceAccounts(w, r, c, opts, accounts)
+	return true
+}
+
 func serveSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, org string) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

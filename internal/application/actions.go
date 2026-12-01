@@ -20,6 +20,7 @@ import (
 )
 
 type ActionResponse struct {
+	SpaceOneID        bool            `json:"-"`
 	Status            string          `json:"status"`
 	Result            any             `json:"result,omitempty"`
 	Message           string          `json:"message,omitempty"`
@@ -29,6 +30,7 @@ type ActionResponse struct {
 	ConfirmationURL   string          `json:"confirmation_url,omitempty"`
 }
 type actionPayload struct {
+	SpaceOneID            string          `json:"space_oneid,omitempty"`
 	TrialFailure          string          `json:"trial_failure,omitempty"`
 	Name                  string          `json:"name"`
 	Arguments             map[string]any  `json:"arguments"`
@@ -188,6 +190,9 @@ func (s *Service) invokeAction(ctx context.Context, database, name, requestID st
 	raw, _ := json.Marshal(map[string]any{"name": name, "arguments": args, "user_id": userID, "dry_run": dryRun})
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
 	p := actionPayload{Name: name, Arguments: args, UserID: userID, Username: username, AccountRevision: accountRevision, AuthenticationVersion: d.AuthenticationVersion(), CodeFingerprint: actionCodeFingerprint(d, def), Now: time.Now().UTC()}
+	if a, ok := guard.Business(ctx); ok {
+		p.SpaceOneID = a.SpaceOneID
+	}
 	data, _ := json.Marshal(p)
 	rec, fresh, e := s.Management.ReserveAction(ctx, management.ActionRequest{DatabaseID: database, Actor: actor, RequestID: requestID, Fingerprint: fingerprint, Revision: d.Revision, State: "running", Data: string(data)})
 	if e != nil {
@@ -263,7 +268,7 @@ func (s *Service) invokeAction(ctx context.Context, database, name, requestID st
 }
 func (s *Service) confirmResponse(rec management.ActionRequest, p *actionPayload) *ActionResponse {
 	base := strings.TrimSuffix(s.ManagementMCPURL, "/mcp/admin")
-	return &ActionResponse{Status: "confirm_required", Preview: p.Preview, ConfirmationToken: rec.Token, ConfirmationURL: base + "/actions/confirm?token=" + rec.Token}
+	return &ActionResponse{SpaceOneID: p.SpaceOneID != "", Status: "confirm_required", Preview: p.Preview, ConfirmationToken: rec.Token, ConfirmationURL: base + "/actions/confirm?token=" + rec.Token}
 }
 func (s *Service) runAction(ctx context.Context, d *catalog.Database, def action.Definition, p actionPayload, preview bool, expected *action.Preview) (out *action.Preview, err error) {
 	meta := audit.From(ctx)
@@ -337,30 +342,9 @@ func (s *Service) ConfirmAction(ctx context.Context, token, password string) (*A
 	if e = json.Unmarshal([]byte(rec.Data), &p); e != nil {
 		return nil, e
 	}
-	policy, e := s.Management.ResolveAuth(ctx, "DATABASE", rec.DatabaseID)
+	a, e := s.confirmingAccount(ctx, rec.DatabaseID, p, password)
 	if e != nil {
 		return nil, e
-	}
-	a, trusted := guard.Business(ctx)
-	if policy.Policy.Mode == "TOKEN" {
-		return nil, fmt.Errorf("共享 Token/API Key 不能用于本人确认，请使用 OAuth、OneID 或业务账号")
-	}
-	if policy.Policy.Mode == "ONEID" {
-		a, e = policy.VerifyBearer(ctx, rec.DatabaseID, password)
-		if e != nil {
-			return nil, e
-		}
-		trusted = true
-	}
-	if !trusted || policy.Provider.Type != "ENTERPRISE_OAUTH" && policy.Policy.Mode != "ONEID" {
-		if policy.Provider.Type == "DEMO_OAUTH" {
-			a, e = s.Management.AuthenticateBusiness(ctx, rec.DatabaseID, p.Username, password)
-		} else {
-			a, e = s.Management.VerifyAccount(ctx, policy, rec.DatabaseID, p.Username, password)
-		}
-		if e != nil {
-			return nil, e
-		}
 	}
 	if a.DatabaseID != rec.DatabaseID {
 		return nil, management.ErrDenied
@@ -380,8 +364,8 @@ func (s *Service) ConfirmAction(ctx context.Context, token, password string) (*A
 	if rec.Revision != d.Revision || p.AuthenticationVersion != d.AuthenticationVersion() || p.CodeFingerprint != actionCodeFingerprint(d, def) {
 		return nil, errors.New("数据库配置已变化，请重新预览")
 	}
-	if policy.Local() {
-		if _, e = s.Catalog.BusinessAccount(ctx, d, a.Username); e != nil {
+	if p.SpaceOneID != "" {
+		if _, e = s.Catalog.CheckSourceIdentity(ctx, d, a); e != nil {
 			return nil, e
 		}
 	}
@@ -452,4 +436,60 @@ func (s *Service) ActionResult(ctx context.Context, database, name, requestID st
 		return s.confirmResponse(rec, &payload), nil
 	}
 	return &ActionResponse{Status: "unknown", Message: "请求正在执行或结果未知，请核对审计。"}, nil
+}
+
+func (s *Service) confirmingAccount(ctx context.Context, database string, p actionPayload, password string) (management.BusinessAccount, error) {
+	if p.SpaceOneID != "" {
+		provider, err := s.Management.SpaceOneID(ctx, p.SpaceOneID)
+		if err != nil || provider == nil {
+			return management.BusinessAccount{}, management.ErrDenied
+		}
+		accounts, err := s.Management.SpaceOneIDGrants(ctx, p.SpaceOneID, *provider, password)
+		if err != nil {
+			return management.BusinessAccount{}, err
+		}
+		for _, a := range accounts {
+			if a.DatabaseID == database {
+				return a, nil
+			}
+		}
+		return management.BusinessAccount{}, management.ErrDenied
+	}
+	policy, e := s.Management.ResolveAuth(ctx, "DATABASE", database)
+	if e != nil {
+		return management.BusinessAccount{}, e
+	}
+	a, trusted := guard.Business(ctx)
+	if policy.Policy.Mode == "TOKEN" {
+		return management.BusinessAccount{}, fmt.Errorf("共享 Token/API Key 不能用于本人确认，请使用 OAuth、OneID 或业务账号")
+	}
+	if policy.Policy.Mode == "ONEID" {
+		a, e = policy.VerifyBearer(ctx, database, password)
+		if e != nil {
+			return management.BusinessAccount{}, e
+		}
+		trusted = true
+	}
+	if !trusted || policy.Provider.Type != "ENTERPRISE_OAUTH" && policy.Policy.Mode != "ONEID" {
+		if policy.Provider.Type == "DEMO_OAUTH" {
+			a, e = s.Management.AuthenticateBusiness(ctx, database, p.Username, password)
+		} else {
+			a, e = s.Management.VerifyAccount(ctx, policy, database, p.Username, password)
+		}
+		if e != nil {
+			return management.BusinessAccount{}, e
+		}
+	}
+
+	if policy.Local() {
+		d, err := s.Catalog.GetContext(ctx, database)
+		if err != nil {
+			return management.BusinessAccount{}, err
+		}
+		_, err = s.Catalog.BusinessAccount(ctx, d, a.Username)
+		if err != nil {
+			return management.BusinessAccount{}, err
+		}
+	}
+	return a, nil
 }

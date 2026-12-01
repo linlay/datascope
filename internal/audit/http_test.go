@@ -29,8 +29,9 @@ func TestMCPRequestAuditIdentityAndArguments(t *testing.T) {
 		if authenticated {
 			r.Header.Set("Authorization", "secret-value")
 		}
-		handler.ServeHTTP(httptest.NewRecorder(), r)
-		events, err := s.List(t.Context(), "sales", "", 1, 0)
+		requestID := ID()
+		handler.ServeHTTP(httptest.NewRecorder(), r.WithContext(With(r.Context(), Metadata{RequestID: requestID})))
+		events, err := s.List(t.Context(), "sales", requestID, 1, 0)
 		if err != nil || len(events) != 1 {
 			t.Fatalf("missing event: %v %v", events, err)
 		}

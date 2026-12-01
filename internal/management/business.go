@@ -13,6 +13,7 @@ import (
 
 // BusinessAccount is a space identity projected onto a single source grant.
 type BusinessAccount struct {
+	SpaceOneID     string   `json:"-"`
 	ID             int64    `json:"id"`
 	DatabaseID     string   `json:"database_id"`
 	Username       string   `json:"username"`

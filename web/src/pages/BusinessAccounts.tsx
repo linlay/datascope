@@ -5,6 +5,10 @@ import { buildConnectorZip, type ConnectorOption } from '../connectorZip';
 import { useI18n } from '../ui/preferences';
 
 export type SpaceAccount = { id: number; username: string; name: string; active: boolean; revision: number };
+export interface SpaceAuthSettings {
+  space_oneid?: { name: string; issuer: string; audience: string } | null;
+  oneid_choices: { key: string; name: string; profile: string }[];
+}
 type Grant = SpaceAccount & { business_user_id: number; permissions: string[] };
 type Item = { id: string; name: string };
 export function SpaceBusinessAccounts({
@@ -13,6 +17,7 @@ export function SpaceBusinessAccounts({
   sources,
   endpoint,
   options,
+  auth,
   refresh,
 }: {
   org: Item;
@@ -20,6 +25,7 @@ export function SpaceBusinessAccounts({
   sources: Item[];
   endpoint: string;
   options: ConnectorOption[];
+  auth: SpaceAuthSettings;
   refresh: () => Promise<void>;
 }) {
   const t = useI18n();
@@ -99,9 +105,26 @@ export function SpaceBusinessAccounts({
     }
   }
   const [connectorSource, setConnectorSource] = useState('');
+  const [authChoice, setAuthChoice] = useState<string>();
+  const active = auth.space_oneid;
+  const currentChoice = active ? 'current' : 'fallback';
+  const picked = authChoice ?? currentChoice;
+  async function saveSpaceAuth() {
+    const template = auth.oneid_choices?.find(item => item.key === picked);
+    if (picked !== 'fallback' && !template) return;
+    setBusy(true);
+    try {
+      await managementCall('configure_space_oneid', { organization_id: org.id, enabled: !!template, source: template?.key, id: template?.profile });
+      await refresh();
+      setAuthChoice(undefined);
+      setConnectorSource('');
+      setError('');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   const selected = options.find(o => o.source === connectorSource);
-  const downloadable = connectorSource === '' || selected?.published === true;
-  const connectorEndpoint = selected ? endpoint + '/auth/' + selected.profile : endpoint;
+  const downloadable = picked === currentChoice && (!!active || connectorSource === '' || selected?.published === true);
+  const connectorEndpoint = !active && selected ? endpoint + '/auth/' + selected.profile : endpoint;
   const modeLabels = { NONE: '无需认证', ONEID: '企业 OneID（oneid）', TOKEN: 'Token / API Key', OAUTH: 'SSO / MCP OAuth（mcp）', ACCOUNT: 'Token · 账号密码' };
   const loginParams = new URLSearchParams({ space: org.id });
   if (selected?.mode === 'ACCOUNT') loginParams.set('database', selected.source);
@@ -117,7 +140,7 @@ export function SpaceBusinessAccounts({
   }
   function download() {
     try {
-      const { bytes, filename } = buildConnectorZip(org, new URL(connectorEndpoint, window.location.origin), selected);
+      const { bytes, filename } = buildConnectorZip(org, new URL(connectorEndpoint, window.location.origin), active ? {source: org.id, profile: 'space', mode: 'ONEID', provider: active.name, published: true} : selected);
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
       const a = document.createElement('a');
       a.href = url;
@@ -131,18 +154,28 @@ export function SpaceBusinessAccounts({
   return (
     <>
       <Divider>{t('空间 MCP 连接器')}</Divider>
-      <Select aria-label={t('认证方式')} value={connectorSource} onChange={setConnectorSource} style={{ width: '100%' }}
+      <Select aria-label={t('空间鉴权')} value={picked} onChange={setAuthChoice} style={{width:'100%'}}
+        options={[
+          { value:'fallback', label:t('沿用数据源鉴权') },
+          ...(active ? [{value:'current',label:t('当前空间 OneID') + ' · ' + active.name}] : []),
+          ...(auth.oneid_choices ?? []).map(item => ({value:item.key,label:t(item.key.startsWith('global/') ? '复制全局 OneID 配置' : '复制数据源 OneID 配置') + ' · ' + item.name})),
+        ]} />
+      <Button loading={busy} disabled={picked === currentChoice} onClick={() => void saveSpaceAuth()}>{t('保存空间鉴权')}</Button>
+      {active && <Typography.Text>{t('空间 OneID 按平台用户的数据库权限开放已开启 MCP 的本空间数据源。')}</Typography.Text>}
+      {!active && !auth.oneid_choices?.length && <Typography.Text type="secondary">{t('要启用空间 OneID，请先配置全局或本空间数据源的 OneID 提供方。')}</Typography.Text>}
+      {!active && picked === currentChoice && <Select aria-label={t('认证方式')} value={connectorSource} onChange={setConnectorSource} style={{ width: '100%' }}
         options={[{ value: '', label: t('空间个人 Token') }, ...options.map(o => ({
           value: o.source, label: t(modeLabels[o.mode]) + ' · ' + (sources.find(s => s.id === o.source)?.name || o.source),
-        }))]} />
-      {selected && <Space><Switch aria-label={t('通过空间开放此数据源')} checked={selected.published} loading={busy} onChange={v => void publish(v)} />{t('通过空间开放此数据源')}</Space>}
+        }))]} />}
+      {!active && picked === currentChoice && selected && <Space><Switch aria-label={t('通过空间开放此数据源')} checked={selected.published} loading={busy} onChange={v => void publish(v)} />{t('通过空间开放此数据源')}</Space>}
       {downloadable && <Typography.Text copyable>{connectorEndpoint}</Typography.Text>}
       <Space wrap>
         <Button disabled={!downloadable} onClick={download}>{t('下载连接器 ZIP')}</Button>
-        {(downloadable && (!selected || selected.mode === 'ACCOUNT')) && <Button href={'#/business-login?' + loginParams} target="_blank" rel="noreferrer">
+        {(!active && downloadable && (!selected || selected.mode === 'ACCOUNT')) && <Button href={'#/business-login?' + loginParams} target="_blank" rel="noreferrer">
           {t('登录并获取个人 Token')}
         </Button>}
       </Space>
+      {!active && <>
       <Divider>{t('空间业务账号')}</Divider>
       <Select
         placeholder={t('选择业务账号')}
@@ -201,6 +234,7 @@ export function SpaceBusinessAccounts({
           )}
         </>
       )}
+      </>}
       {error && <Alert type="error" title={error} />}
       <Modal
         open={editing !== undefined}

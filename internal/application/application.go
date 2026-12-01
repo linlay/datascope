@@ -216,6 +216,8 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			}
 		}
 		return nil, s.Management.SaveSourceGrant(ctx, o.ID, a, int64(in.Revision))
+	case "configure_space_oneid":
+		return nil, s.configureSpaceOneID(ctx, u, in)
 	case "publish_space_auth":
 		o, err := s.Management.Organization(ctx, in.OrganizationID)
 		if err != nil || (!u.SystemAdmin && o.Owner != u.ID) || in.Enabled == nil {

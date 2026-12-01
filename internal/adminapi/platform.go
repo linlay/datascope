@@ -58,6 +58,17 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+			if action == "login-info" || action == "token" {
+				configured, err := m.SpaceOneID(ctx, org)
+				if err != nil {
+					http.Error(w, "无法读取空间认证配置", 503)
+					return
+				}
+				if configured != nil {
+					writeJSON(w, 400, map[string]string{"error": "此空间使用企业 OneID，请使用 OneID 连接器"})
+					return
+				}
+			}
 			if action == "login-info" && r.Method == "GET" {
 				o, err := m.Organization(ctx, org)
 				if err != nil {

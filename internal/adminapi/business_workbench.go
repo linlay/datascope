@@ -64,6 +64,15 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 		resource = strings.TrimRight(app.MCPBase, "/") + "/spaces/" + org
 		p.Policy.Mode = "ACCOUNT"
 		p.Provider.Type = "BUSINESS_ACCOUNT"
+		provider, e := app.Management.SpaceOneID(r.Context(), org)
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		if provider != nil {
+			p.Provider = *provider
+			p.Policy.Mode = "ONEID"
+		}
 	}
 	base := strings.TrimSuffix(app.ManagementMCPURL, "/mcp/admin")
 	issuer := d.AuthorizationIssuer(base)
@@ -160,6 +169,10 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 	var body []byte
 	switch in.Operation {
 	case "account_token":
+		if p.Policy.Mode != "ACCOUNT" {
+			platformError(w, management.ErrDenied)
+			return
+		}
 		if spaceLocal {
 			token, err := app.Management.SpaceLogin(ctx, org, in.Username, in.Password, 3600)
 			if err != nil {
@@ -167,10 +180,6 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 				return
 			}
 			writeJSON(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600})
-			return
-		}
-		if p.Policy.Mode != "ACCOUNT" {
-			platformError(w, management.ErrDenied)
 			return
 		}
 		endpoint = base + "/auth/databases/" + url.PathEscape(id) + "/token"

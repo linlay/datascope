@@ -68,7 +68,9 @@ func ActionConfirmationHandler(app *application.Service) http.Handler {
 			data["Token"] = token
 			data["Username"] = username
 			rec, err := app.Management.ActionToken(ctx, token)
-			if err == nil {
+			if out.SpaceOneID {
+				data["OneID"] = true
+			} else if err == nil {
 				policy, err := app.Management.ResolveAuth(ctx, "DATABASE", rec.DatabaseID)
 				if err == nil && policy.Policy.Mode == "ONEID" {
 					data["OneID"] = true

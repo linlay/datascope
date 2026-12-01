@@ -109,6 +109,11 @@ func (s *Store) AuthConfig(ctx context.Context) (AuthConfig, error) {
 	return s.authConfig(ctx, true)
 }
 
+func (s *Store) GlobalAuthProviders(ctx context.Context) ([]AuthProvider, error) {
+	cfg, err := s.authConfig(ctx, false)
+	return cfg.Providers, err
+}
+
 func (s *Store) authConfig(ctx context.Context, includeDatabaseBindings bool) (AuthConfig, error) {
 	if err := s.recoverPending(ctx); err != nil {
 		return AuthConfig{}, err

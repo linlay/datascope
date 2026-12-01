@@ -276,3 +276,42 @@ func TestOneIDAndSharedTokenActionConfirmation(t *testing.T) {
 		t.Fatal("shared key substituted for personal confirmation")
 	}
 }
+
+func TestSpaceOneIDActionConfirmationRechecksDatabaseGrant(t *testing.T) {
+	f, _ := setupAction(t, true)
+	provider, sign := oneIDFixture(t)
+	const org = management.LegacyOrganization
+	must(t, f.m.SaveSpaceOneID(f.ctx, org, &provider))
+	_, err := f.m.DB.Exec("INSERT INTO PLATFORM_OIDC_IDENTITY(ISSUER_,SUBJECT_,USER_ID_,AUTO_CREATED_) VALUES(?,?,?,0)", provider.Issuer, "stable-employee", f.reader.ID)
+	must(t, err)
+	grant, err := f.m.Grant(f.ctx, f.reader.ID, "default")
+	must(t, err)
+	grant.Permissions = []string{"action.execute"}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, grant))
+	token := sign(nil, "RS256")
+	accounts, err := f.m.SpaceOneIDGrants(f.ctx, org, provider, token)
+	must(t, err)
+	if len(accounts) != 1 {
+		t.Fatalf("expected one action source, got %d", len(accounts))
+	}
+	preview, err := f.app.InvokeAction(guard.WithBusiness(f.ctx, accounts[0]), "default", "rename_item", "space-confirm", map[string]any{"id": 1, "name": "space update"})
+	must(t, err)
+	if !preview.SpaceOneID || preview.Status != "confirm_required" {
+		t.Fatal("wrong confirmation method")
+	}
+	if _, err = f.app.ConfirmAction(f.ctx, preview.ConfirmationToken, sign(map[string]any{"sub": "other"}, "RS256")); err == nil {
+		t.Fatal("incorrect subject accepted")
+	}
+	grant.Permissions = []string{"action.write"}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, grant))
+	if _, err = f.app.ConfirmAction(f.ctx, preview.ConfirmationToken, token); err == nil {
+		t.Fatal("revoked execution permission accepted")
+	}
+	grant.Permissions = []string{"action.execute"}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, grant))
+	confirmed, err := f.app.ConfirmAction(f.ctx, preview.ConfirmationToken, token)
+	must(t, err)
+	if confirmed.Status != "done" {
+		t.Fatal(confirmed.Status)
+	}
+}

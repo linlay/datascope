@@ -30,6 +30,61 @@ func (s *Service) selfServiceInput(in *Input) error {
 	in.Database = &clean
 	return nil
 }
+
+type spaceProviderChoice struct {
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Profile  string `json:"profile"`
+	provider management.AuthProvider
+}
+
+func (s *Service) spaceOneIDChoices(ctx context.Context, sources []management.OrganizationSource) ([]spaceProviderChoice, error) {
+	providers, err := s.Management.GlobalAuthProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	choices := []spaceProviderChoice{}
+	add := func(key, name string, p management.ResolvedAuth) {
+		if p.Policy.Mode == "ONEID" && p.Provider.Type == "ONEID" && p.Provider.Enabled {
+			choices = append(choices, spaceProviderChoice{key, name, p.SpaceProfile(""), p.Provider})
+		}
+	}
+	for _, p := range providers {
+		add("global/"+p.ID, p.Name, management.ResolvedAuth{Policy: management.AuthPolicy{Mode: "ONEID"}, Provider: p})
+	}
+	for _, src := range sources {
+		p, e := s.Management.ResolveAuth(ctx, "DATABASE", src.ID)
+		if e == nil {
+			add("database/"+src.ID, src.Name, p)
+		}
+	}
+	return choices, nil
+}
+
+func (s *Service) configureSpaceOneID(ctx context.Context, u management.User, in Input) error {
+	org, err := s.Management.Organization(ctx, in.OrganizationID)
+	if err != nil || (!u.SystemAdmin && org.Owner != u.ID) || in.Enabled == nil {
+		return management.ErrDenied
+	}
+	if !*in.Enabled {
+		return s.Management.SaveSpaceOneID(ctx, org.ID, nil)
+	}
+	sources, err := s.Management.OrganizationSources(ctx, org.ID)
+	if err != nil {
+		return err
+	}
+	choices, err := s.spaceOneIDChoices(ctx, sources)
+	if err != nil {
+		return err
+	}
+	for _, choice := range choices {
+		if choice.Key == in.Source && choice.Profile == in.ID {
+			return s.Management.SaveSpaceOneID(ctx, org.ID, &choice.provider)
+		}
+	}
+	return management.ErrDenied
+}
+
 func (s *Service) organizationSettings(ctx context.Context, u management.User, id string) (any, error) {
 	o, err := s.Management.Organization(ctx, id)
 	if err != nil {
@@ -79,7 +134,15 @@ func (s *Service) organizationSettings(ctx context.Context, u management.User, i
 		key := p.SpaceProfile(src.ID)
 		options = append(options, option{src.ID, key, p.Policy.Mode, p.Provider.Name, p.Provider.HeaderName, p.MatchesSpacePublication(src.ID, published[src.ID], key)})
 	}
-	return map[string]any{"connector_options": options, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
+	spaceProvider, err := s.Management.SpaceOneID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	choices, err := s.spaceOneIDChoices(ctx, sources)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"space_oneid": spaceProvider, "oneid_choices": choices, "connector_options": options, "business_accounts": accounts, "mcp_endpoint": strings.TrimRight(s.MCPBase, "/") + "/spaces/" + id, "members": members, "sources": sources, "permissions": permissions}, nil
 }
 
 var probeSlots = make(chan struct{}, 8)
