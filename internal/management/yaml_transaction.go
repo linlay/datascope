@@ -171,7 +171,7 @@ func (s *Store) applyChange(ctx context.Context, change configurationChange) err
 				if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO PERSONAL_WORKBOOK(ID_,ORG_,TITLE_,UPDATED_,CONTENT_) VALUES(?,?,?,CURRENT_TIMESTAMP,?)", book, reg.Organization, r.Name, reg.Workbook); err != nil {
 					return err
 				}
-				if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_) VALUES(?,?,?,?)", r.ID, book, reg.WorkbookPath, string(sheets)); err != nil {
+				if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,DELIMITED_) VALUES(?,?,?,?,?)", r.ID, book, reg.WorkbookPath, string(sheets), reg.DelimitedWorkbook); err != nil {
 					return err
 				}
 			}
@@ -228,6 +228,6 @@ func InsertSourceWorkbook(ctx context.Context, tx *sql.Tx, source, org, id, path
 	if _, err = tx.ExecContext(ctx, "INSERT INTO PERSONAL_WORKBOOK(ID_,ORG_,TITLE_,UPDATED_,CONTENT_) VALUES(?,?,?,CURRENT_TIMESTAMP,?) ON CONFLICT(ID_) DO NOTHING", id, org, b.Title, b.Content); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,PREFIX_) VALUES(?,?,?,?,?) ON CONFLICT(BOOK_) DO NOTHING", source, id, path, string(sheets), b.Prefix)
+	_, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,PREFIX_,DELIMITED_) VALUES(?,?,?,?,?,?) ON CONFLICT(BOOK_) DO NOTHING", source, id, path, string(sheets), b.Prefix, b.Delimited)
 	return err
 }

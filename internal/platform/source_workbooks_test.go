@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"database/sql"
 	"datascope-server/internal/application"
+	"encoding/csv"
 	"encoding/json"
 	"github.com/xuri/excelize/v2"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +24,19 @@ func TestSourceWorkbookCollection(t *testing.T) {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
 		for _, file := range files {
+			if strings.HasSuffix(strings.ToLower(file.title), ".csv") || strings.HasSuffix(strings.ToLower(file.title), ".tsv") {
+				part, err := form.CreateFormFile("files", file.title)
+				must(t, err)
+				writer := csv.NewWriter(part)
+				if strings.HasSuffix(strings.ToLower(file.title), ".tsv") {
+					writer.Comma = '\t'
+				}
+				must(t, writer.Write([]string{file.col}))
+				must(t, writer.Write([]string{file.value}))
+				writer.Flush()
+				must(t, writer.Error())
+				continue
+			}
 			b := excelize.NewFile()
 			must(t, b.SetCellValue("Sheet1", "A1", file.col))
 			must(t, b.SetCellValue("Sheet1", "A2", file.value))
@@ -45,13 +60,14 @@ func TestSourceWorkbookCollection(t *testing.T) {
 		return data
 	}
 	a, b := upload{"orders.xlsx", "id", "1"}, upload{"customers.xlsx", "id", "1"}
+	c, d := upload{"codes.CSV", "id", "001"}, upload{"notes.tsv", "id", "=1+1"}
 	var preview []struct{ Tables []string }
-	must(t, json.Unmarshal(send("POST", "/api/databases/import?name=Collection&preview=1", 200, a, b), &preview))
-	if len(preview) != 2 || preview[0].Tables[0] != "orders__Sheet1" {
+	must(t, json.Unmarshal(send("POST", "/api/databases/import?name=Collection&preview=1", 200, a, b, c, d), &preview))
+	if len(preview) != 4 || preview[0].Tables[0] != "orders__Sheet1" || preview[2].Tables[0] != "codes__data" {
 		t.Fatalf("unexpected preview: %#v", preview)
 	}
 	var source application.DatabaseView
-	must(t, json.Unmarshal(send("POST", "/api/databases/import?name=Collection", 200, a, b), &source))
+	must(t, json.Unmarshal(send("POST", "/api/databases/import?name=Collection", 200, a, b, c, d), &source))
 	base := "/api/databases/" + source.ID + "/workbooks"
 	code, data := request(t, client, "GET", srv.URL+base, nil)
 	var books []struct {
@@ -59,7 +75,7 @@ func TestSourceWorkbookCollection(t *testing.T) {
 		Tables    []string
 	}
 	must(t, json.Unmarshal(data, &books))
-	if code != 200 || len(books) != 2 || books[1].Tables[0] != "customers__Sheet1" {
+	if code != 200 || len(books) != 4 || books[1].Tables[0] != "customers__Sheet1" {
 		t.Fatalf("list %d %s", code, data)
 	}
 	db, err := sql.Open("sqlite", source.Path)
@@ -74,6 +90,8 @@ func TestSourceWorkbookCollection(t *testing.T) {
 		}
 	}
 	check(db, "SELECT orders__Sheet1.id FROM orders__Sheet1 JOIN customers__Sheet1 USING(id)", "1")
+	check(db, "SELECT id FROM codes__data", "001")
+	check(db, "SELECT id FROM notes__data", "=1+1")
 	code, data = request(t, client, "GET", srv.URL+"/api/databases/"+source.ID+"/tables/customers__Sheet1/rows", nil)
 	if code != 200 || !bytes.Contains(data, []byte(`"id":"1"`)) {
 		t.Fatalf("browse %d %s", code, data)
@@ -83,6 +101,19 @@ func TestSourceWorkbookCollection(t *testing.T) {
 	check(db, "SELECT a.id||b.id FROM orders__Sheet1 a,customers__Sheet1 b", "12")
 	send("POST", base, 400, upload{"extra.xlsx", "id", "3"}, a)
 	check(db, "SELECT count(*) FROM sqlite_master WHERE name='extra__Sheet1'", "0")
+	// Text formats can replace a single XLSX sheet without changing its SQL name.
+	send("PUT", base+"/"+books[1].ID, 200, upload{"renamed.csv", "id", "003"})
+	send("PUT", base+"/"+books[1].ID, 400, upload{"bad.tsv", "changed", "4"})
+	check(db, "SELECT id FROM customers__Sheet1", "003")
+	send("PUT", base+"/"+books[2].ID, 200, upload{"replacement.tsv", "id", "004"})
+	check(db, "SELECT id FROM codes__data", "004")
+	send("PUT", base+"/"+books[2].ID, 400, c, d)
+	send("POST", base, 400, upload{"invalid.csv", "id", "\xff"})
+	send("POST", base, 400, upload{"extra.csv", "id", "3"}, a)
+	check(db, "SELECT count(*) FROM sqlite_master WHERE name='extra__data'", "0")
+	send("POST", base, 200, upload{"added.csv", "id", "005"}, upload{"other.tsv", "id", "006"})
+	check(db, "SELECT id FROM added__data", "005")
+	check(db, "SELECT id FROM other__data", "006")
 	// The legacy raw upload uses the worksheet name directly. Its SQL view must
 	// still resolve after append and after replacing its original workbook.
 	old := excelize.NewFile()

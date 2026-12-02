@@ -24,10 +24,11 @@ type Organization struct {
 	OwnerUsername string `json:"owner_username,omitempty"`
 }
 type ImportedWorkbook struct {
-	Title   string
-	Prefix  string
-	Content []byte
-	Sheets  []string
+	Delimited bool
+	Title     string
+	Prefix    string
+	Content   []byte
+	Sheets    []string
 }
 
 func WithImportedWorkbooks(ctx context.Context, path string, books []ImportedWorkbook) context.Context {
@@ -103,6 +104,29 @@ func (s *Store) initOrganizations() error {
 	if err != nil {
 		return err
 	}
+	if err := s.migrateSourceWorkbookCollection(); err != nil {
+		return err
+	}
+	var hasDelimited bool
+	if err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('SOURCE_WORKBOOK') WHERE name='DELIMITED_')").Scan(&hasDelimited); err != nil {
+		return err
+	}
+	if !hasDelimited {
+		tx, err := s.DB.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err = tx.Exec(`ALTER TABLE SOURCE_WORKBOOK ADD COLUMN DELIMITED_ INTEGER NOT NULL DEFAULT 0;
+UPDATE SOURCE_WORKBOOK SET DELIMITED_=1 WHERE BOOK_ LIKE 'source-delimited-%'`); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	return err
+}
+
+func (s *Store) migrateSourceWorkbookCollection() error {
 	var legacy bool
 	if err := s.DB.QueryRow("SELECT pk=1 FROM pragma_table_info('SOURCE_WORKBOOK') WHERE name='SOURCE_'").Scan(&legacy); err != nil || !legacy {
 		return err

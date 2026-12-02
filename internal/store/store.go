@@ -570,8 +570,8 @@ func (s *Store) sourceDescribe(ctx context.Context, table string) (*TableSchema,
 	}
 	out := &TableSchema{Name: table, Columns: []Column{}, Indexes: []string{}}
 	err := s.db.QueryRowContext(ctx,
-		`SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ? AND name NOT LIKE 'sqlite_%'`,
-		table).Scan(&out.DDL)
+		`SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE AND name NOT LIKE 'sqlite_%'`,
+		table).Scan(&out.Name, &out.DDL)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrTableNotFound, table)
 	}
@@ -579,6 +579,9 @@ func (s *Store) sourceDescribe(ctx context.Context, table string) (*TableSchema,
 		return nil, err
 	}
 
+	// SQLite identifiers are case-insensitive; use the stored spelling for
+	// annotations and metadata after resolving a normalized policy table name.
+	table = out.Name
 	comments := map[string]string{}
 	rows, err := s.db.QueryContext(ctx, `SELECT column_name, comment_zh FROM schema_comments WHERE table_name = ?`, table)
 	if err != nil {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Select, Space } from 'antd';
-import { databases, uploadWorkbooks, type SourceWorkbook, uploadFileTypes, uploadFormat, type Database } from '../api';
+import { databases, uploadWorkbooks, isWorkbookFile, validateWorkbookFiles, type SourceWorkbook, uploadFileTypes, uploadFormat, type Database } from '../api';
 import { useI18n } from '../ui/preferences';
 import { ConnectionFields } from './ConnectionFields';
 import { isMySQLDriver } from './connectionURL';
@@ -63,7 +63,7 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
    const source = mode === 'clone' ? sources.find(db => db.id === values.source_database_id) : undefined;
    let db: Database;
    const files: File[] = values.file || [];
-   if (upload && files.length && uploadFormat(files[0].name) === 'xlsx') {
+   if (upload && files.length && (files.length > 1 || uploadFormat(files[0].name) === 'xlsx')) {
     const params = new URLSearchParams({name: values.name.trim(), organization_id: organization.id, request_id: request});
     const path = '/api/databases/import?' + params;
     if (files.length > 1 && !preview) { setPreview(await uploadWorkbooks<SourceWorkbook[]>(path+'&preview=1', files)); return; }
@@ -98,10 +98,13 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
     <Form.Item name="name" label={<span className="configuration-label-text">{t('显示名称')}</span>} rules={[{ required: true, whitespace: true }]}><Input placeholder={t('例如：业务数据库')} /></Form.Item>
     <Form.Item name="sourceMode" label={<span className="configuration-label-text">{t('创建方式')}</span>}><Select options={[{ value: 'connection', label: t('配置数据库连接') }, { value: 'upload', label: t('上传文件') }]} /></Form.Item>
     {upload ? <Form.Item name="file" label={<span className="configuration-label-text">{t('数据文件')}</span>} preserve={false}
-     extra={t('可多选 Excel 工作簿。')+t('支持 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 和 SQLite，最大 20 MiB。CSV、TSV 可生成可编辑工作簿；XLSX 按可见工作表导入。')}
+     extra={t('XLSX、CSV、TSV 可混合多选。')+t('支持 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 和 SQLite，最大 20 MiB。CSV、TSV 可生成可编辑工作簿；XLSX 按可见工作表导入。')}
      getValueProps={() => ({})} getValueFromEvent={event => Array.from(event.target.files || [])}
      rules={[{ required: true, message: t('请选择文件') }, { validator: async (_, files: File[] = []) => {
-      if (files.length>1 && files.some(file=>uploadFormat(file.name)!=='xlsx')) throw new Error(t('多选仅支持 XLSX'));
+      if (files.length>1) {
+       if (files.some(file=>!isWorkbookFile(file.name))) throw new Error(t('多选仅支持 XLSX、CSV、TSV'));
+       try { validateWorkbookFiles(files); } catch (e) { throw new Error(t((e as Error).message)); }
+      }
       for (const file of files) {
        if (!uploadFormat(file.name)) throw new Error(t('请选择支持的数据文件'));
        if (file.size > 20 * 1024 * 1024) throw new Error(t('文件不能超过 20 MiB'));

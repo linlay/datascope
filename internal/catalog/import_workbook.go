@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -18,11 +19,64 @@ import (
 )
 
 func ImportNamedWorkbook(ctx context.Context, tx *sql.Tx, schema string, b management.ImportedWorkbook) ([]string, error) {
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(b.Content), schema, b.Prefix, false)
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(b.Content), schema, b.Prefix, b.Delimited)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Title, err)
 	}
 	return names, nil
+}
+
+// NormalizeDelimitedWorkbook reuses the strict text importer before generating
+// the editable XLSX representation used by source workbooks.
+func NormalizeDelimitedWorkbook(ctx context.Context, content []byte, format string) ([]byte, error) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if err := importDelimited(ctx, db, bufio.NewReader(bytes.NewReader(content)), format); err != nil {
+		return nil, err
+	}
+	data, err := delimitedWorkbook(ctx, db)
+	if err == nil && data == nil {
+		err = errors.New("文件超出可编辑工作簿限制，无法追加或替换")
+	}
+	return data, err
+}
+
+// SyncUploadedWorkbook maps a single text table to the existing worksheet so
+// replacing a file does not rename its SQL table or discard its policies.
+func SyncUploadedWorkbook(ctx context.Context, tx *sql.Tx, id string, b management.ImportedWorkbook) ([]byte, error) {
+	if b.Delimited {
+		var previous, prefix string
+		if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix); err != nil {
+			return nil, err
+		}
+		var owned []string
+		if err := json.Unmarshal([]byte(previous), &owned); err != nil {
+			return nil, err
+		}
+		if len(owned) != 1 {
+			return nil, errors.New("CSV、TSV 只能替换单工作表工作簿")
+		}
+		book, err := excelize.OpenReader(bytes.NewReader(b.Content))
+		if err != nil {
+			return nil, err
+		}
+		defer book.Close()
+		if err = book.SetSheetName("data", strings.TrimPrefix(owned[0], prefix)); err != nil {
+			return nil, err
+		}
+		buf, err := book.WriteToBuffer()
+		if err != nil {
+			return nil, err
+		}
+		b.Content = buf.Bytes()
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE main.SOURCE_WORKBOOK SET DELIMITED_=? WHERE BOOK_=?", b.Delimited, id); err != nil {
+		return nil, err
+	}
+	return b.Content, SyncWorkbook(ctx, tx, id, b.Content)
 }
 
 func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, prefix string, delimited bool) ([]string, error) {
@@ -44,7 +98,7 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, pref
 		if err != nil {
 			return nil, err
 		}
-		imported, err := importSheet(ctx, tx, schema, prefix+name, rows, delimited && name == "data")
+		imported, err := importSheet(ctx, tx, schema, prefix+name, rows, delimited)
 		closeErr := rows.Close()
 		if err != nil {
 			return nil, fmt.Errorf("工作表 %q：%w", name, err)
@@ -115,7 +169,8 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 // projected. In that case queries keep the last complete set of tables.
 func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error {
 	var previous, prefix string
-	if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix); err != nil {
+	var delimited bool
+	if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_,DELIMITED_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix, &delimited); err != nil {
 		return err
 	}
 	var owned []string
@@ -125,7 +180,7 @@ func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT sync_sheets"); err != nil {
 		return err
 	}
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, strings.HasPrefix(id, "source-delimited-"))
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, delimited)
 	if err == nil {
 		err = publishSheets(ctx, tx, owned, names)
 	}

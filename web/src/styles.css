@@ -726,3 +726,28 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
 .personal-spacer {flex:1}
 .personal-file-list {width:min(1100px,100%);margin:30px auto;padding:0 16px}
 .personal-sheet-host {width:100%;border:0;height:calc(100dvh - 120px);min-height:360px}
+.workbook-drop-host {position:relative;min-height:360px;isolation:isolate}
+.workbook-drop-mask {position:absolute;inset:0;z-index:20;background:rgba(30,45,60,.12);display:flex;align-items:flex-start;justify-content:center;padding:clamp(24px,8vh,96px) 16px;box-sizing:border-box}
+.workbook-drop-panel {position:sticky;top:32px;width:min(800px,100%);padding:18px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.96);color:#1f2329;box-shadow:0 12px 40px rgba(0,0,0,.16)}
+.workbook-drop-heading {display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.workbook-drop-heading span,.workbook-drop-target small {color:var(--muted);font-size:12px}
+.workbook-drop-targets {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.workbook-drop-target {display:flex;align-items:center;gap:16px;padding:18px;min-width:0;border:2px dashed #91caff;border-radius:12px;background:rgba(0,122,255,.05)}
+.workbook-drop-target>.anticon {font-size:30px;color:#007aff;flex-shrink:0}
+.workbook-drop-target>div {min-width:0}
+.workbook-drop-target strong {display:block;margin-bottom:6px}
+.workbook-drop-target small {display:block}
+.workbook-drop-filename {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;margin-bottom:6px}
+.workbook-drop-target.replace {border-color:#ffd591;background:rgba(250,173,20,.06)}
+.workbook-drop-target.replace>.anticon {color:#d48806}
+.workbook-drop-target.is-over {border-style:solid;border-color:#007aff;background:rgba(0,122,255,.15);box-shadow:0 0 0 3px rgba(0,122,255,.12)}
+.workbook-drop-target.replace.is-over {border-color:#d48806;background:rgba(250,173,20,.16);box-shadow:0 0 0 3px rgba(250,173,20,.12)}
+.workbook-drop-target.is-disabled {opacity:.45}
+:root[data-theme='dark'] .workbook-drop-panel {background:rgba(33,40,47,.97);color:#f0f0f0}
+:root[data-theme='dark'] .workbook-drop-mask {background:rgba(0,0,0,.25)}
+@media(max-width:640px) {
+ .workbook-drop-targets {grid-template-columns:1fr}
+ .workbook-drop-heading {align-items:flex-start;flex-direction:column;gap:4px}
+ .workbook-drop-panel {padding:12px}
+ .workbook-drop-target {padding:12px}
+}

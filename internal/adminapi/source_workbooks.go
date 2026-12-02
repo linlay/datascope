@@ -36,8 +36,9 @@ func readWorkbookUploads(w http.ResponseWriter, r *http.Request) ([]management.I
 		title := part.FileName()
 		ext := filepath.Ext(title)
 		stem := strings.TrimSpace(strings.TrimSuffix(title, ext))
-		if part.FormName() != "files" || !strings.EqualFold(ext, ".xlsx") || stem == "" {
-			return nil, errors.New("请选择 .xlsx 工作簿")
+		format := strings.ToLower(strings.TrimPrefix(ext, "."))
+		if part.FormName() != "files" || !catalog.WorkbookImportFormat(format) || stem == "" {
+			return nil, errors.New("请选择 XLSX、CSV 或 TSV 文件")
 		}
 		data, err := io.ReadAll(io.LimitReader(part, catalog.MaxImportFileBytes+1))
 		if err != nil {
@@ -50,7 +51,14 @@ func readWorkbookUploads(w http.ResponseWriter, r *http.Request) ([]management.I
 		if total > 80<<20 || len(books) >= 32 {
 			return nil, errors.New("每批最多 32 个工作簿，共 80 MiB")
 		}
-		books = append(books, management.ImportedWorkbook{Title: title, Prefix: stem + "__", Content: data})
+		delimited := format != "xlsx"
+		if delimited {
+			data, err = catalog.NormalizeDelimitedWorkbook(r.Context(), data, format)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", title, err)
+			}
+		}
+		books = append(books, management.ImportedWorkbook{Title: title, Prefix: stem + "__", Content: data, Delimited: delimited})
 	}
 	if len(books) == 0 {
 		return nil, errors.New("请选择文件")
@@ -167,8 +175,8 @@ func changeWorkbooks(ctx context.Context, m *management.Store, source, id string
 		if len(books) != 1 {
 			return errors.New("请选择一个替换工作簿")
 		}
-		data := books[0].Content
-		if err = catalog.SyncWorkbook(ctx, tx, id, data); err != nil {
+		data, err := catalog.SyncUploadedWorkbook(ctx, tx, id, books[0])
+		if err != nil {
 			return err
 		}
 		var problem string

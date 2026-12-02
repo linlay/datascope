@@ -361,9 +361,17 @@ export interface AuditResult {items:AuditEvent[];total:number;limit:number;offse
 
 // Global platform endpoints must never be rewritten into a selected database path.
 export interface SourceWorkbook { id: string; prefix: string; title: string; tables: string[]; revision: number; sync_error?: string }
-export function uploadWorkbooks<T>(path: string, files: File[], method = 'POST') {
+export const workbookFileTypes = '.xlsx,.csv,.tsv';
+export const isWorkbookFile = (name: string) => ['xlsx', 'csv', 'tsv'].includes(uploadFormat(name) || '');
+export function validateWorkbookFiles(files: File[], replace = false) {
+ if (!files.length) throw new Error('请选择文件');
+ if (replace && files.length !== 1) throw new Error('替换时请选择一个文件');
  if (files.length > 32 || files.reduce((sum,file)=>sum+file.size,0) > 80 * 1024 * 1024) throw new Error('每批最多 32 个工作簿，共 80 MiB');
- if (files.some(file=>uploadFormat(file.name)!=='xlsx' || file.size>20*1024*1024)) throw new Error('请选择不超过 20 MiB 的 .xlsx 文件');
+ if (files.some(file=>!isWorkbookFile(file.name))) throw new Error('请选择 XLSX、CSV 或 TSV 文件');
+ if (files.some(file=>file.size>20*1024*1024)) throw new Error('文件不能超过 20 MiB');
+}
+export function uploadWorkbooks<T>(path: string, files: File[], method = 'POST') {
+ validateWorkbookFiles(files, method === 'PUT');
  const body = new FormData();
  for (const file of files) body.append('files', file);
  return platformRequest<T>(path, {method, body});
