@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type responseStatus struct {
@@ -52,7 +53,7 @@ func HTTPHandler(s *Store, source string, next http.Handler) http.Handler {
 		var raw []byte
 		var largeManagementRequest bool
 		// File imports stream directly to the handler that enforces the upload limit.
-		fileImport := source == "web" && r.URL.Path == "/api/databases/import"
+		fileImport := source == "web" && webFileImport(r.URL.Path)
 		if !fileImport {
 			var e error
 			raw, e = io.ReadAll(io.LimitReader(r.Body, 1048577))
@@ -121,6 +122,18 @@ func HTTPHandler(s *Store, source string, next http.Handler) http.Handler {
 			return
 		}
 	})
+}
+
+func webFileImport(path string) bool {
+	if path == "/api/databases/import" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, "/api/databases/")
+	if !ok {
+		return false
+	}
+	database, endpoint, ok := strings.Cut(rest, "/")
+	return ok && database != "" && endpoint == "workbooks"
 }
 
 // Preserve scalar routing and query options. Dynamic payloads may contain

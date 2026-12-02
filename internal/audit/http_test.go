@@ -1,13 +1,69 @@
 package audit
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestHTTPAuditStreamsWorkbookUploads(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "audit.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	payload := bytes.Repeat([]byte("private-upload-content\n"), 100000)
+	for _, tc := range []struct {
+		source, path string
+		want         int
+	}{
+		{"web", "/api/databases/import?preview=1", 200},
+		{"web", "/api/databases/db_test/workbooks?preview=1", 200},
+		{"web", "/api/databases/db_test/workbooks", 200},
+		{"web", "/api/databases/db_test/workbooks/other", 413},
+		{"web", "/api/databases/db_test/query", 413},
+		{"database-mcp", "/api/databases/db_test/workbooks", 413},
+	} {
+		t.Run(tc.source+tc.path, func(t *testing.T) {
+			requestID := ID()
+			body := bytes.NewReader(payload)
+			called := false
+			handler := HTTPHandler(s, tc.source, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				if body.Len() != len(payload) {
+					t.Fatal("audit read upload content before the upload handler")
+				}
+				got, err := io.ReadAll(r.Body)
+				if err != nil || !bytes.Equal(got, payload) {
+					t.Fatalf("upload content changed: %v", err)
+				}
+				w.WriteHeader(200)
+			}))
+			r := httptest.NewRequest("POST", tc.path, body)
+			r.Header.Set("Content-Type", "multipart/form-data; boundary=test")
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, r.WithContext(With(r.Context(), Metadata{RequestID: requestID})))
+			if response.Code != tc.want || called != (tc.want == 200) {
+				t.Fatalf("status %d, handler called %v; want %d", response.Code, called, tc.want)
+			}
+			if called {
+				events, err := s.List(t.Context(), "", requestID, 1, 0)
+				if err != nil || len(events) != 1 || events[0].Status != "success" {
+					t.Fatalf("missing upload audit: %+v, %v", events, err)
+				}
+				raw, _ := json.Marshal(events[0])
+				if strings.Contains(string(raw), "private-upload-content") {
+					t.Fatal("file content leaked into audit")
+				}
+			}
+		})
+	}
+}
 
 func TestMCPRequestAuditIdentityAndArguments(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "audit.sqlite"))

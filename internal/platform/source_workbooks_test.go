@@ -8,11 +8,81 @@ import (
 	"encoding/json"
 	"github.com/xuri/excelize/v2"
 	"io"
+	"math/rand/v2"
 	"mime/multipart"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+func TestLargeSourceWorkbookUpload(t *testing.T) {
+	f := setup(t)
+	srv := api(t, f)
+	client := login(t, srv.URL, "admin", "admin-test-password")
+	res, err := client.Post(srv.URL+"/api/databases/import?name=LargeUpload&format=csv", "application/octet-stream", strings.NewReader("id\n1\n"))
+	must(t, err)
+	var source application.DatabaseView
+	must(t, json.NewDecoder(res.Body).Decode(&source))
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("create source: %d", res.StatusCode)
+	}
+	book := excelize.NewFile()
+	defer book.Close()
+	must(t, book.SetCellStr("Sheet1", "A1", "content"))
+	random := rand.New(rand.NewPCG(1, 2))
+	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/"
+	for row := 2; row <= 129; row++ {
+		cell, err := excelize.CoordinatesToCellName(1, row)
+		must(t, err)
+		value := make([]byte, 16384)
+		for i := range value {
+			value[i] = alphabet[random.IntN(len(alphabet))]
+		}
+		must(t, book.SetCellStr("Sheet1", cell, string(value)))
+	}
+	content, err := book.WriteToBuffer()
+	must(t, err)
+	if content.Len() <= 1<<20 {
+		t.Fatal("regression workbook must exceed the ordinary audit request limit")
+	}
+	base := "/api/databases/" + source.ID + "/workbooks"
+	for _, path := range []string{base + "?preview=1", base} {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		part, err := form.CreateFormFile("files", "large.xlsx")
+		must(t, err)
+		_, err = part.Write(content.Bytes())
+		must(t, err)
+		must(t, form.Close())
+		res, err := client.Post(srv.URL+path, form.FormDataContentType(), &body)
+		must(t, err)
+		response, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		must(t, err)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, res.StatusCode, response)
+		}
+		_, listed := request(t, client, "GET", srv.URL+base, nil)
+		var books []struct{ ID string }
+		must(t, json.Unmarshal(listed, &books))
+		want := 1
+		if path == base {
+			want = 2
+		}
+		if len(books) != want {
+			t.Fatalf("%s: got %d workbooks, want %d", path, len(books), want)
+		}
+	}
+	db, err := sql.Open("sqlite", source.Path)
+	must(t, err)
+	defer db.Close()
+	var count int
+	must(t, db.QueryRow("SELECT count(*) FROM large__Sheet1 WHERE length(content)=16384").Scan(&count))
+	if count != 128 {
+		t.Fatalf("large upload rows: %d", count)
+	}
+}
 
 func TestSourceWorkbookCollection(t *testing.T) {
 	f := setup(t)
