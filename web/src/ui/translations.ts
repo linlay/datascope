@@ -1,5 +1,16 @@
 // Interface copy only. Database content, SQL and user-authored text remain unchanged.
 export const english: Record<string,string> = {
+ "确认导入结构": "Review import structure",
+ "确认导入": "Import",
+ "预览并编辑导入结构": "Preview and edit import structure",
+ "英文名称自动规范化，其他名称使用编号兜底。可修改 SQL 表名、列名及类型，原文件名称保持不变。字段默认 TEXT；其他类型会严格校验，空值转为 NULL。": "English names are normalized; other names use numbered fallbacks. Edit SQL table names, column names and types without changing source names. Fields default to TEXT. Other types are strictly validated, with empty values stored as NULL.",
+ "名称须以小写字母开头，仅含小写字母、数字、下划线，最长 63 字符，且不能重复或使用 SQL 保留字。": "Names must start with a lowercase letter, contain only lowercase letters, digits and underscores, and be at most 63 characters. Duplicate names and SQL keywords are not allowed.",
+ "原表名": "Source table",
+ "SQL 表名": "SQL table name",
+ "原列名": "Source column",
+ "SQL 列名": "SQL column name",
+ "INTEGER 为 64 位整数；REAL 为有限小数；BOOLEAN 接受 true、false、1、0；DATE 使用 YYYY-MM-DD；DATETIME 使用 ISO 日期时间。": "INTEGER accepts 64-bit integers; REAL accepts finite numbers; BOOLEAN accepts true, false, 1 or 0; DATE uses YYYY-MM-DD; DATETIME uses ISO date and time.",
+ "SQLite 文件保留已有表结构，不参与导入命名和类型转换。": "SQLite files retain their existing structure and do not use import naming or type conversion.",
  "永久 Token 在空间账号停用或重置密码后失效。各数据源的授权变更会在下次调用时生效。": "A permanent token is revoked when the space account is disabled or its password is reset. Source grants are checked on the next call.",
  "Token 默认有效期为 1 小时，仅限当前空间使用。": "Tokens are valid for one hour by default and apply only to this space.",
  "可使用下方独立地址，也可在空间设置中开放此数据源并下载空间连接器。": "Use the individual endpoint below, or publish this source and download a space connector in Space settings.",

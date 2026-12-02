@@ -17,13 +17,15 @@ import (
 	"datascope-server/internal/management"
 )
 
-func readWorkbookUploads(w http.ResponseWriter, r *http.Request) ([]management.ImportedWorkbook, error) {
+func readWorkbookUploads(w http.ResponseWriter, r *http.Request, allowJSON ...bool) ([]management.ImportedWorkbook, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, (80<<20)+(1<<20))
 	reader, err := r.MultipartReader()
 	if err != nil {
 		return nil, err
 	}
 	var books []management.ImportedWorkbook
+	var mappings [][]management.ImportTable
+	hasMapping := false
 	total := 0
 	for {
 		part, err := reader.NextPart()
@@ -33,11 +35,29 @@ func readWorkbookUploads(w http.ResponseWriter, r *http.Request) ([]management.I
 		if err != nil {
 			return nil, err
 		}
+		if part.FormName() == "schema" && part.FileName() == "" {
+			if hasMapping {
+				return nil, errors.New("重复的导入映射")
+			}
+			hasMapping = true
+			data, e := io.ReadAll(io.LimitReader(part, (1<<20)+1))
+			if e != nil {
+				return nil, e
+			}
+			if len(data) > 1<<20 {
+				return nil, errors.New("导入映射超过大小限制")
+			}
+			if e = json.Unmarshal(data, &mappings); e != nil {
+				return nil, errors.New("导入映射格式无效")
+			}
+			continue
+		}
 		title := part.FileName()
 		ext := filepath.Ext(title)
 		stem := strings.TrimSpace(strings.TrimSuffix(title, ext))
 		format := strings.ToLower(strings.TrimPrefix(ext, "."))
-		if part.FormName() != "files" || !catalog.WorkbookImportFormat(format) || stem == "" {
+		jsonFile := len(allowJSON) > 0 && allowJSON[0] && (format == "json" || format == "jsonl" || format == "ndjson" || format == "jsonld")
+		if part.FormName() != "files" || (!catalog.WorkbookImportFormat(format) && !jsonFile) || stem == "" {
 			return nil, errors.New("请选择 XLSX、CSV 或 TSV 文件")
 		}
 		data, err := io.ReadAll(io.LimitReader(part, catalog.MaxImportFileBytes+1))
@@ -51,31 +71,56 @@ func readWorkbookUploads(w http.ResponseWriter, r *http.Request) ([]management.I
 		if total > 80<<20 || len(books) >= 32 {
 			return nil, errors.New("每批最多 32 个工作簿，共 80 MiB")
 		}
-		delimited := format != "xlsx"
-		if delimited {
-			data, err = catalog.NormalizeDelimitedWorkbook(r.Context(), data, format)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", title, err)
-			}
-		}
-		books = append(books, management.ImportedWorkbook{Title: title, Prefix: stem + "__", Content: data, Delimited: delimited})
+		delimited := format == "csv" || format == "tsv"
+
+		books = append(books, management.ImportedWorkbook{Format: format, Title: title, Prefix: stem + "__", Content: data, Delimited: delimited})
 	}
 	if len(books) == 0 {
 		return nil, errors.New("请选择文件")
+	}
+	for _, b := range books {
+		if !catalog.WorkbookImportFormat(b.Format) && len(books) != 1 {
+			return nil, errors.New("多选仅支持 XLSX、CSV、TSV")
+		}
+	}
+	for i := range books {
+		b := &books[i]
+		if b.Delimited {
+			if len(books) == 1 && len(allowJSON) > 0 && allowJSON[0] {
+				b.Raw = true
+				continue
+			}
+			b.Content, err = catalog.NormalizeDelimitedWorkbook(r.Context(), b.Content, b.Format)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", b.Title, err)
+			}
+		}
+	}
+	if hasMapping {
+		if len(mappings) != len(books) {
+			return nil, errors.New("导入映射与文件数量不一致")
+		}
+		for i := range books {
+			if len(mappings[i]) == 0 {
+				return nil, errors.New("缺少导入映射")
+			}
+			books[i].Schema = mappings[i]
+		}
 	}
 	return books, nil
 }
 
 type sourceBook struct {
-	Prefix    string   `json:"prefix"`
-	ID        string   `json:"id,omitempty"`
-	Title     string   `json:"title"`
-	Sheets    []string `json:"tables"`
-	Revision  int64    `json:"revision,omitempty"`
-	SyncError string   `json:"sync_error,omitempty"`
+	Prefix    string                   `json:"prefix"`
+	ID        string                   `json:"id,omitempty"`
+	Title     string                   `json:"title"`
+	Sheets    []string                 `json:"tables"`
+	Revision  int64                    `json:"revision,omitempty"`
+	SyncError string                   `json:"sync_error,omitempty"`
+	Schema    []management.ImportTable `json:"schema,omitempty"`
 }
 
-func previewWorkbooks(ctx context.Context, w http.ResponseWriter, books []management.ImportedWorkbook) {
+func previewWorkbooks(ctx context.Context, w http.ResponseWriter, books []management.ImportedWorkbook, used ...map[string]bool) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		platformError(w, err)
@@ -88,14 +133,32 @@ func previewWorkbooks(ctx context.Context, w http.ResponseWriter, books []manage
 		return
 	}
 	defer tx.Rollback()
+	namesUsed := map[string]bool{}
+	if len(used) > 0 {
+		namesUsed = used[0]
+	}
 	var result []sourceBook
 	for _, book := range books {
+		if book.Raw || !catalog.WorkbookImportFormat(book.Format) && book.Format != "" {
+			mapping, err := catalog.PreviewStructuredImport(ctx, book.Content, book.Format)
+			if err != nil {
+				platformError(w, err)
+				return
+			}
+			writeJSON(w, 200, []sourceBook{{Title: book.Title, Sheets: []string{"data"}, Schema: mapping}})
+			return
+		}
 		names, err := catalog.ImportNamedWorkbook(ctx, tx, "main", book)
 		if err != nil {
 			platformError(w, err)
 			return
 		}
-		result = append(result, sourceBook{Title: book.Title, Prefix: book.Prefix, Sheets: names})
+		mapping, err := catalog.DefaultImportSchema(ctx, tx, "main", names, namesUsed)
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		result = append(result, sourceBook{Title: book.Title, Prefix: book.Prefix, Sheets: names, Schema: mapping})
 	}
 	writeJSON(w, 200, result)
 }
@@ -142,6 +205,43 @@ func handleSourceWorkbooks(w http.ResponseWriter, r *http.Request, m *management
 		return
 	}
 	books, err := readWorkbookUploads(w, r)
+	if err == nil && r.URL.Query().Get("preview") == "1" && r.Method == "POST" {
+		var path string
+		err = m.DB.QueryRowContext(ctx, "SELECT S.PATH_ FROM main.SOURCE_WORKBOOK S JOIN main.SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE' LIMIT 1", source).Scan(&path)
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		db, e := sql.Open("sqlite", path)
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		defer db.Close()
+		rows, e := db.QueryContext(ctx, "SELECT lower(name) FROM sqlite_master WHERE type IN ('table','view')")
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		used := map[string]bool{}
+		for rows.Next() {
+			var name string
+			if e = rows.Scan(&name); e != nil {
+				rows.Close()
+				platformError(w, e)
+				return
+			}
+			used[name] = true
+		}
+		e = rows.Err()
+		rows.Close()
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		previewWorkbooks(ctx, w, books, used)
+		return
+	}
 	if err == nil {
 		err = changeWorkbooks(ctx, m, source, strings.TrimPrefix(suffix, "/"), books)
 	}

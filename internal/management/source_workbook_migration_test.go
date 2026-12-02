@@ -24,7 +24,7 @@ func TestMigrateSingleSourceWorkbook(t *testing.T) {
 		}
 	}
 	var unchanged bool
-	if err := db.QueryRow(`SELECT COUNT(*)=1 FROM SOURCE_WORKBOOK WHERE SOURCE_='existing' AND BOOK_='source-existing' AND PATH_='existing.sqlite' AND SHEETS_='["Report"]' AND SYNC_ERROR_='previous error' AND PREFIX_=''`).Scan(&unchanged); err != nil || !unchanged {
+	if err := db.QueryRow(`SELECT COUNT(*)=1 FROM SOURCE_WORKBOOK WHERE SOURCE_='existing' AND BOOK_='source-existing' AND PATH_='existing.sqlite' AND SHEETS_='["Report"]' AND SYNC_ERROR_='previous error' AND PREFIX_='' AND IMPORT_SCHEMA_='[]'`).Scan(&unchanged); err != nil || !unchanged {
 		t.Fatalf("legacy row after migration: %v, %v", unchanged, err)
 	}
 	if _, err := db.Exec(`INSERT INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,PREFIX_) VALUES('existing','new','existing.sqlite','["new__Report"]','new__')`); err != nil {

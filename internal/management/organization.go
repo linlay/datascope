@@ -24,6 +24,9 @@ type Organization struct {
 	OwnerUsername string `json:"owner_username,omitempty"`
 }
 type ImportedWorkbook struct {
+	Raw       bool
+	Format    string
+	Schema    []ImportTable
 	Delimited bool
 	Title     string
 	Prefix    string
@@ -106,6 +109,15 @@ func (s *Store) initOrganizations() error {
 	}
 	if err := s.migrateSourceWorkbookCollection(); err != nil {
 		return err
+	}
+	var hasSchema bool
+	if err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('SOURCE_WORKBOOK') WHERE name='IMPORT_SCHEMA_')").Scan(&hasSchema); err != nil {
+		return err
+	}
+	if !hasSchema {
+		if _, err := s.DB.Exec("ALTER TABLE SOURCE_WORKBOOK ADD COLUMN IMPORT_SCHEMA_ TEXT NOT NULL DEFAULT '[]'"); err != nil {
+			return err
+		}
 	}
 	var hasDelimited bool
 	if err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('SOURCE_WORKBOOK') WHERE name='DELIMITED_')").Scan(&hasDelimited); err != nil {

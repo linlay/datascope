@@ -360,7 +360,9 @@ export interface AuditFilters {database_id?:string;platform_only?:boolean;reques
 export interface AuditResult {items:AuditEvent[];total:number;limit:number;offset:number;kinds:string[];sources:string[];actors:number[];actor_names:Record<string,string>}
 
 // Global platform endpoints must never be rewritten into a selected database path.
-export interface SourceWorkbook { id: string; prefix: string; title: string; tables: string[]; revision: number; sync_error?: string }
+export interface ImportColumn { source: string; name: string; type: string }
+export interface ImportTable { source: string; name: string; columns: ImportColumn[] }
+export interface SourceWorkbook { schema?: ImportTable[]; id: string; prefix: string; title: string; tables: string[]; revision: number; sync_error?: string }
 export const workbookFileTypes = '.xlsx,.csv,.tsv';
 export const isWorkbookFile = (name: string) => ['xlsx', 'csv', 'tsv'].includes(uploadFormat(name) || '');
 export function validateWorkbookFiles(files: File[], replace = false) {
@@ -370,9 +372,12 @@ export function validateWorkbookFiles(files: File[], replace = false) {
  if (files.some(file=>!isWorkbookFile(file.name))) throw new Error('请选择 XLSX、CSV 或 TSV 文件');
  if (files.some(file=>file.size>20*1024*1024)) throw new Error('文件不能超过 20 MiB');
 }
-export function uploadWorkbooks<T>(path: string, files: File[], method = 'POST') {
- validateWorkbookFiles(files, method === 'PUT');
+export function uploadWorkbooks<T>(path: string, files: File[], method = 'POST', schema?: ImportTable[][]) {
+ if (files.length === 1 && !isWorkbookFile(files[0].name) && ['json','jsonl','ndjson','jsonld'].includes(uploadFormat(files[0].name) || '')) {
+   if (files[0].size > 20 * 1024 * 1024) throw new Error('文件不能超过 20 MiB');
+ } else validateWorkbookFiles(files, method === 'PUT');
  const body = new FormData();
+ if (schema) body.append('schema', JSON.stringify(schema));
  for (const file of files) body.append('files', file);
  return platformRequest<T>(path, {method, body});
 }

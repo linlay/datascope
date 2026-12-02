@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"bytes"
 	"datascope-server/deploy/connectors"
 	"datascope-server/internal/application"
 	"datascope-server/internal/audit"
@@ -222,7 +223,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 					platformError(w, management.ErrDenied)
 					return
 				}
-				books, err := readWorkbookUploads(w, r)
+				books, err := readWorkbookUploads(w, r, true)
 				if err != nil {
 					platformError(w, err)
 					return
@@ -234,7 +235,12 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 					previewWorkbooks(ctx, w, books)
 					return
 				}
-				in.Workbooks, in.Upload, in.Kind = books, nil, "xlsx"
+				if books[0].Raw || !catalog.WorkbookImportFormat(books[0].Format) {
+					in.Upload, in.Kind = bytes.NewReader(books[0].Content), books[0].Format
+					ctx = management.WithImportSchema(ctx, books[0].Schema)
+				} else {
+					in.Workbooks, in.Upload, in.Kind = books, nil, "xlsx"
+				}
 			}
 			out, err := app.Call(ctx, "create_database", in)
 			if err != nil {

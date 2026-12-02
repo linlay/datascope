@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"datascope-server/internal/management"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,12 +60,23 @@ func importJSON(ctx context.Context, db *sql.DB, src io.Reader, format string) e
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := createImportTable(ctx, tx, "data", headers, "")
+	var stmt *sql.Stmt
+	mapping := management.ImportSchema(ctx)
+	if len(mapping) > 0 {
+		if len(mapping) != 1 || mapping[0].Source != "data" {
+			return errors.New("JSON 导入映射与源表不一致")
+		}
+		stmt, err = createMappedImportTable(ctx, tx, "main", mapping[0], headers)
+	} else {
+		stmt, err = createImportTable(ctx, tx, "data", headers, "")
+	}
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
+	rowNumber := 0
 	err = records(func(row map[string]json.RawMessage) error {
+		rowNumber++
 		values := make([]any, len(headers))
 		for i, k := range headers {
 			raw := row[k]
@@ -76,6 +88,11 @@ func importJSON(ctx context.Context, db *sql.DB, src io.Reader, format string) e
 				return err
 			}
 			values[i] = value
+		}
+		if len(mapping) > 0 {
+			if err := convertImportValues(values, mapping[0], rowNumber); err != nil {
+				return err
+			}
 		}
 		_, err := stmt.ExecContext(ctx, values...)
 		return err

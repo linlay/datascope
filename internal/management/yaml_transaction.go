@@ -221,6 +221,10 @@ func writeAuthTx(ctx context.Context, tx *sql.Tx, cfg AuthConfig) error {
 }
 
 func InsertSourceWorkbook(ctx context.Context, tx *sql.Tx, source, org, id, path string, b ImportedWorkbook) error {
+	mapping, err := json.Marshal(b.Schema)
+	if err != nil {
+		return err
+	}
 	sheets, err := json.Marshal(b.Sheets)
 	if err != nil {
 		return err
@@ -228,6 +232,6 @@ func InsertSourceWorkbook(ctx context.Context, tx *sql.Tx, source, org, id, path
 	if _, err = tx.ExecContext(ctx, "INSERT INTO PERSONAL_WORKBOOK(ID_,ORG_,TITLE_,UPDATED_,CONTENT_) VALUES(?,?,?,CURRENT_TIMESTAMP,?) ON CONFLICT(ID_) DO NOTHING", id, org, b.Title, b.Content); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,PREFIX_,DELIMITED_) VALUES(?,?,?,?,?,?) ON CONFLICT(BOOK_) DO NOTHING", source, id, path, string(sheets), b.Prefix, b.Delimited)
+	_, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_WORKBOOK(SOURCE_,BOOK_,PATH_,SHEETS_,PREFIX_,DELIMITED_,IMPORT_SCHEMA_) VALUES(?,?,?,?,?,?,?) ON CONFLICT(BOOK_) DO NOTHING", source, id, path, string(sheets), b.Prefix, b.Delimited, string(mapping))
 	return err
 }

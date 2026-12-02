@@ -83,10 +83,18 @@ func (c *Catalog) importFiles(ctx context.Context, name, format string, src io.R
 	switch format {
 	case "csv", "tsv":
 		err = importDelimited(ctx, db, reader, format)
+		var content []byte
 		if err == nil && management.WantsUploadWorkbook(ctx) {
-			var content []byte
 			content, err = delimitedWorkbook(ctx, db)
-			if err == nil && content != nil {
+		}
+		mapping := management.ImportSchema(ctx)
+		if err == nil && len(mapping) > 0 {
+			err = applyDelimitedSchema(ctx, db, mapping)
+		}
+		if err == nil && content != nil {
+			if len(mapping) > 0 {
+				ctx = management.WithImportedWorkbooks(ctx, path, []management.ImportedWorkbook{{Title: name, Content: content, Sheets: []string{mapping[0].Name}, Delimited: true, Schema: mapping}})
+			} else {
 				ctx = management.WithWorkbook(ctx, path, content, []string{"data"}, true)
 			}
 		}

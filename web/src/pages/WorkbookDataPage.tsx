@@ -3,6 +3,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { Alert, Button, Modal, Select, Segmented, Tooltip } from 'antd';
 import { CloudUploadOutlined, InfoCircleOutlined, SwapOutlined } from '@ant-design/icons';
 import { platformRequest, uploadWorkbooks, validateWorkbookFiles, workbookFileTypes, type SourceWorkbook, type Database } from '../api';
+import { ImportSchemaEditor } from '../components/ImportSchemaEditor';
 import { WorkbookEditor } from '../components/WorkbookEditor';
 import { useRouteChoice } from '../navigation';
 import { useI18n } from '../ui/preferences';
@@ -23,6 +24,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   const [dragging, setDragging] = useState(false);
   const [tableBounds, setTableBounds] = useState({top:0,left:0,width:0,height:0});
   const [dropTarget, setDropTarget] = useState<'append' | 'replace' | null>(null);
+  const [importing, setImporting] = useState<{files: File[]; books: SourceWorkbook[]} | null>(null);
   const [replacement, setReplacement] = useState<{files: File[]; book: SourceWorkbook} | null>(null);
   const appendInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
@@ -32,7 +34,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   const path = '/api/databases/'+encodeURIComponent(db.id)+'/workbooks';
   useEffect(() => {
     if (!canEdit) { setDragging(false); setDropTarget(null); return; }
-    if (busy || replacement) { setDragging(false); setDropTarget(null); }
+    if (busy || replacement || importing) { setDragging(false); setDropTarget(null); }
     let timer: ReturnType<typeof setTimeout>;
     const bounds = () => {
       const rect = tableHost.current?.getBoundingClientRect();
@@ -45,7 +47,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
     const enter = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes('Files')) return;
       event.preventDefault();
-      if (busy || replacement) { event.dataTransfer.dropEffect = 'none'; return; }
+      if (busy || replacement || importing) { event.dataTransfer.dropEffect = 'none'; return; }
       if (!dragActive.current) {
         dragActive.current=true;
         // Install the page-wide drop surface before the cursor can enter the
@@ -87,7 +89,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
       window.removeEventListener('resize', reposition);
       window.removeEventListener('scroll', reposition, true);
     };
-  }, [canEdit, busy, replacement]);
+  }, [canEdit, busy, replacement, importing]);
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -102,17 +104,24 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
     return () => { live = false; clearTimeout(timer); };
   }, [path, refresh, mode]);
   function choose(files: File[], replace: boolean) {
-    if (!files.length || busy || replacement) return;
+    if (!files.length || busy || replacement || importing) return;
     try { validateWorkbookFiles(files, replace); }
     catch (e) { setError((e as Error).message); return; }
     setError('');
     if (replace) { if (book) setReplacement({files, book}); }
-    else void upload(files);
+    else void preview(files);
   }
-  async function upload(files: File[], target?: SourceWorkbook) {
+  async function preview(files: File[]) {
+    setBusy(true); setError('');
+    try { setImporting({files,books:await uploadWorkbooks<SourceWorkbook[]>(path+'?preview=1',files)}); }
+    catch(e) {setError((e as Error).message);}
+    finally {setBusy(false);}
+  }
+  async function upload(files: File[], target?: SourceWorkbook, schema?: SourceWorkbook[]) {
     setBusy(true); setError('');
     try {
-      await uploadWorkbooks(target ? path+'/'+encodeURIComponent(target.id) : path, files, target ? 'PUT' : 'POST');
+      await uploadWorkbooks(target ? path+'/'+encodeURIComponent(target.id) : path, files, target ? 'PUT' : 'POST', schema?.map(book => book.schema || []));
+      setImporting(null);
       if (target) setEditorVersion(n=>n+1);
       setRefresh(n=>n+1);
     } catch (e) { setError((e as Error).message); }
@@ -120,7 +129,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   }
   return <>
     <div className="workbook-toolbar" role="group" aria-label={t('工作簿工具栏')}>
-      <Select className="workbook-picker" aria-label={t('工作簿')} value={book?.id} disabled={busy || !!replacement}
+      <Select className="workbook-picker" aria-label={t('工作簿')} value={book?.id} disabled={busy || !!replacement || !!importing}
         options={books.map(b=>({value:b.id,label:b.title}))} onChange={id=>{setSelection(id);setError('');}}/>
       {canEdit && <>
         <Button loading={busy} disabled={busy} onClick={()=>appendInput.current?.click()}>{t('追加工作簿')}</Button>
@@ -149,7 +158,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
       {mode === 'database' ? <Fragment key={books.map(b=>b.id+'-'+b.revision).join(',')}>{children}</Fragment> :
         book && <WorkbookEditor key={editorVersion} id={db.id} book={book.id} database onError={setError}/>}
     </div>
-      {dragging && canEdit && !busy && !replacement && createPortal(<div className="workbook-drop-layer"
+      {dragging && canEdit && !busy && !replacement && !importing && createPortal(<div className="workbook-drop-layer"
         onDragOver={e=>{e.preventDefault();if(!(e.target as Element).closest('[data-workbook-drop]')) {setDropTarget(null);e.dataTransfer.dropEffect='none';}}}>
         <div className="workbook-drop-mask" style={tableBounds}/>
         <div className="workbook-drop-panel" role="region" aria-label={t('拖拽上传')}>
@@ -168,6 +177,13 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
           </div>
         </div>
       </div>,document.body)}
+    <Modal open={!!importing} title={t('确认导入结构')} width={860} okText={t('确认导入')} cancelText={t('取消')}
+      confirmLoading={busy} closable={!busy} maskClosable={!busy} cancelButtonProps={{disabled:busy}}
+      styles={{body:{maxHeight:'65vh',overflowY:'auto'}}}
+      onCancel={()=>{if(!busy)setImporting(null);}} onOk={()=>{if(importing)void upload(importing.files,undefined,importing.books);}}>
+      {error && <Alert type="error" showIcon title={t(error)}/>}
+      {importing && <ImportSchemaEditor books={importing.books} disabled={busy} onChange={books=>{setImporting({...importing,books});setError('');}}/>}
+    </Modal>
     <Modal open={!!replacement} title={t('确认替换工作簿？')} okText={t('确认替换')} cancelText={t('取消')}
       onCancel={()=>setReplacement(null)} onOk={()=>{if(replacement){const pending=replacement;setReplacement(null);void upload(pending.files,pending.book);}}}>
       <p>{t('将使用「{0}」替换「{1}」。表头必须兼容，失败时保留原文件和数据。', {'0': replacement?.files[0]?.name, '1': replacement?.book.title})}</p>

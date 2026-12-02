@@ -22,8 +22,8 @@ func TestDelimitedWorkbookReplacementPreservesTableAndText(t *testing.T) {
 			}
 			defer db.Close()
 			db.SetMaxOpenConns(1)
-			_, err = db.Exec(`CREATE TABLE SOURCE_WORKBOOK(BOOK_ TEXT PRIMARY KEY, SHEETS_ TEXT, PREFIX_ TEXT, DELIMITED_ INTEGER, SYNC_ERROR_ TEXT);
-INSERT INTO SOURCE_WORKBOOK VALUES('book','["orders__Sheet1"]','orders__',0,'');
+			_, err = db.Exec(`CREATE TABLE SOURCE_WORKBOOK(BOOK_ TEXT PRIMARY KEY, SHEETS_ TEXT, PREFIX_ TEXT, DELIMITED_ INTEGER, SYNC_ERROR_ TEXT, IMPORT_SCHEMA_ TEXT DEFAULT '[]');
+INSERT INTO SOURCE_WORKBOOK VALUES('book','["orders__Sheet1"]','orders__',0,'','[]');
 ATTACH ':memory:' AS projection;
 CREATE TABLE projection.orders__Sheet1(id TEXT, note TEXT);
 INSERT INTO projection.orders__Sheet1 VALUES('old','old')`)

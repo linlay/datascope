@@ -1,0 +1,143 @@
+package platform_test
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"path/filepath"
+	"testing"
+
+	"datascope-server/internal/application"
+	"datascope-server/internal/management"
+	"github.com/xuri/excelize/v2"
+)
+
+func TestEditableImportSchema(t *testing.T) {
+	f := setup(t)
+	srv := api(t, f)
+	client := login(t, srv.URL, "admin", "admin-test-password")
+	send := func(method, path, filename string, content []byte, schema [][]management.ImportTable, want int) []byte {
+		t.Helper()
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		// Put schema after the file to verify multipart ordering is immaterial.
+		part, err := form.CreateFormFile("files", filename)
+		must(t, err)
+		_, err = part.Write(content)
+		must(t, err)
+		if schema != nil {
+			encoded, err := json.Marshal(schema)
+			must(t, err)
+			must(t, form.WriteField("schema", string(encoded)))
+		}
+		must(t, form.Close())
+		req, err := http.NewRequest(method, srv.URL+path, &body)
+		must(t, err)
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		res, err := client.Do(req)
+		must(t, err)
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		must(t, err)
+		if res.StatusCode != want {
+			t.Fatalf("%s: got %d want %d: %s", path, res.StatusCode, want, data)
+		}
+		return data
+	}
+	var preview []struct{ Schema []management.ImportTable }
+	csv := []byte("编号,Customer ID,金额,有效,日期\n001,C01,12.5,true,2026-12-02\n002,C02,,0,\n")
+	create := "/api/databases/import?name=Mapped"
+	must(t, json.Unmarshal(send("POST", create+"&preview=1", "订单.csv", csv, nil, 200), &preview))
+	if len(preview) != 1 || preview[0].Schema[0].Name != "data" || preview[0].Schema[0].Columns[0].Name != "c_001" || preview[0].Schema[0].Columns[1].Name != "customer_id" {
+		t.Fatalf("unexpected default mapping: %#v", preview)
+	}
+	plan := preview[0].Schema
+	plan[0].Name = "orders"
+	plan[0].Columns[0].Name = "code"
+	plan[0].Columns[2].Name = "amount"
+	plan[0].Columns[2].Type = "REAL"
+	plan[0].Columns[3].Name = "active"
+	plan[0].Columns[3].Type = "BOOLEAN"
+	plan[0].Columns[4].Name = "created_on"
+	plan[0].Columns[4].Type = "DATE"
+	var source application.DatabaseView
+	must(t, json.Unmarshal(send("POST", create, "订单.csv", csv, [][]management.ImportTable{plan}, 200), &source))
+	db, err := sql.Open("sqlite", source.Path)
+	must(t, err)
+	defer db.Close()
+	check := func(query string, want int) {
+		t.Helper()
+		var count int
+		must(t, db.QueryRow(query).Scan(&count))
+		if count != want {
+			t.Fatalf("%s: got %d want %d", query, count, want)
+		}
+	}
+	check("SELECT count(*) FROM orders WHERE code='001' AND typeof(code)='text' AND typeof(amount)='real' AND amount=12.5 AND active=1 AND created_on='2026-12-02'", 1)
+	check("SELECT count(*) FROM orders WHERE code='002' AND amount IS NULL AND active=0 AND created_on IS NULL", 1)
+	check("SELECT count(*) FROM pragma_table_info('orders') WHERE (name='amount' AND type='REAL') OR (name='active' AND type='INTEGER')", 2)
+	base := "/api/databases/" + source.ID + "/workbooks"
+	_, data := request(t, client, "GET", srv.URL+base, nil)
+	var books []struct{ ID string }
+	must(t, json.Unmarshal(data, &books))
+	// A replacement file with a different name retains the persisted mapping.
+	send("PUT", base+"/"+books[0].ID, "renamed.tsv", []byte("编号\tCustomer ID\t金额\t有效\t日期\n003\tC03\t9.25\tfalse\t2026-12-03\n"), nil, 200)
+	check("SELECT count(*) FROM orders WHERE code='003' AND amount=9.25 AND active=0", 1)
+	send("PUT", base+"/"+books[0].ID, "invalid.csv", []byte("编号,Customer ID,金额,有效,日期\n004,C04,oops,true,2026-12-03\n"), nil, 400)
+	check("SELECT count(*) FROM orders WHERE code='003' AND amount=9.25", 1)
+	// Append preview avoids existing SQL names, and append applies its edited schema.
+	must(t, json.Unmarshal(send("POST", base+"?preview=1", "订单.csv", csv, nil, 200), &preview))
+	appendPlan := preview[0].Schema
+	appendPlan[0].Name = "archived_orders"
+	send("POST", base, "订单.csv", csv, [][]management.ImportTable{appendPlan}, 200)
+	check("SELECT count(*) FROM archived_orders", 2)
+	before, err := filepath.Glob(filepath.Join(f.c.LocalSQLiteRoot(), "upload-*"))
+	must(t, err)
+	invalid := []management.ImportTable{{Source: "data", Name: "bad", Columns: []management.ImportColumn{{Source: "id", Name: "id", Type: "INTEGER"}}}}
+	send("POST", create, "bad.csv", []byte("id\n9223372036854775808\n"), [][]management.ImportTable{invalid}, 400)
+	invalid[0].Columns[0].Type = "TEXT); DROP TABLE orders; --"
+	send("POST", create, "bad.csv", []byte("id\n1\n"), [][]management.ImportTable{invalid}, 400)
+	invalid[0].Columns[0].Type = "TEXT"
+	invalid[0].Columns[0].Name = "select"
+	send("POST", create, "bad.csv", []byte("id\n1\n"), [][]management.ImportTable{invalid}, 400)
+	after, err := filepath.Glob(filepath.Join(f.c.LocalSQLiteRoot(), "upload-*"))
+	must(t, err)
+	if len(before) != len(after) {
+		t.Fatal("failed mapped import left a database file")
+	}
+	// JSON preview and final import share the same editable schema contract.
+	jsonData := []byte(`[{"编号":"001","amount":2.5},{"编号":"002"}]`)
+	must(t, json.Unmarshal(send("POST", create+"&preview=1", "记录.json", jsonData, nil, 200), &preview))
+	jsonPlan := preview[0].Schema
+	jsonPlan[0].Name = "records"
+	jsonPlan[0].Columns[0].Type = "REAL"
+	jsonPlan[0].Columns[1].Name = "code"
+	var jsonSource application.DatabaseView
+	must(t, json.Unmarshal(send("POST", create, "记录.json", jsonData, [][]management.ImportTable{jsonPlan}, 200), &jsonSource))
+	jsonDB, err := sql.Open("sqlite", jsonSource.Path)
+	must(t, err)
+	defer jsonDB.Close()
+	var count int
+	must(t, jsonDB.QueryRow("SELECT count(*) FROM records WHERE code='001' AND amount=2.5 AND typeof(amount)='real'").Scan(&count))
+	if count != 1 {
+		t.Fatal("JSON mapping was not applied")
+	}
+	// XLSX: preserve source sheet names and ignore truly empty visible sheets.
+	book := excelize.NewFile()
+	defer book.Close()
+	must(t, book.SetSheetName("Sheet1", "明细"))
+	_, err = book.NewSheet("Empty")
+	must(t, err)
+	must(t, book.SetCellValue("明细", "A1", "编号"))
+	must(t, book.SetCellValue("明细", "A2", "001"))
+	content, err := book.WriteToBuffer()
+	must(t, err)
+	must(t, json.Unmarshal(send("POST", create+"&preview=1", "订单.xlsx", content.Bytes(), nil, 200), &preview))
+	if preview[0].Schema[0].Name != "t_001" {
+		t.Fatalf("Chinese table did not use fallback: %#v", preview)
+	}
+	send("POST", create, "订单.xlsx", content.Bytes(), [][]management.ImportTable{preview[0].Schema}, 200)
+}

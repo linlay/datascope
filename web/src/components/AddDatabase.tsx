@@ -5,6 +5,7 @@ import { useI18n } from '../ui/preferences';
 import { ConnectionFields } from './ConnectionFields';
 import { isMySQLDriver } from './connectionURL';
 import { DatabaseClone } from './DatabaseClone';
+import { ImportSchemaEditor } from './ImportSchemaEditor';
 
 import { useAuth } from "../Auth";
 import type { Organization } from "./Organizations";
@@ -63,11 +64,11 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
    const source = mode === 'clone' ? sources.find(db => db.id === values.source_database_id) : undefined;
    let db: Database;
    const files: File[] = values.file || [];
-   if (upload && files.length && (files.length > 1 || uploadFormat(files[0].name) === 'xlsx')) {
+   if (upload && files.length && uploadFormat(files[0].name) !== 'sqlite') {
     const params = new URLSearchParams({name: values.name.trim(), organization_id: organization.id, request_id: request});
     const path = '/api/databases/import?' + params;
-    if (files.length > 1 && !preview) { setPreview(await uploadWorkbooks<SourceWorkbook[]>(path+'&preview=1', files)); return; }
-    db = await uploadWorkbooks<Database>(path, files);
+    if (!preview) { setPreview(await uploadWorkbooks<SourceWorkbook[]>(path+'&preview=1', files)); return; }
+    db = await uploadWorkbooks<Database>(path, files, 'POST', preview.map(book => book.schema || []));
    } else if (upload) db = await databases.importFile(values.name.trim(), files[0],organization.id,request);
    else db = await databases.add(valuesForConnection(values),organization.id,request);
    if (source) { setCloneSource(source); setCreated(db); }
@@ -75,13 +76,13 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
   } catch (e) { if (e instanceof Error) setError(e.message); }
   finally { setBusy(false); }
  };
- return <Modal title={t('新增数据库')+' · '+organization.name} open centered width={640} destroyOnHidden
+ return <Modal title={t('新增数据库')+' · '+organization.name} open centered width={preview ? 860 : 640} destroyOnHidden
   styles={{ body: { maxHeight: 'calc(100dvh - 240px)', overflowY: 'auto', paddingRight: 8 } }}
   closable={!pending} maskClosable={!pending} onCancel={() => { if (!pending) { if (created) onAdded(created); else onClose(); } }}
   footer={created ? <Button disabled={pending} onClick={() => onAdded(created)}>{t('保留新库，稍后配置')}</Button> : <Space>
    <Button onClick={() => void test()} loading={testing} disabled={busy || upload || createSQLite || (!user.system_admin && form.getFieldValue("driver")==="sqlite") || (mode === 'clone' && !sourceID)}>{t('测试连接')}</Button>
    <Button disabled={pending} onClick={onClose}>{t('取消')}</Button>
-   <Button type="primary" loading={busy} disabled={testing} onClick={() => void add()}>{t(upload && (files?.length || 0)>1 && !preview ? '预览工作表' : mode === 'clone' ? '创建新库并预览克隆' : '新增数据库')}</Button>
+   <Button type="primary" loading={busy} disabled={testing} onClick={() => void add()}>{t(upload && !!files?.length && uploadFormat(files[0].name) !== 'sqlite' && !preview ? '预览并编辑导入结构' : mode === 'clone' ? '创建新库并预览克隆' : '新增数据库')}</Button>
   </Space>}>
   {created && cloneSource ? <Space orientation="vertical" style={{ width: '100%' }}>
    <Alert type="success" showIcon title={t('新数据库已增加，请核对并完成配置克隆。失败可重试，不会重复创建数据库。')} />
@@ -111,7 +112,8 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
       }
      } }]}><input multiple type="file" accept={uploadFileTypes} disabled={pending} /></Form.Item> : <ConnectionFields managedSQLite={!user.system_admin} form={form} preserveFields />}
    </Form>
-   {upload && preview?.map(book=><div key={book.tables[0]}><strong>{book.title}</strong><ul>{book.tables.map(table=><li key={table}>{table.slice(book.prefix.length)} → <code>{table}</code></li>)}</ul></div>)}
+   {upload && preview && <ImportSchemaEditor books={preview} disabled={pending} onChange={books => {setPreview(books);setRequest(newRequest());setError(undefined);}} />}
+   {upload && files?.length === 1 && uploadFormat(files[0].name) === 'sqlite' && <Alert type="info" title={t('SQLite 文件保留已有表结构，不参与导入命名和类型转换。')} />}
    <p>{t('网络数据源先登记 Schema 范围，再到查询配置选择表并配置开放权限；SQLite 自动发现表结构。')}</p>
   </>}
  </Modal>;

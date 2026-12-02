@@ -19,7 +19,7 @@ import (
 )
 
 func ImportNamedWorkbook(ctx context.Context, tx *sql.Tx, schema string, b management.ImportedWorkbook) ([]string, error) {
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(b.Content), schema, b.Prefix, b.Delimited)
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(b.Content), schema, b.Prefix, b.Delimited, b.Schema)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Title, err)
 	}
@@ -48,8 +48,8 @@ func NormalizeDelimitedWorkbook(ctx context.Context, content []byte, format stri
 // replacing a file does not rename its SQL table or discard its policies.
 func SyncUploadedWorkbook(ctx context.Context, tx *sql.Tx, id string, b management.ImportedWorkbook) ([]byte, error) {
 	if b.Delimited {
-		var previous, prefix string
-		if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix); err != nil {
+		var previous, prefix, mappingJSON string
+		if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_,IMPORT_SCHEMA_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix, &mappingJSON); err != nil {
 			return nil, err
 		}
 		var owned []string
@@ -64,7 +64,15 @@ func SyncUploadedWorkbook(ctx context.Context, tx *sql.Tx, id string, b manageme
 			return nil, err
 		}
 		defer book.Close()
-		if err = book.SetSheetName("data", strings.TrimPrefix(owned[0], prefix)); err != nil {
+		var mapping []management.ImportTable
+		if err = json.Unmarshal([]byte(mappingJSON), &mapping); err != nil {
+			return nil, err
+		}
+		source := owned[0]
+		if len(mapping) == 1 {
+			source = mapping[0].Source
+		}
+		if err = book.SetSheetName("data", strings.TrimPrefix(source, prefix)); err != nil {
 			return nil, err
 		}
 		buf, err := book.WriteToBuffer()
@@ -79,12 +87,17 @@ func SyncUploadedWorkbook(ctx context.Context, tx *sql.Tx, id string, b manageme
 	return b.Content, SyncWorkbook(ctx, tx, id, b.Content)
 }
 
-func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, prefix string, delimited bool) ([]string, error) {
+func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, prefix string, delimited bool, mappings ...[]management.ImportTable) ([]string, error) {
 	book, err := excelize.OpenReader(src, excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 	if err != nil {
 		return nil, fmt.Errorf("读取 XLSX 工作簿：%w", err)
 	}
 	defer book.Close()
+	var mapping []management.ImportTable
+	if len(mappings) > 0 {
+		mapping = mappings[0]
+	}
+	used := map[string]bool{}
 	var sheets []string
 	for _, name := range book.GetSheetList() {
 		visible, err := book.GetSheetVisible(name)
@@ -98,7 +111,22 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, pref
 		if err != nil {
 			return nil, err
 		}
-		imported, err := importSheet(ctx, tx, schema, prefix+name, rows, delimited)
+		var plan *management.ImportTable
+		if len(mapping) > 0 {
+			for i := range mapping {
+				if mapping[i].Source == prefix+name {
+					if plan != nil {
+						rows.Close()
+						return nil, errors.New("重复的工作表映射")
+					}
+					plan = &mapping[i]
+				}
+			}
+			if plan != nil {
+				used[plan.Source] = true
+			}
+		}
+		imported, err := importSheet(ctx, tx, schema, prefix+name, rows, delimited, plan)
 		closeErr := rows.Close()
 		if err != nil {
 			return nil, fmt.Errorf("工作表 %q：%w", name, err)
@@ -107,8 +135,18 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, pref
 			return nil, closeErr
 		}
 		if imported {
-			sheets = append(sheets, prefix+name)
+			if len(mapping) > 0 && plan == nil {
+				return nil, fmt.Errorf("工作表 %q 缺少导入映射", name)
+			}
+			target := prefix + name
+			if plan != nil {
+				target = plan.Name
+			}
+			sheets = append(sheets, target)
 		}
+	}
+	if len(mapping) > 0 && len(used) != len(mapping) {
+		return nil, errors.New("工作表映射与源文件不一致")
 	}
 	if len(sheets) == 0 {
 		return nil, errors.New("工作簿没有可导入的可见工作表")
@@ -116,7 +154,7 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, pref
 	return sheets, nil
 }
 
-func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *excelize.Rows, textRows bool) (bool, error) {
+func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *excelize.Rows, textRows bool, plan *management.ImportTable) (bool, error) {
 	var stmt *sql.Stmt
 	var width int
 	for line := 1; rows.Next(); line++ {
@@ -139,7 +177,11 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 		}
 		if stmt == nil {
 			width = len(cells)
-			stmt, err = createImportTableIn(ctx, tx, schema, name, cells, " TEXT")
+			if plan != nil {
+				stmt, err = createMappedImportTable(ctx, tx, schema, *plan, cells)
+			} else {
+				stmt, err = createImportTableIn(ctx, tx, schema, name, cells, " TEXT")
+			}
 			if err != nil {
 				return false, err
 			}
@@ -158,6 +200,11 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 		for i, cell := range cells {
 			values[i] = cell
 		}
+		if plan != nil {
+			if err := convertImportValues(values, *plan, line); err != nil {
+				return false, err
+			}
+		}
 		if _, err := stmt.ExecContext(ctx, values...); err != nil {
 			return false, err
 		}
@@ -168,9 +215,9 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 // SyncWorkbook preserves the saved workbook when its new structure cannot be
 // projected. In that case queries keep the last complete set of tables.
 func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error {
-	var previous, prefix string
+	var previous, prefix, mappingJSON string
 	var delimited bool
-	if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_,DELIMITED_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix, &delimited); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT SHEETS_,PREFIX_,DELIMITED_,IMPORT_SCHEMA_ FROM main.SOURCE_WORKBOOK WHERE BOOK_=?", id).Scan(&previous, &prefix, &delimited, &mappingJSON); err != nil {
 		return err
 	}
 	var owned []string
@@ -180,7 +227,11 @@ func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT sync_sheets"); err != nil {
 		return err
 	}
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, delimited)
+	var mapping []management.ImportTable
+	if err := json.Unmarshal([]byte(mappingJSON), &mapping); err != nil {
+		return err
+	}
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, delimited, mapping)
 	if err == nil {
 		err = publishSheets(ctx, tx, owned, names)
 	}
