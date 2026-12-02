@@ -57,7 +57,8 @@ func readWorkbookUploads(w http.ResponseWriter, r *http.Request, allowJSON ...bo
 		stem := strings.TrimSpace(strings.TrimSuffix(title, ext))
 		format := strings.ToLower(strings.TrimPrefix(ext, "."))
 		jsonFile := len(allowJSON) > 0 && allowJSON[0] && (format == "json" || format == "jsonl" || format == "ndjson" || format == "jsonld")
-		if part.FormName() != "files" || (!catalog.WorkbookImportFormat(format) && !jsonFile) || stem == "" {
+		draft := part.FormName() == "worksheet_tsv" && format == "xlsx" && r.Method == http.MethodPost
+		if (!draft && part.FormName() != "files") || (!catalog.WorkbookImportFormat(format) && !jsonFile) || stem == "" {
 			return nil, errors.New("请选择 XLSX、CSV 或 TSV 文件")
 		}
 		data, err := io.ReadAll(io.LimitReader(part, catalog.MaxImportFileBytes+1))
@@ -66,6 +67,12 @@ func readWorkbookUploads(w http.ResponseWriter, r *http.Request, allowJSON ...bo
 		}
 		if len(data) > catalog.MaxImportFileBytes {
 			return nil, errors.New("文件不能超过 20 MiB")
+		}
+		if draft {
+			data, err = catalog.NormalizeDelimitedWorkbook(r.Context(), data, "tsv")
+			if err != nil {
+				return nil, err
+			}
 		}
 		total += len(data)
 		if total > 80<<20 || len(books) >= 32 {

@@ -1,43 +1,86 @@
 import { useRef, useState } from 'react';
-import { Alert, Button, Input, Modal, Space, Typography, type InputRef } from 'antd';
+import { Alert, Button, Input, Modal, Space } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
-import { platformRequest } from '../api';
-import { navigate } from '../navigation';
+import { platformRequest, type Database, type SourceWorkbook } from '../api';
 import { useI18n } from '../ui/preferences';
+import { ImportSchemaEditor } from './ImportSchemaEditor';
 
-export function TableFileActions() {
+type Destination =
+  | { source: string; onSaved: (table: string) => void }
+  | { organization: string; onCreated: (db: Database, table: string) => void };
+
+export function TableFileActions(props: Destination) {
   const t = useI18n();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
+  const [cells, setCells] = useState('');
+  const [preview, setPreview] = useState<SourceWorkbook[]>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const input = useRef<InputRef>(null);
-  async function create() {
-    const title = name.trim();
-    if (!title || submitting.current) return;
+  const request = useRef('');
+  const title = name.trim().replace(/\.xlsx$/i, '').trim();
+
+  async function save() {
+    if (!title || !cells.trim() || submitting.current) return;
     submitting.current = true;
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
-      const filename = /\.xlsx$/i.test(title) ? title : title + '.xlsx';
-      const file = await platformRequest<{id: string}>('/api/personal-files?name=' + encodeURIComponent(filename), {method: 'POST'});
-      navigate('files', file.id, {returnTo: window.location.hash});
+      if (/[/\\]/.test(title)) throw new Error(t('请提供有效的 .xlsx 文件名'));
+      const body = new FormData();
+      body.append('worksheet_tsv', new Blob([cells]), title + '.xlsx');
+      const params = new URLSearchParams();
+      let path = '/api/databases/import';
+      if ('source' in props) path = '/api/databases/' + encodeURIComponent(props.source) + '/workbooks';
+      else {
+        params.set('organization_id', props.organization);
+        params.set('request_id', request.current);
+        params.set('name', title);
+      }
+      if (!preview) params.set('preview', '1');
+      else body.append('schema', JSON.stringify(preview.map(book => book.schema)));
+      const url = path + '?' + params;
+      const init = {method: 'POST', body};
+      if (!preview) {
+        setPreview(await platformRequest<SourceWorkbook[]>(url, init));
+      } else {
+        const table = preview[0].schema![0].name;
+        if ('source' in props) {
+          await platformRequest(url, init);
+          props.onSaved(table);
+        } else {
+          props.onCreated(await platformRequest<Database>(url, init), table);
+        }
+        setOpen(false);
+      }
     } catch (e) { setError((e as Error).message); }
     finally { submitting.current = false; setBusy(false); }
   }
+
   return <>
-    <Button type="primary" icon={<PlusOutlined aria-hidden/>} onClick={() => {setName(t('未命名表格')); setError(''); setOpen(true);}}>{t('新建 Excel')}</Button>
-    <Button onClick={() => navigate('files', undefined, {returnTo: window.location.hash})}>{t('我的文件')}</Button>
-    <Modal open={open} title={t('新建 Excel')} okText={t('创建并编辑')} cancelText={t('取消')}
+    <Button type="primary" icon={<PlusOutlined/>} onClick={() => {
+      setName(t('未命名表格')); setCells(''); setPreview(undefined); setError('');
+      request.current = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+      setOpen(true);
+    }}>{t('新建 Excel')}</Button>
+    <Modal open={open} title={t(preview ? '确认导入结构' : '新建 Excel')} width={preview ? 860 : 560}
+      okText={t(preview ? '保存并创建数据表' : '预览并编辑导入结构')} cancelText={t('取消')}
       confirmLoading={busy} closable={!busy} maskClosable={!busy} cancelButtonProps={{disabled: busy}}
-      okButtonProps={{disabled: !name.trim()}} onOk={() => void create()} onCancel={() => {if (!busy) setOpen(false);}}
-      afterOpenChange={visible => {if (visible) input.current?.focus({cursor: 'all'});}}>
-      <Space direction="vertical" style={{width: '100%'}}>
+      okButtonProps={{disabled: !title || !cells.trim()}} onOk={() => void save()} onCancel={() => setOpen(false)}>
+      <Space direction="vertical" style={{width:'100%'}}>
         {error && <Alert type="error" showIcon title={t(error)}/>}
-        <label htmlFor="new-excel-name">{t('文件名')}</label>
-        <Input ref={input} id="new-excel-name" maxLength={150} value={name} disabled={busy}
-          onChange={e => setName(e.target.value)} onPressEnter={() => void create()}/>
-        <Typography.Text type="secondary">{t('创建空白工作簿并保存在「我的文件」，可自由编辑表头和内容。')}</Typography.Text>
+        {preview ? <>
+          <ImportSchemaEditor books={preview} disabled={busy} onChange={setPreview}/>
+          <Button disabled={busy} onClick={()=>setPreview(undefined)}>{t('返回编辑')}</Button>
+        </> : <>
+          <Alert type="info" showIcon title={t('source' in props ? '保存到当前工作簿数据源' : '在当前空间创建工作簿数据源')}/>
+          <label htmlFor="new-excel-name">{t('文件名')}</label>
+          <Input id="new-excel-name" maxLength={150} value={name} disabled={busy} onChange={e=>setName(e.target.value)}/>
+          <label htmlFor="new-excel-cells">{t('首行为表头，可从 Excel 粘贴多行多列')}</label>
+          <Input.TextArea id="new-excel-cells" rows={6} value={cells} disabled={busy}
+            placeholder={'ID\tName\n001\tAlice'} onChange={e=>setCells(e.target.value)}/>
+        </>}
       </Space>
     </Modal>
   </>;

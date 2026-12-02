@@ -6,7 +6,7 @@ import { platformRequest, uploadWorkbooks, validateWorkbookFiles, workbookFileTy
 import { ImportSchemaEditor } from '../components/ImportSchemaEditor';
 import { WorkbookEditor } from '../components/WorkbookEditor';
 import { TableFileActions } from '../components/TableFileActions';
-import { useRouteChoice } from '../navigation';
+import { navigate, useRouteChoice } from '../navigation';
 import { useI18n } from '../ui/preferences';
 
 export function WorkbookDataPage(props: { db: Database; canEdit: boolean; children: ReactNode }) {
@@ -31,6 +31,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   const replaceInput = useRef<HTMLInputElement>(null);
   const tableHost = useRef<HTMLDivElement>(null);
   const dragActive = useRef(false);
+  const createdTable = useRef<string>();
   const book = books.find(b => b.id === selection) || books[0];
   const path = '/api/databases/'+encodeURIComponent(db.id)+'/workbooks';
   useEffect(() => {
@@ -99,7 +100,13 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
     const load = async () => {
       try {
         const items = await platformRequest<SourceWorkbook[]>(path);
-        if (live) setBooks(items);
+        if (live) {
+          setBooks(items);
+          if (createdTable.current) {
+            const selected = items.find(item => item.tables.includes(createdTable.current!));
+            if (selected) { setSelection(selected.id); createdTable.current = undefined; }
+          }
+        }
       } catch (e) { if (live) setError((e as Error).message); }
       if (live && mode === 'database') timer = setTimeout(load, 5000);
     };
@@ -132,7 +139,11 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   }
   return <>
     <div className="workbook-toolbar" role="group" aria-label={t('工作簿工具栏')}>
-      <TableFileActions/>
+      {canEdit && <TableFileActions source={db.id} onSaved={table=>{
+        createdTable.current = table;
+        setRefresh(n=>n+1);
+        navigate('table',table,{database:db.id,display:'database'});
+      }}/>}
       <Select className="workbook-picker" aria-label={t('工作簿')} value={book?.id} disabled={busy || !!replacement || !!importing}
         options={books.map(b=>({value:b.id,label:b.title}))} onChange={id=>{setSelection(id);setError('');}}/>
       {canEdit && <>

@@ -19,12 +19,16 @@ func TestEditableImportSchema(t *testing.T) {
 	f := setup(t)
 	srv := api(t, f)
 	client := login(t, srv.URL, "admin", "admin-test-password")
-	send := func(method, path, filename string, content []byte, schema [][]management.ImportTable, want int) []byte {
+	send := func(method, path, filename string, content []byte, schema [][]management.ImportTable, want int, field ...string) []byte {
 		t.Helper()
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
 		// Put schema after the file to verify multipart ordering is immaterial.
-		part, err := form.CreateFormFile("files", filename)
+		key := "files"
+		if len(field) > 0 {
+			key = field[0]
+		}
+		part, err := form.CreateFormFile(key, filename)
 		must(t, err)
 		_, err = part.Write(content)
 		must(t, err)
@@ -94,6 +98,24 @@ func TestEditableImportSchema(t *testing.T) {
 	appendPlan[0].Name = "archived_orders"
 	send("POST", base, "订单.csv", csv, [][]management.ImportTable{appendPlan}, 200)
 	check("SELECT count(*) FROM archived_orders", 2)
+	// The new Excel dialog sends editable worksheet text through the upload flow.
+	draft := []byte("Code\tName\n")
+	must(t, json.Unmarshal(send("POST", base+"?preview=1", "blank.xlsx", draft, nil, 200, "worksheet_tsv"), &preview))
+	draftPlan := preview[0].Schema
+	draftPlan[0].Name = "new_sheet"
+	send("POST", base, "blank.xlsx", draft, [][]management.ImportTable{draftPlan}, 200, "worksheet_tsv")
+	check("SELECT count(*) FROM new_sheet", 0)
+	check("SELECT count(*) FROM pragma_table_info('new_sheet') WHERE name IN ('code','name')", 2)
+	var draftSource application.DatabaseView
+	must(t, json.Unmarshal(send("POST", "/api/databases/import?name=Draft", "draft.xlsx", []byte("code\n001\n"), nil, 200, "worksheet_tsv"), &draftSource))
+	draftDB, err := sql.Open("sqlite", draftSource.Path)
+	must(t, err)
+	defer draftDB.Close()
+	var code string
+	must(t, draftDB.QueryRow("SELECT code FROM data").Scan(&code))
+	if code != "001" {
+		t.Fatalf("draft cell changed: %q", code)
+	}
 	before, err := filepath.Glob(filepath.Join(f.c.LocalSQLiteRoot(), "upload-*"))
 	must(t, err)
 	invalid := []management.ImportTable{{Source: "data", Name: "bad", Columns: []management.ImportColumn{{Source: "id", Name: "id", Type: "INTEGER"}}}}
