@@ -5,6 +5,7 @@ import { CloudUploadOutlined, InfoCircleOutlined, SwapOutlined } from '@ant-desi
 import { platformRequest, uploadWorkbooks, validateWorkbookFiles, workbookFileTypes, type SourceWorkbook, type Database } from '../api';
 import { ImportSchemaEditor } from '../components/ImportSchemaEditor';
 import { WorkbookEditor } from '../components/WorkbookEditor';
+import { TableFileActions } from '../components/TableFileActions';
 import { useRouteChoice } from '../navigation';
 import { useI18n } from '../ui/preferences';
 
@@ -69,7 +70,9 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
     document.addEventListener('dragenter', enter, true);
     document.addEventListener('dragover', enter, true);
     document.addEventListener('dragleave', leave, true);
-    document.addEventListener('drop', drop, true);
+    // React handles portal drops at the body before they reach document.
+    // Clearing in capture can unmount the target before its onDrop runs.
+    document.addEventListener('drop', drop);
     document.addEventListener('dragend', clear, true);
     document.addEventListener('keydown', key);
     window.addEventListener('blur', clear);
@@ -82,7 +85,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
       document.removeEventListener('dragenter', enter, true);
       document.removeEventListener('dragover', enter, true);
       document.removeEventListener('dragleave', leave, true);
-      document.removeEventListener('drop', drop, true);
+      document.removeEventListener('drop', drop);
       document.removeEventListener('dragend', clear, true);
       document.removeEventListener('keydown', key);
       window.removeEventListener('blur', clear);
@@ -129,6 +132,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   }
   return <>
     <div className="workbook-toolbar" role="group" aria-label={t('工作簿工具栏')}>
+      <TableFileActions/>
       <Select className="workbook-picker" aria-label={t('工作簿')} value={book?.id} disabled={busy || !!replacement || !!importing}
         options={books.map(b=>({value:b.id,label:b.title}))} onChange={id=>{setSelection(id);setError('');}}/>
       {canEdit && <>
@@ -168,7 +172,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
               className={'workbook-drop-target '+target+(dropTarget===target?' is-over':'')+(!book && target==='replace'?' is-disabled':'')}
               aria-disabled={!book && target==='replace'}
               onDragOver={e=>{e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=!book && target==='replace'?'none':'copy';setDropTarget(target);}}
-              onDrop={e=>{e.preventDefault();e.stopPropagation();setDragging(false);setDropTarget(null);choose(Array.from(e.dataTransfer.files),target==='replace');}}>
+              onDrop={e=>{e.preventDefault();e.stopPropagation();dragActive.current=false;setDragging(false);setDropTarget(null);choose(Array.from(e.dataTransfer.files),target==='replace');}}>
               {target==='append'?<CloudUploadOutlined/>:<SwapOutlined/>}
               <div><strong>{t(target==='append'?'追加工作簿':'替换当前工作簿')}</strong>
                 {target==='replace' && <div className="workbook-drop-filename" title={book?.title}>{book?.title || t('请先选择工作簿')}</div>}

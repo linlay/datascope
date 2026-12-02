@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DataScope · 项目功能概览</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; color: #142a43; background: #f9fbfd; font: 16px/1.75 system-ui,"Microsoft YaHei",sans-serif }
+    header, main, footer { width: min(1120px, 90%); margin: auto }
+    header, footer { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; border-bottom: 1px solid #cbd7e2 }
+    .brand { display: inline-flex; gap: 10px; align-items: center; font: 750 23px/1.2 system-ui }
+    .mark { width: 23px; height: 23px; border: 5px solid #235bd0; border-radius: 50%; position: relative }
+    .mark::after { content: ''; position: absolute; inset: 4px; background: #235bd0; border-radius: 50% }
+    nav { display: flex; gap: 22px } a { color: #234474; text-underline-offset: 5px }
+    nav a { text-decoration: none } a:hover { text-decoration: underline } a:focus-visible { outline: 3px solid #4285ff; outline-offset: 3px }
+    .hero { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6%; padding: clamp(40px,7vw,90px) 0 }
+    h1, h2, h3, p, figure { margin: 0 } h1 { font-size: clamp(38px,4.7vw,65px); line-height: 1.17; letter-spacing: -.045em; margin: 12px 0 22px }
+    h2 { font-size: clamp(25px,3vw,34px); line-height: 1.35 } h3 { font-size: 19px; margin-bottom: 7px }
+    p { color: #405971 } .kicker { font-weight: 700; color: #245aba } .intro { max-width: 32em; font-size: 18px }
+    figure { background: radial-gradient(ellipse at top right,#234675,transparent 70%),#112940; padding: clamp(22px,3vw,38px); color: white; border-radius: 12px }
+    figcaption { font-weight: 700; margin-bottom: 17px } .flow { list-style: none; margin: 0; padding: 0 }
+    .flow li { position: relative; padding: 0 0 18px 26px; border-left: 1px solid #6488aa; margin-left: 5px }
+    .flow li:last-child { border-color: transparent; padding-bottom: 0 }
+    .flow li::before { content: ''; position: absolute; left: -5px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: #8bccff }
+    .flow span { display: block; font-size: 14px; color: #cfdeec }
+    .features { border-top: 2px solid #193955; padding: 28px 0 40px }
+    .grid { display: grid; grid-template-columns: repeat(3,1fr); column-gap: 36px; margin-top: 8px }
+    article { padding: 22px 0; border-bottom: 1px solid #d1dce5 }
+    .sources { padding: 25px 30px; background: #eaf1fc; border-radius: 8px; display: flex; align-items: baseline; gap: 32px }
+    .sources h2 { font-size: 20px; flex: none } .sources ul { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 0; margin: 0; list-style: none }
+    footer { margin-top: 38px; font-size: 14px; border-top: 1px solid #cbd7e2; border-bottom: 0; color: #52697e }
+    @media(max-width:760px) { .hero { grid-template-columns: 1fr; gap: 25px } .grid { grid-template-columns: repeat(2,1fr) } .sources { display: block } .sources ul { margin-top: 10px } }
+    @media(max-width:520px) { .grid { grid-template-columns: 1fr } nav { gap: 12px; font-size: 14px } .brand { font-size: 20px } }
+  </style>
+</head>
+<body>
+  <header><span class="brand"><i class="mark" aria-hidden="true"></i>DataScope</span><nav aria-label="页内导航"><a href="#features">主要功能</a><a href="#sources">支持的数据源</a></nav></header>
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <div><p class="kicker">数据库访问管理平台</p><h1 id="title">让每次查询<br>都按权限执行</h1>
+        <p class="intro">DataScope 把多个业务数据库接入同一个控制台。管理员为每个库配置访问策略，业务用户和 AI 客户端按各自身份查询数据、执行业务动作。</p></div>
+      <figure><figcaption>一次受控查询如何执行</figcaption><ol class="flow">
+        <li><strong>提交查询</strong><span>用户从查询工作台或数据库 MCP 发起请求。</span></li>
+        <li><strong>校验权限并改写 SQL</strong><span>检查可访问的表和字段，按业务身份加入行过滤条件。</span></li>
+        <li><strong>返回结果并记录审计</strong><span>用户获得可见数据，管理员可按请求 ID 追踪执行过程。</span></li>
+      </ol></figure>
+    </section>
+    <section class="features" id="features" aria-labelledby="feature-title"><h2 id="feature-title">主要功能</h2><div class="grid">
+      <article><h3>数据接入与同步</h3><p>连接业务库，或将 XLSX、CSV、TSV 导入为可查询的数据表。需要持续更新时，可配置导入脚本和定时任务。</p></article>
+      <article><h3>逐库授权与查询</h3><p>按用户分配数据库权限，再用表、字段和行策略限定可见范围。在查询工作台运行 SQL，在「表数据」中分页浏览记录。</p></article>
+      <article><h3>业务动作</h3><p>将业务操作封装为带参数的脚本动作。在动作工作台先试运行，核对结果后再正式执行；写入操作由事务管理。</p></article>
+      <article><h3>知识与业务视图</h3><p>为每个数据库维护术语、指标口径和查询示例。用 HTML 视图呈现业务数据，发布前可切换身份核对可见字段和记录。</p></article>
+      <article><h3>MCP 客户端接入</h3><p>AI 客户端可通过逐库 MCP 查询数据、检索知识或调用已授权的动作。管理 MCP 则供具备相应权限的用户维护平台配置。</p></article>
+      <article><h3>审计与问题排查</h3><p>独立审计库记录请求、权限检查、SQL 改写和执行情况。按请求 ID、操作用户或业务身份检索，可追溯一次调用的结果。</p></article>
+    </div></section>
+    <section class="sources" id="sources"><h2>支持的数据源</h2><ul><li>SQLite</li><li>MySQL</li><li>PostgreSQL</li><li>Oracle</li><li>达梦 DM8</li><li>OceanBase（MySQL 模式）</li></ul></section>
+  </main>
+  <footer>DataScope 项目概览<span>操作指南见控制台「使用帮助」</span></footer>
+</body>
+</html>

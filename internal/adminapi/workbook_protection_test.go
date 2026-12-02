@@ -33,7 +33,7 @@ func TestEditorWorkbookProtection(t *testing.T) {
 		check(err)
 		protection, err := got.GetSheetProtection("Sheet1")
 		check(err)
-		if protection.InsertRows || protection.DeleteRows || protection.InsertColumns || protection.DeleteColumns || !protection.SelectUnlockedCells {
+		if protection.InsertRows || !protection.DeleteRows || protection.InsertColumns || protection.DeleteColumns || !protection.SelectUnlockedCells {
 			t.Fatal(protection)
 		}
 		if got.UnprotectSheet("Sheet1", "wrong") == nil || got.UnprotectWorkbook("wrong") == nil {
@@ -46,7 +46,6 @@ func TestEditorWorkbookProtection(t *testing.T) {
 		if header.Protection == nil || !header.Protection.Locked {
 			t.Fatal("unlocked header")
 		}
-		check(got.Close())
 		z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		check(err)
 		found := false
@@ -57,13 +56,169 @@ func TestEditorWorkbookProtection(t *testing.T) {
 			doc, err := workbookXML(part)
 			check(err)
 			allowed := doc.Root().FindElement("./protectedRanges/protectedRange")
-			if allowed == nil || allowed.SelectAttrValue("sqref", "") != "A3:B3 A5:B5" {
-				t.Fatal("unexpected editable area", allowed)
+			if allowed != nil {
+				t.Fatal("legacy edit range remains", allowed)
+			}
+			for _, cell := range []string{"A3", "B5", "A4", "B1000", "XFD1000000"} {
+				styleID, err := got.GetCellStyle("Sheet1", cell)
+				check(err)
+				style, err := got.GetStyle(styleID)
+				check(err)
+				if style.Protection == nil || style.Protection.Locked {
+					t.Fatalf("data cell %s locked", cell)
+				}
+			}
+			for _, cell := range []string{"A1", "XFD1", "A2", "XFD2"} {
+				styleID, err := got.GetCellStyle("Sheet1", cell)
+				check(err)
+				style, err := got.GetStyle(styleID)
+				check(err)
+				if style.Protection == nil || !style.Protection.Locked {
+					t.Fatalf("header cell %s unlocked", cell)
+				}
 			}
 			found = true
 		}
+		check(got.Close())
 		if !found {
 			t.Fatal("missing worksheet")
+		}
+	}
+}
+
+func TestEditorWorkbookPreservesReadOnlySheets(t *testing.T) {
+	book := excelize.NewFile()
+	defer book.Close()
+	for _, name := range []string{"Protected", "Hidden", "Empty", "HeaderOnly"} {
+		if _, err := book.NewSheet(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"Sheet1", "Protected", "Hidden", "HeaderOnly"} {
+		if err := book.SetCellStr(name, "A1", "id"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := book.ProtectSheet("Protected", &excelize.SheetProtectionOptions{Password: "source-password"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetSheetVisible("Hidden", false); err != nil {
+		t.Fatal(err)
+	}
+	unlocked, err := book.NewStyle(&excelize.Style{Protection: &excelize.Protection{Locked: false}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Protected", "Hidden", "Empty"} {
+		if err := book.SetColStyle(name, "C:D", unlocked); err != nil {
+			t.Fatal(err)
+		}
+		if err := book.SetCellStyle(name, "B3", "B3", unlocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buf, err := book.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	for range 3 {
+		data, err = editorWorkbook(data, "editor-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := excelize.OpenReader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Protected", "Hidden", "Empty", "HeaderOnly"} {
+			protection, err := got.GetSheetProtection(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			editable := name == "HeaderOnly"
+			if protection.InsertRows || protection.DeleteRows != editable {
+				t.Fatalf("unexpected row permissions for %s", name)
+			}
+			for _, cell := range []string{"B3", "C100", "XFD1000"} {
+				id, err := got.GetCellStyle(name, cell)
+				if err != nil {
+					t.Fatal(err)
+				}
+				style, err := got.GetStyle(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if style.Protection == nil || style.Protection.Locked == editable {
+					t.Fatalf("unexpected lock for %s!%s", name, cell)
+				}
+			}
+		}
+		got.Close()
+	}
+}
+
+func TestEditorWorkbookPreservesFormatsAndBoundsStyleCount(t *testing.T) {
+	book := excelize.NewFile()
+	defer book.Close()
+	book.SetCellStr("Sheet1", "A3", "amount")
+	book.SetCellFloat("Sheet1", "A4", 12.5, 2, 64)
+	formatted, err := book.NewStyle(&excelize.Style{NumFmt: 2, Font: &excelize.Font{Bold: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetColStyle("Sheet1", "C:D", formatted); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetCellStyle("Sheet1", "A4", "A4", formatted); err != nil {
+		t.Fatal(err)
+	}
+	buf, err := book.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	count := 0
+	for pass := range 3 {
+		data, err = editorWorkbook(data, "editor-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := excelize.OpenReader(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cell := range []string{"A4", "C1000"} {
+			id, err := got.GetCellStyle("Sheet1", cell)
+			if err != nil {
+				t.Fatal(err)
+			}
+			style, err := got.GetStyle(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if style.NumFmt != 2 || style.Font == nil || !style.Font.Bold || style.Protection == nil || style.Protection.Locked {
+				t.Fatalf("format or protection changed for %s: %+v", cell, style)
+			}
+		}
+		got.Close()
+		archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range archive.File {
+			if part.Name != "xl/styles.xml" {
+				continue
+			}
+			doc, err := workbookXML(part)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current := len(doc.Root().SelectElement("cellXfs").ChildElements())
+			if pass > 0 && current != count {
+				t.Fatalf("styles grow on reopen: %d -> %d", count, current)
+			}
+			count = current
 		}
 	}
 }

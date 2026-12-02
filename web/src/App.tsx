@@ -10,6 +10,7 @@ import { usePreferences } from './ui/preferences';
 import { QueryConfiguration } from './pages/QueryConfiguration';
 import { Actions } from './pages/Actions';
 import { WorkbookDataPage } from './pages/WorkbookDataPage';
+import { TableFileActions } from './components/TableFileActions';
 import { DataBrowser } from './pages/DataBrowser';
 import { McpManagement } from './pages/McpManagement';
 import { DatabaseSettings } from './pages/DatabaseSettings';
@@ -192,7 +193,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
   subTitle={t(selectedPage === 'table' ? '查看表数据需要当前数据库的全量查询权限（raw_query）。' : '当前账号缺少此页面所需的数据库权限，请联系空间所有者或管理员。')}
   extra={selectedPage === 'table' && can('query') && <Button onClick={()=>navigate('sql-workbench')}>{t('查询工作台')}</Button>}/>}
  {error && <Alert type="error" title={error} closable={loaded} onClose={()=>setError(undefined)} action={!loaded&&<Button onClick={()=>{setError(undefined);void loadOrganization(undefined,true).catch(e=>setError(e.message));}}>{t('刷新')}</Button>}/>}
-          {activePage === 'table' && (current?.workbook ? <WorkbookDataPage db={current} canEdit={can('config.write')}><DataBrowser table={route.selection} onOpenTable={openTable}/></WorkbookDataPage> : <DataBrowser table={route.selection} onOpenTable={openTable} />)}
+          {activePage === 'table' && (current?.workbook ? <WorkbookDataPage db={current} canEdit={can('config.write')}><DataBrowser table={route.selection} onOpenTable={openTable}/></WorkbookDataPage> : <><div className="workbook-toolbar"><TableFileActions/></div><DataBrowser table={route.selection} onOpenTable={openTable}/></>)}
           {activePage === 'sql-workbench' && <SqlWorkbench examples={current?.sql_examples} permissions={current?.permissions||[]} businessUserID={current?.business_user_id||0} />}
           {activePage === 'actions' && current && <Actions db={current} onSaved={()=>void refresh()}/> }
           {activePage === 'tables' && <QueryConfiguration id={dbID} onSaved={()=>{void refresh();}} />}

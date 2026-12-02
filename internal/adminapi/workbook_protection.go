@@ -4,8 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
-	"io"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/beevik/etree"
@@ -13,15 +13,15 @@ import (
 )
 
 // editorWorkbook adds native worksheet protection to the editor's copy.
-// Password-free edit ranges leave the table body writable without materializing
-// every blank cell in sparse tables or changing its number format.
+// Data rows use unlocked styles so editors can delete whole rows. Column and
+// header-row defaults also allow unlimited appends without materializing cells.
 func editorWorkbook(data []byte, password string) ([]byte, error) {
 	book, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 	if err != nil {
 		return nil, err
 	}
 	defer book.Close()
-	ranges := make(map[string]string)
+	headers := make(map[string]int)
 	for _, name := range book.GetSheetList() {
 		visible, err := book.GetSheetVisible(name)
 		if err != nil {
@@ -31,7 +31,7 @@ func editorWorkbook(data []byte, password string) ([]byte, error) {
 		switch err := book.UnprotectSheet(name, password); {
 		case err == nil, errors.Is(err, excelize.ErrUnprotectSheet):
 			if visible {
-				ranges[name], err = workbookEditRange(book, name)
+				headers[name], err = workbookHeaderRow(book, name)
 				if err != nil {
 					return nil, err
 				}
@@ -42,7 +42,10 @@ func editorWorkbook(data []byte, password string) ([]byte, error) {
 		default:
 			return nil, err
 		}
-		if err := book.ProtectSheet(name, &excelize.SheetProtectionOptions{Password: key, AlgorithmName: "SHA-512", SelectLockedCells: true, SelectUnlockedCells: true}); err != nil {
+		// Appending uses the blank rows below the header. Native insertion copies
+		// protection from the row above (including the header), so keep it blocked.
+		editable := headers[name] > 0
+		if err := book.ProtectSheet(name, &excelize.SheetProtectionOptions{Password: key, AlgorithmName: "SHA-512", SelectLockedCells: true, SelectUnlockedCells: true, DeleteRows: editable}); err != nil {
 			return nil, err
 		}
 	}
@@ -53,52 +56,27 @@ func editorWorkbook(data []byte, password string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return applyWorkbookRanges(buffer.Bytes(), ranges)
+	return applyWorkbookRowStyles(buffer.Bytes(), headers)
 }
 
-func workbookEditRange(book *excelize.File, name string) (string, error) {
+func workbookHeaderRow(book *excelize.File, name string) (int, error) {
 	rows, err := book.Rows(name)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	defer rows.Close()
-	var spans []string
-	var width, start, last int
-	flush := func() {
-		if start > 0 {
-			first, _ := excelize.CoordinatesToCellName(1, start)
-			end, _ := excelize.CoordinatesToCellName(width, last)
-			spans = append(spans, first+":"+end)
-			start = 0
-		}
-	}
 	for line := 1; rows.Next(); line++ {
 		cells, err := rows.Columns()
 		if err != nil {
-			return "", err
+			return 0, err
 		}
-		nonempty := false
 		for _, cell := range cells {
 			if strings.TrimSpace(cell) != "" {
-				nonempty = true
-				break
+				return line, nil
 			}
 		}
-		if !nonempty {
-			flush()
-			continue
-		}
-		if width == 0 {
-			width = len(cells)
-			continue
-		}
-		if start == 0 {
-			start = line
-		}
-		last = line
 	}
-	flush()
-	return strings.Join(spans, " "), rows.Error()
+	return 0, rows.Error()
 }
 
 func workbookXML(file *zip.File) (*etree.Document, error) {
@@ -120,7 +98,7 @@ func workbookXML(file *zip.File) (*etree.Document, error) {
 	return doc, nil
 }
 
-func applyWorkbookRanges(data []byte, ranges map[string]string) ([]byte, error) {
+func applyWorkbookRowStyles(data []byte, headers map[string]int) ([]byte, error) {
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
@@ -151,22 +129,86 @@ func applyWorkbookRanges(data []byte, ranges map[string]string) ([]byte, error) 
 			styles = target
 		}
 	}
-	sheets := make(map[string]string)
+	sheets := make(map[string]int)
 	for _, sheet := range manifest.Root().FindElements("./sheets/sheet") {
 		target := targets[sheet.SelectAttrValue("r:id", "")]
 		if files[target] == nil {
 			return nil, errors.New("missing worksheet")
 		}
-		sheets[target] = ranges[sheet.SelectAttrValue("name", "")]
+		sheets[target] = headers[sheet.SelectAttrValue("name", "")]
+	}
+	// Reuse equivalent styles on reopen; preserve number formats and appearance.
+	styleDoc, err := workbookXML(files[styles])
+	if err != nil {
+		return nil, err
+	}
+	xfs := styleDoc.Root().SelectElement("cellXfs")
+	if xfs == nil {
+		return nil, errors.New("missing cell styles")
+	}
+	originals := xfs.ChildElements()
+	styleKey := func(xf *etree.Element) string {
+		doc := etree.NewDocument()
+		doc.SetRoot(xf.Copy())
+		key, _ := doc.WriteToString()
+		return key
+	}
+	known := make(map[string]int)
+	for i, xf := range originals {
+		known[styleKey(xf)] = i
+	}
+	type styleVariant struct {
+		original string
+		locked   bool
+	}
+	variants := make(map[styleVariant]string)
+	styleFor := func(raw string, locked bool) (string, error) {
+		variant := styleVariant{raw, locked}
+		if mapped, ok := variants[variant]; ok {
+			return mapped, nil
+		}
+		id := 0
+		var err error
+		if raw != "" {
+			id, err = strconv.Atoi(raw)
+		}
+		if err != nil || id < 0 || id >= len(originals) {
+			return "", errors.New("invalid cell style")
+		}
+		xf := originals[id].Copy()
+		protection := xf.SelectElement("protection")
+		if protection == nil {
+			protection = xf.CreateElement("protection")
+		}
+		value := "false"
+		if locked {
+			value = "true"
+		}
+		protection.CreateAttr("locked", value)
+		xf.CreateAttr("applyProtection", "true")
+		key := styleKey(xf)
+		index, ok := known[key]
+		if !ok {
+			index = len(xfs.ChildElements())
+			xfs.AddChild(xf)
+			known[key] = index
+		}
+		mapped := strconv.Itoa(index)
+		variants[variant] = mapped
+		return mapped, nil
 	}
 	var result bytes.Buffer
 	out := zip.NewWriter(&result)
 	for _, f := range archive.File {
-		ref, sheet := sheets[f.Name]
+		header, sheet := sheets[f.Name]
 		if !sheet && f.Name != styles {
 			if err := out.Copy(f); err != nil {
 				return nil, err
 			}
+			continue
+		}
+		// Styles are written after all worksheets have contributed their variants.
+		if f.Name == styles {
 			continue
 		}
 		doc, err := workbookXML(f)
@@ -174,35 +216,132 @@ func applyWorkbookRanges(data []byte, ranges map[string]string) ([]byte, error) 
 			return nil, err
 		}
 		root := doc.Root()
-		if sheet {
-			guard := root.SelectElement("sheetProtection")
-			if guard == nil {
-				return nil, errors.New("missing sheet protection")
+		if root.SelectElement("sheetProtection") == nil {
+			return nil, errors.New("missing sheet protection")
+		}
+		if old := root.SelectElement("protectedRanges"); old != nil {
+			root.RemoveChild(old)
+		}
+		cols := root.SelectElement("cols")
+		if cols == nil {
+			cols = etree.NewElement("cols")
+			data := root.SelectElement("sheetData")
+			if data == nil {
+				return nil, errors.New("missing sheet data")
 			}
-			if old := root.SelectElement("protectedRanges"); old != nil {
-				root.RemoveChild(old)
+			root.InsertChildAt(data.Index(), cols)
+		}
+		// Cover gaps between existing column definitions without enumerating cells.
+		next := 1
+		for _, col := range cols.ChildElements() {
+			min, e1 := strconv.Atoi(col.SelectAttrValue("min", ""))
+			max, e2 := strconv.Atoi(col.SelectAttrValue("max", ""))
+			if e1 != nil || e2 != nil || min < next || max < min || max > excelize.MaxColumns {
+				return nil, errors.New("invalid column range")
 			}
-			if ref != "" {
-				allowed := etree.NewElement("protectedRanges")
-				area := allowed.CreateElement("protectedRange")
-				area.CreateAttr("name", "DataScopeRows")
-				area.CreateAttr("sqref", ref)
-				root.InsertChildAt(guard.Index()+1, allowed)
+			if next < min {
+				gap := etree.NewElement("col")
+				gap.CreateAttr("min", strconv.Itoa(next))
+				gap.CreateAttr("max", strconv.Itoa(min-1))
+				cols.InsertChildAt(col.Index(), gap)
 			}
-		} else {
-			// Pre-existing unlocked cell, row or column styles must not open
-			// holes in the header or beyond the table.
-			for _, xf := range root.FindElements(".//xf/protection") {
-				xf.CreateAttr("locked", "1")
+			next = max + 1
+		}
+		if next <= excelize.MaxColumns {
+			col := cols.CreateElement("col")
+			col.CreateAttr("min", strconv.Itoa(next))
+			col.CreateAttr("max", strconv.Itoa(excelize.MaxColumns))
+		}
+		columnStyles := make([]string, excelize.MaxColumns+1)
+		for _, col := range cols.ChildElements() {
+			original := col.SelectAttrValue("style", "0")
+			min, _ := strconv.Atoi(col.SelectAttrValue("min", ""))
+			max, _ := strconv.Atoi(col.SelectAttrValue("max", ""))
+			for i := min; i <= max; i++ {
+				columnStyles[i] = original
+			}
+			mapped, err := styleFor(original, header == 0)
+			if err != nil {
+				return nil, err
+			}
+			col.CreateAttr("style", mapped)
+		}
+		data := root.SelectElement("sheetData")
+		if data == nil {
+			return nil, errors.New("missing sheet data")
+		}
+		// Lock the header and any leading blank rows across the entire sheet width.
+		rowElements := make(map[int]*etree.Element)
+		for _, row := range data.ChildElements() {
+			number, err := strconv.Atoi(row.SelectAttrValue("r", ""))
+			if err != nil || number < 1 {
+				return nil, errors.New("invalid row number")
+			}
+			rowElements[number] = row
+			locked := header == 0 || number <= header
+			originalRow := row.SelectAttrValue("s", "")
+			mapped, err := styleFor(originalRow, locked)
+			if err != nil {
+				return nil, err
+			}
+			row.CreateAttr("s", mapped)
+			row.CreateAttr("customFormat", "1")
+			for _, cell := range row.ChildElements() {
+				column, _, err := excelize.CellNameToCoordinates(cell.SelectAttrValue("r", ""))
+				if err != nil {
+					return nil, err
+				}
+				original := cell.SelectAttrValue("s", "")
+				if original == "" {
+					original = originalRow
+					if original == "" {
+						original = columnStyles[column]
+					}
+				}
+				mapped, err := styleFor(original, locked)
+				if err != nil {
+					return nil, err
+				}
+				cell.CreateAttr("s", mapped)
 			}
 		}
-		var dest io.Writer
-		if dest, err = out.CreateHeader(&f.FileHeader); err != nil {
+		for number := header; number >= 1; number-- {
+			if rowElements[number] != nil {
+				continue
+			}
+			row := etree.NewElement("row")
+			row.CreateAttr("r", strconv.Itoa(number))
+			mapped, err := styleFor("", true)
+			if err != nil {
+				return nil, err
+			}
+			row.CreateAttr("s", mapped)
+			row.CreateAttr("customFormat", "1")
+			index := len(data.Child)
+			for _, existing := range data.ChildElements() {
+				n, _ := strconv.Atoi(existing.SelectAttrValue("r", ""))
+				if n > number {
+					index = existing.Index()
+					break
+				}
+			}
+			data.InsertChildAt(index, row)
+		}
+		dest, err := out.CreateHeader(&f.FileHeader)
+		if err != nil {
 			return nil, err
 		}
-		if _, err = doc.WriteTo(dest); err != nil {
+		if _, err := doc.WriteTo(dest); err != nil {
 			return nil, err
 		}
+	}
+	xfs.CreateAttr("count", strconv.Itoa(len(xfs.ChildElements())))
+	dest, err := out.CreateHeader(&files[styles].FileHeader)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := styleDoc.WriteTo(dest); err != nil {
+		return nil, err
 	}
 	if err := out.Close(); err != nil {
 		return nil, err
