@@ -350,7 +350,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				writeJSON(w, 503, map[string]string{"error": "在线编辑服务配置不完整"})
 				return
 			}
-			if err := direct.editor(w, file, u); err != nil {
+			if err := direct.editor(w, file, u, r.URL.Query().Get("lang")); err != nil {
 				platformError(w, err)
 			}
 			return

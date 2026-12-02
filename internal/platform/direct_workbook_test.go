@@ -89,8 +89,18 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 	}
 	var config struct {
 		Document     struct{ Key, URL string }
-		EditorConfig struct{ CallbackURL string }
+		EditorConfig struct{ CallbackURL, Lang string }
 	}
+	checkLanguage := func(endpoint string) {
+		t.Helper()
+		for _, locale := range []struct{ query, want string }{{"", "zh"}, {"?lang=en", "en"}, {"?lang=zh-CN", "zh"}} {
+			must(t, json.Unmarshal(check(owner, "POST", endpoint+locale.query, nil, 200), &config))
+			if config.EditorConfig.Lang != locale.want {
+				t.Fatalf("%s: language=%q, want %q", endpoint+locale.query, config.EditorConfig.Lang, locale.want)
+			}
+		}
+	}
+	checkLanguage(path + "/editor-config")
 	must(t, json.Unmarshal(check(owner, "POST", path+"/editor-config", nil, 200), &config))
 	check(http.DefaultClient, "GET", config.Document.URL, nil, 200)
 	cb := map[string]any{"status": 2, "key": config.Document.Key, "url": office.URL + "/cache/files/result.xlsx"}
@@ -133,6 +143,7 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 		must(t, err)
 		defer db.Close()
 		base := server.URL + "/api/databases/" + source.ID + "/workbook"
+		checkLanguage(base + "/editor-config")
 		check(owner, "GET", files+"/source-"+source.ID+"/download", nil, 404)
 		save := func() {
 			must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))

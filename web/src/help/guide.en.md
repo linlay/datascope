@@ -18,6 +18,8 @@ In the database workspace, regular users see their own spaces and authorized sou
 
 ## Excel workbooks and table data
 
+The online editor's menus, toolbar and messages follow the DataScope interface language: Simplified Chinese or English. The language is applied when opening a workbook. After changing the interface language, reopen the workbook to apply it; changing language does not reload an active editing session.
+
 In **Add database**, choose **Upload file** and upload an .xlsx, .csv or .tsv file. **Table data** opens the new source. Both **Preview** and **Edit** open the editable workbook and require a configured direct ONLYOFFICE connection, raw query access and configuration write access. **Database** displays the SQLite tables. Users with raw query access only open this view directly.
 
 The compact toolbar at the top of **Table data** groups workbook selection, adding, replacement and view switching. **Query tables** appears inline; long lists are truncated and can be viewed in full on hover or keyboard focus. The information icon explains shared workbook permissions and drag and drop uploads.

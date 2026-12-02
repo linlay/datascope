@@ -184,7 +184,7 @@ func (o *workbookOffice) workbooks(w http.ResponseWriter, r *http.Request, user 
 		if !o.ready() {
 			return hubStatus{503, "在线编辑服务配置不完整"}
 		}
-		return o.editor(w, file, user)
+		return o.editor(w, file, user, r.URL.Query().Get("lang"))
 	default:
 		return hubStatus{404, "找不到文件"}
 	}
@@ -202,7 +202,11 @@ func (o *workbookOffice) serviceURL(path string, ttl time.Duration) string {
 	return o.callbackBase + path + "?expires=" + expiry + "&sig=" + o.signature(path, expiry)
 }
 
-func (o *workbookOffice) editor(w http.ResponseWriter, file workbookInfo, user management.User) error {
+func (o *workbookOffice) editor(w http.ResponseWriter, file workbookInfo, user management.User, language string) error {
+	lang := "zh"
+	if language == "en" {
+		lang = "en"
+	}
 	generation := strconv.FormatInt(file.Generation, 10)
 	base := workbookServicePath + file.ID + "/" + generation + "/"
 	title := file.Title
@@ -217,6 +221,7 @@ func (o *workbookOffice) editor(w http.ResponseWriter, file workbookInfo, user m
 			"permissions": map[string]bool{"edit": true, "download": true},
 		},
 		"editorConfig": map[string]any{
+			"lang":          lang,
 			"mode":          "edit",
 			"callbackUrl":   o.serviceURL(base+"save", 7*24*time.Hour),
 			"user":          map[string]string{"id": strconv.FormatInt(user.ID, 10), "name": user.Username},
