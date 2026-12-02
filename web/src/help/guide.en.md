@@ -22,6 +22,8 @@ The online editor's menus, toolbar and messages follow the DataScope interface l
 
 In **Add database**, choose **Upload file** and upload an .xlsx, .csv or .tsv file. **Table data** opens the new source. Both **Preview** and **Edit** open the editable workbook and require a configured direct ONLYOFFICE connection, raw query access and configuration write access. **Database** displays the SQLite tables. Users with raw query access only open this view directly.
 
+The workbook keeps its column widths. Columns without an explicit width use the worksheet default. If the preview shows only row numbers, switch to **Database** to check the imported records.
+
 In **Table data**, click **New Excel**, enter a file name and put the column headers in the first row. Separate columns with tabs or paste a range from Excel. Headers alone create an empty table. Click **Preview and edit import structure**, review the SQL table name, columns and types, then click **Save and create table**. From a workbook source this appends to the current database and requires configuration write access. From an ordinary database it creates a workbook source with the chosen name in the current space and requires source registration permission. Saving opens the new table. Switch to **Edit** to enter more data.
 
 The compact toolbar for workbook sources groups workbook selection, adding, replacement and view switching. **Query tables** appears inline; long lists are truncated and can be viewed in full on hover or keyboard focus. The information icon explains shared workbook permissions and drag and drop uploads.

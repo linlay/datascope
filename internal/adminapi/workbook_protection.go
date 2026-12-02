@@ -253,7 +253,15 @@ func applyWorkbookRowStyles(data []byte, headers map[string]int) ([]byte, error)
 			col.CreateAttr("max", strconv.Itoa(excelize.MaxColumns))
 		}
 		columnStyles := make([]string, excelize.MaxColumns+1)
+		// Give style-only ranges an explicit display width in the editor copy.
+		defaultWidth := "9.140625" // excelize's standard column width
+		if format := root.SelectElement("sheetFormatPr"); format != nil {
+			defaultWidth = format.SelectAttrValue("defaultColWidth", defaultWidth)
+		}
 		for _, col := range cols.ChildElements() {
+			if col.SelectAttr("width") == nil {
+				col.CreateAttr("width", defaultWidth)
+			}
 			original := col.SelectAttrValue("style", "0")
 			min, _ := strconv.Atoi(col.SelectAttrValue("min", ""))
 			max, _ := strconv.Atoi(col.SelectAttrValue("max", ""))

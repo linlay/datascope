@@ -23,6 +23,9 @@ func TestEditorWorkbookProtection(t *testing.T) {
 	style, err := book.NewStyle(&excelize.Style{Protection: &excelize.Protection{Locked: false}})
 	check(err)
 	check(book.SetCellStyle("Sheet1", "A2", "B2", style))
+	defaultWidth := 15.0
+	check(book.SetSheetProps("Sheet1", &excelize.SheetPropsOptions{DefaultColWidth: &defaultWidth}))
+	check(book.SetColWidth("Sheet1", "B", "B", 22))
 	buf, err := book.WriteToBuffer()
 	check(err)
 	data := buf.Bytes()
@@ -55,6 +58,15 @@ func TestEditorWorkbookProtection(t *testing.T) {
 			}
 			doc, err := workbookXML(part)
 			check(err)
+			cols := doc.Root().FindElements("./cols/col")
+			if len(cols) != 3 {
+				t.Fatalf("expected three column ranges, got %d", len(cols))
+			}
+			for i, width := range []string{"15", "22", "15"} {
+				if actual := cols[i].SelectAttrValue("width", ""); actual != width {
+					t.Fatalf("column range %d width = %q, want %q", i, actual, width)
+				}
+			}
 			allowed := doc.Root().FindElement("./protectedRanges/protectedRange")
 			if allowed != nil {
 				t.Fatal("legacy edit range remains", allowed)
