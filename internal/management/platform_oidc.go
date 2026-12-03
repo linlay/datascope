@@ -190,6 +190,7 @@ func (c PlatformOIDCConfig) Endpoints(ctx context.Context) (OIDCEndpoints, error
 }
 
 type oidcIdentity struct {
+	IDToken                         string `json:"-"`
 	AccessToken                     string `json:"-"`
 	issuer, subject, username, name string
 }
@@ -266,7 +267,7 @@ func (c PlatformOIDCConfig) Exchange(ctx context.Context, ep OIDCEndpoints, code
 		username = claimString(claims[c.UsernameClaim])
 	}
 	name, _ := claims["name"].(string)
-	return oidcIdentity{AccessToken: response.AccessToken, issuer: c.Issuer, subject: sub, username: username, name: strings.TrimSpace(name)}, nil
+	return oidcIdentity{IDToken: response.IDToken, AccessToken: response.AccessToken, issuer: c.Issuer, subject: sub, username: username, name: strings.TrimSpace(name)}, nil
 }
 
 // ResolveOIDCUser finds or creates an OIDC account in the shared username directory. The immediate transaction

@@ -41,7 +41,7 @@ func xiaojun(w http.ResponseWriter, r *http.Request, token string, store *manage
 			return
 		}
 		if path == "config" && token == "" {
-			fail(403, "请使用企业 SSO 登录 DataScope 后重试")
+			fail(403, "请使用企业 OIDC 重新登录 DataScope 以获取 ID Token")
 			return
 		}
 		var config xiaojunConfig
@@ -80,7 +80,7 @@ func xiaojun(w http.ResponseWriter, r *http.Request, token string, store *manage
 		return
 	}
 	if token == "" {
-		fail(403, "请使用企业 SSO 登录 DataScope 后重试")
+		fail(403, "请使用企业 OIDC 重新登录 DataScope 以获取 ID Token")
 		return
 	}
 	route := xiaojunRoutes[r.Method]
@@ -109,6 +109,10 @@ func xiaojun(w http.ResponseWriter, r *http.Request, token string, store *manage
 		return
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized {
+		fail(401, "小君 AI 拒绝了企业 JWT。请重新登录 DataScope；若仍失败，请管理员核对 ID Token 的公钥、用户字段和受众。")
+		return
+	}
 	if res.StatusCode >= 300 && res.StatusCode < 400 || !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
 		fail(502, "小君 AI API 返回了意外响应，请检查服务地址")
 		return

@@ -21,6 +21,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	f := setup(t)
 	keys, sign := oneIDFixture(t)
 	t.Setenv("DATASCOPE_AUTH_OIDC_CLIENT_SECRET", "test-secret")
+	accessJWT := sign(map[string]any{"sub": "delegated-service", "aud": "document-hub"}, "RS256")
 	var grants sync.Map
 	var issuer string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +57,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 				return
 			}
 			account := params.Get("account")
-			json.NewEncoder(w).Encode(map[string]string{"access_token": "reader-delegated-credential", "id_token": sign(map[string]any{"iss": issuer, "aud": "console", "sub": "subject-" + account, "staffuserid": account, "name": "Employee " + account, "nonce": params.Get("nonce")}, "RS256")})
+			json.NewEncoder(w).Encode(map[string]string{"access_token": accessJWT, "id_token": sign(map[string]any{"iss": issuer, "aud": "console", "sub": "subject-" + account, "staffuserid": account, "name": "Employee " + account, "nonce": params.Get("nonce")}, "RS256")})
 		default:
 			http.NotFound(w, r)
 		}
@@ -65,7 +66,7 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	issuer = provider.URL + "/tenant"
 
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer reader-delegated-credential" || r.Header.Get("Cookie") != "" {
+		if r.Header.Get("Authorization") != "Bearer "+accessJWT || r.Header.Get("Cookie") != "" {
 			t.Error("expected only delegated access token at document hub")
 		}
 		switch r.URL.Path {
@@ -165,6 +166,36 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 		t.Fatal(user)
 	}
 	check(oidc, "/api/personal-files", 200)
+	// The document service accepts a signed access token. Xiaojun expects the
+	// signed JWT from the same OIDC exchange, with the user's staff identity.
+	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		parts := strings.Split(bearer, ".")
+		if !ok || len(parts) != 3 {
+			t.Error("missing signed OIDC bearer")
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+		var claims map[string]any
+		if err != nil || json.Unmarshal(payload, &claims) != nil || claims["staffuserid"] != "oidc-reader" || claims["iss"] != issuer {
+			t.Error("wrong OIDC identity")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"code":0,"data":{}}`))
+	}))
+	defer agent.Close()
+	t.Setenv("XIAOJUN_API_BASE_URL", agent.URL)
+	req, err := http.NewRequest("GET", base+"/api/xiaojun/connectors/datascope-test", nil)
+	must(t, err)
+	req.Header.Set("X-DataScope-Client", "xiaojun")
+	res, err := oidc.Do(req)
+	must(t, err)
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("Xiaojun authorization status %d", res.StatusCode)
+	}
+
 	check(local, "/api/personal-files", 403)
 	if status, _ := request(t, oidc, "POST", base+"/api/auth/logout", map[string]any{}); status != 200 {
 		t.Fatal("OIDC logout", status)

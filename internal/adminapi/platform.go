@@ -127,7 +127,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				writeJSON(w, 401, map[string]string{"error": e.Error()})
 				return
 			}
-			if e := setWebSession(w, r, app, u, policy, 0, ""); e != nil {
+			if e := setWebSession(w, r, app, u, policy, 0, management.SessionCredentials{}); e != nil {
 				platformError(w, e)
 				return
 			}
@@ -138,7 +138,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		if c, e := r.Cookie("platform_session"); e == nil {
 			token = c.Value
 		}
-		u, accessToken, e := m.SessionIdentity(ctx, token, "web")
+		u, credentials, e := m.SessionIdentity(ctx, token, "web")
 		if e != nil {
 			writeJSON(w, 401, map[string]string{"error": "请先登录"})
 			return
@@ -149,14 +149,14 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		ctx = guard.WithUser(audit.With(ctx, meta), u)
 		r = r.WithContext(ctx)
 		if strings.HasPrefix(r.URL.Path, xiaojunPrefix) {
-			xiaojun(w, r, accessToken, m, u.SystemAdmin)
+			xiaojun(w, r, credentials.IDToken, m, u.SystemAdmin)
 			return
 		}
 		if r.URL.Path == personalFilesPath || strings.HasPrefix(r.URL.Path, personalFilesPath+"/") {
 			if direct != nil {
 				direct.personal(w, r, u)
 			} else {
-				files.serve(w, r, u, m, accessToken)
+				files.serve(w, r, u, m, credentials.AccessToken)
 			}
 			return
 		}
@@ -449,9 +449,9 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 	return localhostOnlyHost(http.NewCrossOriginProtection().Handler(audit.HTTPHandler(m.Audit, "web", h)))
 }
 
-func setWebSession(w http.ResponseWriter, r *http.Request, app *application.Service, u management.User, policy management.ResolvedAuth, oidcRevision int, accessToken string) error {
+func setWebSession(w http.ResponseWriter, r *http.Request, app *application.Service, u management.User, policy management.ResolvedAuth, oidcRevision int, credentials management.SessionCredentials) error {
 	const lifetime = 12 * time.Hour
-	token, err := app.Management.NewSessionForPolicy(r.Context(), u, "web", lifetime, policy, oidcRevision, accessToken)
+	token, err := app.Management.NewSessionForPolicy(r.Context(), u, "web", lifetime, policy, oidcRevision, credentials)
 	if err != nil {
 		return err
 	}
