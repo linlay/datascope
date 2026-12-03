@@ -89,13 +89,19 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 	}
 	if parts[2] == "file" && r.Method == http.MethodGet {
 		var data []byte
-		err = o.store.DB.QueryRowContext(ctx, "SELECT CONTENT_ FROM PERSONAL_WORKBOOK WHERE ID_=? AND GENERATION_=?", id, generation).Scan(&data)
+		var tables, prefix, mapping string
+		err = o.store.DB.QueryRowContext(ctx, `SELECT B.CONTENT_, COALESCE(S.SHEETS_,''), COALESCE(S.PREFIX_,''), COALESCE(S.IMPORT_SCHEMA_,'[]')
+            FROM PERSONAL_WORKBOOK B LEFT JOIN SOURCE_WORKBOOK S ON S.BOOK_=B.ID_ WHERE B.ID_=? AND B.GENERATION_=?`, id, generation).Scan(&data, &tables, &prefix, &mapping)
 		if err != nil {
 			reply(404)
 			return
 		}
 		if strings.HasPrefix(id, "source-") {
-			data, err = editorWorkbook(data, o.signature("protected-editor/"+id, "v1"))
+			var linked []string
+			linked, err = catalog.WorkbookSheetNames(tables, prefix, mapping)
+			if err == nil {
+				data, err = editorWorkbook(data, o.signature("protected-editor/"+id, "v1"), linked...)
+			}
 			if err != nil {
 				reply(500)
 				return
@@ -119,7 +125,7 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 		reply(200)
 	case 4:
 		// No changes remain in the editor. The next open must get a fresh cache key.
-		_, err = o.store.DB.ExecContext(ctx, "UPDATE main.PERSONAL_WORKBOOK SET GENERATION_=GENERATION_+1 WHERE ID_=? AND GENERATION_=?", id, generation)
+		err = o.closeUnchanged(ctx, id, generation)
 		if err != nil {
 			reply(500)
 			return
@@ -134,6 +140,26 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(400)
 	}
+}
+
+func (o *workbookOffice) closeUnchanged(ctx context.Context, id string, generation int64) error {
+	tx, err := o.store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "UPDATE PERSONAL_WORKBOOK SET GENERATION_=GENERATION_+1 WHERE ID_=? AND GENERATION_=?", id, generation)
+	if err != nil {
+		return err
+	}
+	changed, err := res.RowsAffected()
+	if err != nil || changed == 0 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM WORKBOOK_SAVE_EVENT WHERE BOOK_=?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (o *workbookOffice) result(ctx context.Context, raw string) ([]byte, error) {
@@ -219,6 +245,10 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 		return err
 	}
 	if linked {
+		data, err = restorePendingSheets(ctx, tx, id, data)
+		if err != nil {
+			return err
+		}
 		if err = catalog.SyncWorkbook(ctx, tx, id, data); err != nil {
 			return err
 		}

@@ -129,7 +129,7 @@ func (c *Catalog) importFiles(ctx context.Context, name, format string, src io.R
 			if err == nil {
 				defer tx.Rollback()
 				var sheets []string
-				sheets, err = importWorkbook(ctx, tx, bytes.NewReader(content), "main", "", false)
+				sheets, err = importWorkbook(ctx, tx, bytes.NewReader(content), "main", "", false, nil, nil)
 				if err == nil {
 					err = tx.Commit()
 					ctx = management.WithWorkbook(ctx, path, content, sheets, false)

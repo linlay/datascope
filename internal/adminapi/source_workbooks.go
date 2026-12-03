@@ -203,12 +203,28 @@ func handleSourceWorkbooks(w http.ResponseWriter, r *http.Request, m *management
 		writeJSON(w, 200, result)
 		return
 	}
-	if !(r.Method == "POST" && suffix == "" || r.Method == "PUT" && len(suffix) > 1 && strings.Count(suffix, "/") == 1) {
+	addSheet := r.Method == http.MethodPost && strings.HasSuffix(suffix, "/sheets") && strings.Count(suffix, "/") == 2
+	if !(addSheet || r.Method == "POST" && suffix == "" || r.Method == "PUT" && len(suffix) > 1 && strings.Count(suffix, "/") == 1) {
 		http.NotFound(w, r)
 		return
 	}
 	if err := guard.Require(ctx, m, source, "config.write"); err != nil {
 		platformError(w, err)
+		return
+	}
+	if addSheet {
+		var input struct {
+			Name string `json:"name"`
+		}
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input)
+		if err == nil {
+			err = appendAuxiliarySheet(ctx, m, source, strings.TrimSuffix(strings.TrimPrefix(suffix, "/"), "/sheets"), strings.TrimSpace(input.Name))
+		}
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]bool{"saved": true})
 		return
 	}
 	books, err := readWorkbookUploads(w, r)

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,14 +16,30 @@ import (
 // editorWorkbook adds native worksheet protection to the editor's copy.
 // Data rows use unlocked styles so editors can delete whole rows. Column and
 // header-row defaults also allow unlimited appends without materializing cells.
-func editorWorkbook(data []byte, password string) ([]byte, error) {
+func editorWorkbook(data []byte, password string, linked ...string) ([]byte, error) {
 	book, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 	if err != nil {
 		return nil, err
 	}
 	defer book.Close()
+	if len(linked) > 0 {
+		names := book.GetSheetList()
+		if len(names) == 0 {
+			return nil, errors.New("工作簿没有工作表")
+		}
+		if err := book.MoveSheet(linked[0], names[0]); err != nil {
+			return nil, err
+		}
+		if err := book.SetSheetVisible(linked[0], true); err != nil {
+			return nil, err
+		}
+	}
 	headers := make(map[string]int)
 	for _, name := range book.GetSheetList() {
+		if len(linked) > 0 && !slices.Contains(linked, name) {
+			continue
+		}
+		headers[name] = 0
 		visible, err := book.GetSheetVisible(name)
 		if err != nil {
 			return nil, err
@@ -166,7 +183,9 @@ func applyWorkbookRowStyles(data []byte, headers map[string]int) ([]byte, error)
 		if files[target] == nil {
 			return nil, errors.New("missing worksheet")
 		}
-		sheets[target] = headers[sheet.SelectAttrValue("name", "")]
+		if header, protected := headers[sheet.SelectAttrValue("name", "")]; protected {
+			sheets[target] = header
+		}
 	}
 	// Reuse equivalent styles on reopen; preserve number formats and appearance.
 	styleDoc, err := workbookXML(files[styles])

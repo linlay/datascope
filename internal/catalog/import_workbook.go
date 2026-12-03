@@ -19,7 +19,7 @@ import (
 )
 
 func ImportNamedWorkbook(ctx context.Context, tx *sql.Tx, schema string, b management.ImportedWorkbook) ([]string, error) {
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(b.Content), schema, b.Prefix, b.Delimited, b.Schema)
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(b.Content), schema, b.Prefix, b.Delimited, b.Schema, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Title, err)
 	}
@@ -87,19 +87,28 @@ func SyncUploadedWorkbook(ctx context.Context, tx *sql.Tx, id string, b manageme
 	return b.Content, SyncWorkbook(ctx, tx, id, b.Content)
 }
 
-func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, prefix string, delimited bool, mappings ...[]management.ImportTable) ([]string, error) {
+func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, prefix string, delimited bool, mapping []management.ImportTable, linked []string) ([]string, error) {
 	book, err := excelize.OpenReader(src, excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 8 << 20})
 	if err != nil {
 		return nil, fmt.Errorf("读取 XLSX 工作簿：%w", err)
 	}
 	defer book.Close()
-	var mapping []management.ImportTable
-	if len(mappings) > 0 {
-		mapping = mappings[0]
+	if linked != nil {
+		names := book.GetSheetList()
+		if len(linked) == 0 || len(names) == 0 || names[0] != linked[0] {
+			return nil, errPrimarySheet
+		}
+		visible, err := book.GetSheetVisible(linked[0])
+		if err != nil || !visible {
+			return nil, errPrimarySheet
+		}
 	}
 	used := map[string]bool{}
 	var sheets []string
 	for _, name := range book.GetSheetList() {
+		if linked != nil && !slices.Contains(linked, name) {
+			continue
+		}
 		visible, err := book.GetSheetVisible(name)
 		if err != nil {
 			return nil, err
@@ -212,6 +221,34 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 	return stmt != nil, rows.Error()
 }
 
+var errPrimarySheet = errors.New("首个数据库工作表必须保留原名、可见且位于首位")
+
+// WorkbookSheetNames resolves SQL table names back to their worksheet names in import order.
+func WorkbookSheetNames(tablesJSON, prefix, mappingJSON string) ([]string, error) {
+	var tables []string
+	var mapping []management.ImportTable
+	if err := json.Unmarshal([]byte(tablesJSON), &tables); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(mappingJSON), &mapping); err != nil {
+		return nil, err
+	}
+	sources := make(map[string]string, len(mapping))
+	for _, item := range mapping {
+		sources[item.Name] = item.Source
+	}
+	for i, table := range tables {
+		if source, ok := sources[table]; ok {
+			table = source
+		}
+		tables[i] = strings.TrimPrefix(table, prefix)
+	}
+	if len(tables) == 0 {
+		return nil, errPrimarySheet
+	}
+	return tables, nil
+}
+
 // SyncWorkbook preserves the saved workbook when its new structure cannot be
 // projected. In that case queries keep the last complete set of tables.
 func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error {
@@ -231,7 +268,14 @@ func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error
 	if err := json.Unmarshal([]byte(mappingJSON), &mapping); err != nil {
 		return err
 	}
-	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, delimited, mapping)
+	linked, err := WorkbookSheetNames(previous, prefix, mappingJSON)
+	if err != nil {
+		return err
+	}
+	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, delimited, mapping, linked)
+	if errors.Is(err, errPrimarySheet) {
+		return err
+	}
 	if err == nil {
 		err = publishSheets(ctx, tx, owned, names)
 	}

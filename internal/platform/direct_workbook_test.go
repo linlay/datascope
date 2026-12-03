@@ -128,6 +128,11 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 	}
 
 	t.Run("database workbook", func(t *testing.T) {
+		_, err := workbook.NewSheet("Inventory")
+		must(t, err)
+		must(t, workbook.SetCellValue("Inventory", "A1", "sku"))
+		content, err = workbook.WriteToBuffer()
+		must(t, err)
 		response, err := owner.Post(server.URL+"/api/databases/import?name=Budget&format=xlsx", "application/octet-stream", bytes.NewReader(content.Bytes()))
 		must(t, err)
 		defer response.Body.Close()
@@ -145,27 +150,83 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 		base := server.URL + "/api/databases/" + source.ID + "/workbook"
 		checkLanguage(base + "/editor-config")
 		check(owner, "GET", files+"/source-"+source.ID+"/download", nil, 404)
-		save := func() {
+		save := func(want int) {
 			must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
 			cb := map[string]any{"status": 2, "key": config.Document.Key, "url": office.URL + "/cache/files/result.xlsx"}
 			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"payload": cb}).SignedString([]byte(key))
 			must(t, err)
 			cb["token"] = token
-			check(http.DefaultClient, "POST", config.EditorConfig.CallbackURL, cb, 200)
+			check(http.DefaultClient, "POST", config.EditorConfig.CallbackURL, cb, want)
 		}
+		sheetsPath := base + "s/source-" + source.ID + "/sheets"
+		check(owner, "POST", sheetsPath, map[string]string{"name": "Notes"}, 201)
+		check(owner, "POST", sheetsPath, map[string]string{"name": "notes"}, 400)
+		must(t, workbook.SetCellValue("Inventory", "A2", "P01"))
 		must(t, workbook.SetCellValue("Sheet1", "A2", "updated"))
 		content, err = workbook.WriteToBuffer()
 		must(t, err)
-		save()
+		save(200)
 		var value string
 		must(t, db.QueryRow("SELECT saved FROM Sheet1").Scan(&value))
 		if value != "updated" {
 			t.Fatal(value)
 		}
+		// The old session saved after the append. Reopening must contain both edits.
+		must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
+		reopened, err := excelize.OpenReader(bytes.NewReader(check(http.DefaultClient, "GET", config.Document.URL, nil, 200)))
+		must(t, err)
+		defer reopened.Close()
+		if sheets := reopened.GetSheetList(); len(sheets) != 3 || sheets[0] != "Sheet1" || sheets[2] != "Notes" {
+			t.Fatal(sheets)
+		}
+		if p, err := reopened.GetSheetProtection("Notes"); err != nil || p != (excelize.SheetProtectionOptions{}) {
+			t.Fatalf("scratch protection %v, %v", p, err)
+		}
+		must(t, reopened.SetCellValue("Notes", "A1", "draft"))
+		must(t, reopened.SetCellFormula("Notes", "F10", "2+2"))
+		content, err = reopened.WriteToBuffer()
+		must(t, err)
+		save(200)
+		must(t, db.QueryRow("SELECT sku FROM Inventory").Scan(&value))
+		if value != "P01" {
+			t.Fatal(value)
+		}
+		var count int
+		must(t, db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Notes'").Scan(&count))
+		if count != 0 {
+			t.Fatal("scratch table was created")
+		}
+		must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
+		savedBytes := check(http.DefaultClient, "GET", config.Document.URL, nil, 200)
+		for _, op := range []string{"delete", "rename", "hide", "move"} {
+			edited, err := excelize.OpenReader(bytes.NewReader(savedBytes))
+			must(t, err)
+			formula, err := edited.GetCellFormula("Notes", "F10")
+			must(t, err)
+			if formula != "2+2" {
+				t.Fatal("scratch formula lost", formula)
+			}
+			switch op {
+			case "delete":
+				err = edited.DeleteSheet("Sheet1")
+			case "rename":
+				err = edited.SetSheetName("Sheet1", "Changed")
+			case "hide":
+				edited.SetActiveSheet(1)
+				err = edited.SetSheetVisible("Sheet1", false)
+			case "move":
+				err = edited.MoveSheet("Notes", "Sheet1")
+			}
+			must(t, err)
+			content, err = edited.WriteToBuffer()
+			must(t, err)
+			must(t, edited.Close())
+			save(502)
+		}
 		must(t, workbook.SetCellValue("Sheet1", "A1", "incompatible"))
 		content, err = workbook.WriteToBuffer()
 		must(t, err)
-		save()
+		save(200)
 		if !bytes.Contains(check(owner, "GET", base+"/status", nil, 200), []byte("Sheet1")) {
 			t.Fatal("missing synchronization error")
 		}

@@ -55,3 +55,38 @@
 .space-settings.ant-card :is(.ant-input-outlined, .ant-select-outlined, .ant-input-number-outlined):focus-within {
   box-shadow: 0 0 0 3px var(--primary-soft);
 }
+
+.space-settings-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 16px;
+}
+.space-settings-heading { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.space-settings-heading h2 { margin: 0; font-size: 1.25rem; line-height: 1.4; }
+.space-settings-heading p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; }
+.space-settings-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.space-settings-body > .ant-btn { justify-self: start; }
+.space-permissions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.space-permissions-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.space-permissions-panel h3 { margin: 0; font-size: 1rem; }
+.space-permissions-panel > .ant-btn { justify-self: start; }
+.space-settings-field { display: grid; min-width: 0; gap: 6px; }
+.space-settings-field > :is(span, label):first-child, .space-source-meta { font-size: 0.8125rem; color: var(--muted); }
+.space-settings-field .ant-input { min-width: 0; }
+.space-settings-field .ant-input-number { width: 100%; }
+.space-source-remove { padding-top: 12px; border-top: 1px solid var(--border); }
