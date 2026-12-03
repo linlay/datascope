@@ -140,6 +140,108 @@ func TestOrganizationSourceLifecycle(t *testing.T) {
 	_, err = f.app.Call(ctx, "remove_database", application.Input{DatabaseID: db.ID})
 	must(t, err)
 }
+func TestSpaceDetailsSearchAndDeletion(t *testing.T) {
+	f := setup(t)
+	ctx := f.ctx
+	description := " Budget forecasts "
+	result, err := f.app.Call(ctx, "create_organization", application.Input{Name: " Planning ", Description: &description})
+	must(t, err)
+	team := result.(management.Organization)
+	if team.Description != "Budget forecasts" || team.Name != "Planning" {
+		t.Fatalf("create: %+v", team)
+	}
+	_, err = f.m.CreateTeam(ctx, "planning", f.reader.ID)
+	if err == nil {
+		t.Fatal("accepted duplicate across owners")
+	}
+	_, err = f.m.CreateTeam(ctx, "Finance", f.reader.ID)
+	must(t, err)
+	search := func(ctx context.Context, query string) []management.Organization {
+		t.Helper()
+		result, err := f.app.Call(ctx, "list_organizations", application.Input{Query: query})
+		must(t, err)
+		return result.([]management.Organization)
+	}
+	if len(search(f.readerContext(), "forecast")) != 0 {
+		t.Fatal("search disclosed another space")
+	}
+	must(t, f.m.ChangeMember(ctx, team.ID, f.admin, f.reader.Username, "add_member"))
+	if hits := search(f.readerContext(), "FORECAST"); len(hits) != 1 || hits[0].ID != team.ID {
+		t.Fatalf("description search: %+v", hits)
+	}
+	edit := application.Input{OrganizationID: team.ID, Name: " finance "}
+	_, err = f.app.Call(ctx, "update_organization", edit)
+	if err == nil {
+		t.Fatal("accepted rename to duplicate")
+	}
+	edit.Name = "Annual plans"
+	_, err = f.app.Call(f.readerContext(), "update_organization", edit)
+	if !errors.Is(err, management.ErrDenied) {
+		t.Fatalf("member rename: %v", err)
+	}
+	result, err = f.app.Call(ctx, "update_organization", edit)
+	must(t, err)
+	if changed := result.(management.Organization); changed.ID != team.ID || changed.Description != team.Description {
+		t.Fatalf("rename: %+v", changed)
+	}
+	empty := ""
+	edit.Description = &empty
+	_, err = f.app.Call(ctx, "update_organization", edit)
+	must(t, err)
+	if len(search(ctx, "forecast")) != 0 || len(search(ctx, "annual")) != 1 {
+		t.Fatal("search did not reflect edit")
+	}
+	_, err = f.app.Call(f.readerContext(), "delete_organization", edit)
+	if !errors.Is(err, management.ErrDenied) {
+		t.Fatalf("member deletion: %v", err)
+	}
+	token, err := f.m.IssueDirectoryToken(ctx, team.ID, f.reader, "test", 3600)
+	must(t, err)
+	_, err = f.m.DB.Exec("INSERT INTO PERSONAL_WORKBOOK(ID_,ORG_,TITLE_,UPDATED_,CONTENT_) VALUES('test-book',?,'Book',CURRENT_TIMESTAMP,X'00')", team.ID)
+	must(t, err)
+	_, err = f.app.Call(ctx, "delete_organization", edit)
+	if err == nil {
+		t.Fatal("deleted occupied space")
+	}
+	_, err = f.m.DB.Exec("DELETE FROM PERSONAL_WORKBOOK WHERE ID_='test-book'")
+	must(t, err)
+	db, err := f.app.Call(ctx, "create_database", application.Input{OrganizationID: team.ID, Database: &catalog.Database{Name: "Space data", Driver: "sqlite", Path: "space-data.sqlite"}, CreateSQLite: true})
+	must(t, err)
+	_, err = f.app.Call(ctx, "delete_organization", edit)
+	if err == nil {
+		t.Fatal("deleted space with active source")
+	}
+	_, err = f.app.Call(ctx, "remove_database", application.Input{DatabaseID: db.(application.DatabaseView).ID})
+	must(t, err)
+	_, err = f.app.Call(ctx, "delete_organization", edit)
+	must(t, err)
+	if _, err := f.m.DirectoryTokenGrants(ctx, team.ID, token); err == nil {
+		t.Fatal("deleted space still accepts token")
+	}
+	if len(search(ctx, "annual")) != 0 {
+		t.Fatal("deleted space listed")
+	}
+	_, err = f.m.CreateTeam(ctx, "Annual plans", f.reader.ID)
+	must(t, err)
+	personal, err := f.m.EnsurePersonal(ctx, f.reader.ID)
+	must(t, err)
+	_, err = f.app.Call(f.readerContext(), "delete_organization", application.Input{OrganizationID: personal})
+	if err == nil {
+		t.Fatal("deleted personal space")
+	}
+}
+
+func TestConcurrentSpaceNames(t *testing.T) {
+	f := setup(t)
+	results := make(chan error, 2)
+	for _, name := range []string{"New Team", " new team "} {
+		go func() { _, err := f.m.CreateTeam(f.ctx, name, f.reader.ID); results <- err }()
+	}
+	if first, second := <-results, <-results; (first == nil) == (second == nil) {
+		t.Fatalf("concurrent create: %v, %v", first, second)
+	}
+}
+
 func TestPersonalOrganizationConcurrentCreation(t *testing.T) {
 	f := setup(t)
 	var wg sync.WaitGroup
@@ -207,7 +309,9 @@ func TestPlatformConsoleAccess(t *testing.T) {
 		directory, err := f.app.Call(f.ctx, "platform_directory", application.Input{})
 		must(t, err)
 		d := directory.(*management.PlatformDirectory)
-		if !slices.ContainsFunc(d.Organizations, func(o management.Organization) bool { return o.ID == org && o.OwnerUsername == f.reader.Username }) || !slices.ContainsFunc(d.Sources, func(s management.DirectorySource) bool { return s.ID == db.ID && s.Organization == org }) {
+		if !slices.ContainsFunc(d.Organizations, func(o management.Organization) bool {
+			return o.ID == org && o.OwnerUsername == f.reader.Username && o.OwnerName == f.reader.Name
+		}) || !slices.ContainsFunc(d.Sources, func(s management.DirectorySource) bool { return s.ID == db.ID && s.Organization == org }) {
 			t.Fatal("missing foreign workspace or source", d)
 		}
 		if f.m.Member(ctx, org, f.admin.ID) {

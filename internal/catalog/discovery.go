@@ -76,6 +76,13 @@ func (c *Catalog) OpenStore(ctx context.Context, d *Database) (*store.Store, err
 	st.Audit = c.Audit
 	if c.Management != nil {
 		st.Audit = c.Management.AuditFor(d.ID)
+		if d.Driver == "sqlite" {
+			st.ImportComments, err = c.Management.WorkbookComments(ctx, d.ID)
+			if err != nil {
+				st.Close()
+				return nil, err
+			}
+		}
 	}
 	if d.Discovery != nil {
 		st.Annotations = d.Discovery.Annotations

@@ -15,7 +15,7 @@ export function WorkbookDataPage(props: { db: Database; canEdit: boolean; childr
 
 function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: boolean; children: ReactNode }) {
   const t = useI18n();
-  const [mode, setMode] = useRouteChoice('display', canEdit ? 'preview' : 'database', canEdit ? ['preview', 'edit', 'database'] : ['database']);
+  const [mode, setMode] = useRouteChoice('display', canEdit ? 'edit' : 'database', canEdit ? ['edit', 'database'] : ['database']);
   const [error, setError] = useState('');
   const [books, setBooks] = useState<SourceWorkbook[]>([]);
   const [selection, setSelection] = useState('');
@@ -164,7 +164,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
         </span>
       </Tooltip>}
       {canEdit && <Segmented className="workbook-mode" value={mode} options={[
-          {value:'preview',label:t('预览')},{value:'edit',label:t('编辑')},{value:'database',label:t('数据库')},
+          {value:'edit',label:t('编辑')},{value:'database',label:t('数据库')},
         ]} onChange={value=>{setError('');setMode(value);}}/>}
     </div>
     {error && <Alert type="error" showIcon title={t(error)}/>}

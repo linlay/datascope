@@ -34,6 +34,11 @@ func TestEditorWorkbookProtection(t *testing.T) {
 		check(err)
 		got, err := excelize.OpenReader(bytes.NewReader(data))
 		check(err)
+		rules, err := got.GetDataValidations("Sheet1")
+		check(err)
+		if len(rules) != 1 || rules[0].Sqref != "C3:XFD1048576" || rules[0].Formula1 != "ISBLANK(C3)" || !rules[0].ShowInputMessage || !rules[0].ShowErrorMessage || rules[0].ErrorStyle == nil || *rules[0].ErrorStyle != "stop" {
+			t.Fatalf("unexpected validation rules: %+v", rules)
+		}
 		protection, err := got.GetSheetProtection("Sheet1")
 		check(err)
 		if protection.InsertRows || !protection.DeleteRows || protection.InsertColumns || protection.DeleteColumns || !protection.SelectUnlockedCells {

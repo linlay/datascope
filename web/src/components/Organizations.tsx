@@ -8,7 +8,7 @@ import { SpaceCredentials } from './SpaceCredentials';
 import { useAuth } from '../Auth';
 import './space-settings.css';
 
-export interface Organization { id: string; name: string; owner_id: number; personal: boolean; owner_username?:string }
+export interface Organization { id: string; name: string; description?:string; owner_id: number; personal: boolean; owner_username?:string; owner_name?:string }
 interface Member {id:number; username:string; name:string}
 interface Source {creator?:string;bytes:number;id:string; name:string; grants:{user_id:number; permissions:string[]; business_user_id:number}[]}
 interface Settings extends SpaceAuthSettings {business_accounts:SpaceAccount[];mcp_endpoint:string;members:Member[]; sources:Source[]; permissions:string[]}
@@ -27,6 +27,19 @@ export function SpaceSettings({org,initialSource,permissionsTab,onSectionChange,
  const [permissions,setPermissions]=useState<string[]>([]);
  const [error,setError]=useState('');
  const [busy,setBusy]=useState(false);
+ const [editing,setEditing]=useState(false);
+ const [name,setName]=useState('');
+ const [description,setDescription]=useState('');
+ const [editError,setEditError]=useState('');
+ const owner=org.owner_id===user.id;
+ async function saveInfo(){
+  if(busy||!name.trim())return;
+  setBusy(true);setEditError('');
+  try {
+   await managementCall('update_organization',{organization_id:org.id,name:name.trim(),description:description.trim()});
+   await reload();setEditing(false);
+  }catch(e){setEditError((e as Error).message)}finally{setBusy(false)}
+ }
  const manages=org.owner_id===user.id||user.system_admin;
  const refresh=()=>managementCall<Settings>('organization_settings',{organization_id:org.id}).then(setSettings);
  useEffect(()=>{if(manages)void refresh().catch(e=>setError(e.message));},[org.id,manages]);
@@ -40,11 +53,26 @@ export function SpaceSettings({org,initialSource,permissionsTab,onSectionChange,
   try {
    await managementCall(action,{organization_id:org.id,...args});
    await reload();
-   if(manages && action!=='transfer_organization')await refresh();
+   if(manages && action!=='transfer_organization' && action!=='delete_organization')await refresh();
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  return <Card className="space-settings" title={t('空间设置')+' · '+org.name}>
  <Space orientation="vertical" size="middle" style={{width:'100%'}}>
+ {org.description&&<div style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{org.description}</div>}
+ {owner&&<Space wrap>
+  <Button onClick={()=>{setName(org.name);setDescription(org.description??'');setEditError('');setEditing(true)}}>{t('编辑空间信息')}</Button>
+  {!org.personal&&settings&&<Popconfirm title={t('确认删除空间「{0}」？',{'0':org.name})}
+    description={t('涉及 {0} 名成员（含所有者）。删除后，空间凭据立即失效。',{'0':settings.members.length})}
+    okText={t('删除空间')} okButtonProps={{danger:true}} onConfirm={()=>run('delete_organization')}>
+    <Button danger disabled={busy||settings.sources.length>0} title={t('只能删除空团队空间')}>{t('删除空间')}</Button>
+  </Popconfirm>}
+ </Space>}
+ <Modal title={t('编辑空间信息')} open={editing} onCancel={()=>{if(!busy)setEditing(false)}} onOk={saveInfo}
+    confirmLoading={busy} okButtonProps={{disabled:!name.trim()}}>
+  <label>{t('空间名称')}<Input value={name} maxLength={80} onChange={e=>setName(e.target.value)}/></label>
+  <label style={{display:'block',marginTop:12}}>{t('空间说明（选填）')}<Input.TextArea value={description} rows={3} onChange={e=>setDescription(e.target.value)}/></label>
+  {editError&&<Alert type="error" title={editError}/>}
+ </Modal>
  <div className="space-settings-toolbar">
  {manages&&<Segmented value={section} onChange={next=>onSectionChange(next==='permissions')} options={[{value:'mcp',label:t('空间 MCP 连接器')},{value:'permissions',label:t('成员与授权')}]}/>}
  {(!manages||section==='mcp')&& <SpaceCredentials org={org.id}/>}

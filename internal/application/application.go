@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -217,9 +218,24 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		return s.checkSpaceAccess(ctx, in)
 	case "list_organizations":
-		return s.Management.Organizations(ctx, u)
+		groups, err := s.Management.Organizations(ctx, u)
+		keyword := strings.ToLower(strings.TrimSpace(in.Query))
+		if err != nil || keyword == "" {
+			return groups, err
+		}
+		return slices.DeleteFunc(groups, func(o management.Organization) bool {
+			return !strings.Contains(strings.ToLower(o.Name), keyword) && !strings.Contains(strings.ToLower(o.Description), keyword)
+		}), nil
 	case "create_organization":
-		return s.Management.CreateTeam(ctx, in.Name, u.ID)
+		description := ""
+		if in.Description != nil {
+			description = *in.Description
+		}
+		return s.Management.CreateTeamWithDescription(ctx, in.Name, description, u.ID)
+	case "update_organization":
+		return s.Management.UpdateOrganization(ctx, in.OrganizationID, u.ID, in.Name, in.Description)
+	case "delete_organization":
+		return nil, s.Management.DeleteOrganization(ctx, in.OrganizationID, u.ID)
 	case "save_space_source_grant", "list_space_source_grants":
 		o, e := s.Management.Organization(ctx, in.OrganizationID)
 		if e != nil || (!u.SystemAdmin && o.Owner != u.ID) {

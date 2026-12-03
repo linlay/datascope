@@ -17,11 +17,13 @@ const LegacyOrganization = "legacy"
 const PersonalStarterRequest = "datascope-personal-starter-v1"
 
 type Organization struct {
+	Description   string `json:"description"`
 	ID            string `json:"id"`
 	Name          string `json:"name"`
 	Owner         int64  `json:"owner_id"`
 	Personal      bool   `json:"personal"`
 	OwnerUsername string `json:"owner_username,omitempty"`
+	OwnerName     string `json:"owner_name,omitempty"`
 }
 type ImportedWorkbook struct {
 	Raw       bool
@@ -106,6 +108,15 @@ func (s *Store) initOrganizations() error {
  CREATE INDEX IF NOT EXISTS ORG_SOURCE_GROUP ON ORG_SOURCE(ORG_);`)
 	if err != nil {
 		return err
+	}
+	var hasDescription bool
+	if err = s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('ORGANIZATION') WHERE name='DESCRIPTION_')").Scan(&hasDescription); err != nil {
+		return err
+	}
+	if !hasDescription {
+		if _, err = s.DB.Exec("ALTER TABLE ORGANIZATION ADD COLUMN DESCRIPTION_ TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
 	}
 	if err := s.migrateSourceWorkbookCollection(); err != nil {
 		return err
@@ -208,11 +219,11 @@ func (s *Store) upgradeCreatorGrants(ctx context.Context) error {
 func personalID(user int64) string { return fmt.Sprintf("personal-%d", user) }
 func (s *Store) EnsurePersonal(ctx context.Context, user int64) (string, error) {
 	id := personalID(user)
-	_, err := s.DB.ExecContext(ctx, "INSERT OR IGNORE INTO ORGANIZATION VALUES(?,?,?,1)", id, "个人空间", user)
+	_, err := s.DB.ExecContext(ctx, "INSERT OR IGNORE INTO ORGANIZATION(ID_,NAME_,OWNER_,PERSONAL_) VALUES(?,?,?,1)", id, "个人空间", user)
 	return id, err
 }
 func (s *Store) Organization(ctx context.Context, id string) (o Organization, err error) {
-	err = s.DB.QueryRowContext(ctx, "SELECT ID_,NAME_,OWNER_,PERSONAL_ FROM ORGANIZATION WHERE ID_=?", id).Scan(&o.ID, &o.Name, &o.Owner, &o.Personal)
+	err = s.DB.QueryRowContext(ctx, "SELECT ID_,NAME_,OWNER_,PERSONAL_,DESCRIPTION_ FROM ORGANIZATION WHERE ID_=?", id).Scan(&o.ID, &o.Name, &o.Owner, &o.Personal, &o.Description)
 	return
 }
 func (s *Store) Member(ctx context.Context, id string, user int64) bool {
@@ -264,7 +275,7 @@ func (s *Store) MigrateOrganizations(ctx context.Context) error {
 			err = func() error {
 				defer tx.Rollback()
 				owner := os.Getenv("DATASCOPE_LEGACY_OWNER")
-				_, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO ORGANIZATION SELECT ?, '原有工作区',ID_,0 FROM PLATFORM_USER WHERE SYSTEM_ADMIN_=1 AND ACTIVE_=1 AND (?='' OR USERNAME_=?) ORDER BY ID_ LIMIT 1`, LegacyOrganization, owner, owner)
+				_, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO ORGANIZATION(ID_,NAME_,OWNER_,PERSONAL_) SELECT ?, '原有工作区',ID_,0 FROM PLATFORM_USER WHERE SYSTEM_ADMIN_=1 AND ACTIVE_=1 AND (?='' OR USERNAME_=?) ORDER BY ID_ LIMIT 1`, LegacyOrganization, owner, owner)
 				if e != nil {
 					return e
 				}
@@ -292,7 +303,7 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 	if err := s.MigrateOrganizations(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT O.ID_,O.NAME_,O.OWNER_,O.PERSONAL_,U.USERNAME_
+	rows, err := s.DB.QueryContext(ctx, `SELECT O.ID_,O.NAME_,O.OWNER_,O.PERSONAL_,U.USERNAME_,U.NAME_,O.DESCRIPTION_
  FROM ORGANIZATION O JOIN PLATFORM_USER U ON U.ID_=O.OWNER_
  WHERE O.OWNER_=? OR EXISTS(SELECT 1 FROM ORG_MEMBER WHERE ORG_=O.ID_ AND USER_=?) OR ?
  ORDER BY O.ID_!='legacy',O.PERSONAL_ DESC,O.NAME_,O.ID_`, user.ID, user.ID, user.SystemAdmin)
@@ -303,7 +314,7 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 	out := []Organization{}
 	for rows.Next() {
 		var o Organization
-		if err = rows.Scan(&o.ID, &o.Name, &o.Owner, &o.Personal, &o.OwnerUsername); err != nil {
+		if err = rows.Scan(&o.ID, &o.Name, &o.Owner, &o.Personal, &o.OwnerUsername, &o.OwnerName, &o.Description); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
@@ -311,14 +322,113 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 	return out, rows.Err()
 }
 func (s *Store) CreateTeam(ctx context.Context, name string, user int64) (Organization, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len([]rune(name)) > 80 {
-		return Organization{}, errors.New("空间名称需要 1 至 80 个字符")
-	}
-	o := Organization{ID: audit.ID(), Name: name, Owner: user}
-	_, err := s.DB.ExecContext(ctx, "INSERT INTO ORGANIZATION VALUES(?,?,?,0)", o.ID, o.Name, user)
+	return s.CreateTeamWithDescription(ctx, name, "", user)
+}
+
+func (s *Store) CreateTeamWithDescription(ctx context.Context, name, description string, user int64) (Organization, error) {
+	o := Organization{ID: audit.ID(), Name: strings.TrimSpace(name), Description: strings.TrimSpace(description), Owner: user}
+	err := s.Change(ctx, "organization.create", "", map[string]string{"organization": o.ID}, func(tx *sql.Tx) error {
+		if err := validateSpaceName(ctx, tx, o, ""); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO ORGANIZATION(ID_,NAME_,DESCRIPTION_,OWNER_,PERSONAL_) VALUES(?,?,?,?,0)", o.ID, o.Name, o.Description, user)
+		return err
+	})
 	return o, err
 }
+
+// The management DB uses immediate transactions. The check and write serialize
+// concurrent creates and renames while allowing older duplicate names to be resolved.
+func validateSpaceName(ctx context.Context, tx *sql.Tx, o Organization, previous string) error {
+	if o.Name == "" || len([]rune(o.Name)) > 80 {
+		return errors.New("空间名称需要 1 至 80 个字符")
+	}
+	if o.Name == previous || o.Personal && o.Name == "个人空间" {
+		return nil
+	}
+	duplicate := errors.New("空间名称已被使用，请换一个名称")
+	if o.Name == "个人空间" || o.Name == "原有工作区" && o.ID != LegacyOrganization {
+		return duplicate
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT NAME_ FROM ORGANIZATION WHERE ID_<>?", o.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var existing string
+		if err := rows.Scan(&existing); err != nil {
+			return err
+		}
+		if strings.EqualFold(strings.TrimSpace(existing), o.Name) {
+			return duplicate
+		}
+	}
+	return rows.Err()
+}
+
+func ownedOrganization(ctx context.Context, tx *sql.Tx, id string, user int64) (Organization, error) {
+	o := Organization{ID: id, Owner: user}
+	err := tx.QueryRowContext(ctx, "SELECT NAME_,DESCRIPTION_,PERSONAL_ FROM ORGANIZATION WHERE ID_=? AND OWNER_=?", id, user).Scan(&o.Name, &o.Description, &o.Personal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return o, ErrDenied
+	}
+	return o, err
+}
+
+func (s *Store) UpdateOrganization(ctx context.Context, id string, user int64, name string, description *string) (Organization, error) {
+	var o Organization
+	err := s.Change(ctx, "organization.update", "", map[string]string{"organization": id}, func(tx *sql.Tx) error {
+		var err error
+		o, err = ownedOrganization(ctx, tx, id, user)
+		if err != nil {
+			return err
+		}
+		previous := o.Name
+		o.Name = strings.TrimSpace(name)
+		if err = validateSpaceName(ctx, tx, o, previous); err != nil {
+			return err
+		}
+		if description != nil {
+			o.Description = strings.TrimSpace(*description)
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE ORGANIZATION SET NAME_=?,DESCRIPTION_=? WHERE ID_=?", o.Name, o.Description, id)
+		return err
+	})
+	return o, err
+}
+
+func (s *Store) DeleteOrganization(ctx context.Context, id string, user int64) error {
+	// Registration validates membership under this lock before journaling a new source.
+	return fileLock(ctx, s.Path+".config.lock", func() error {
+		if err := s.recoverPendingLocked(ctx); err != nil {
+			return err
+		}
+		return s.Change(ctx, "organization.delete", "", map[string]string{"organization": id}, func(tx *sql.Tx) error {
+			o, err := ownedOrganization(ctx, tx, id, user)
+			if err != nil {
+				return err
+			}
+			if o.Personal {
+				return errors.New("个人空间不能删除")
+			}
+			var occupied bool
+			if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ORG_SOURCE S JOIN SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.ORG_=? AND R.STATE_='ACTIVE') OR EXISTS(SELECT 1 FROM PERSONAL_WORKBOOK WHERE ORG_=?)`, id, id).Scan(&occupied); err != nil {
+				return err
+			}
+			if occupied {
+				return errors.New("空间中仍有数据源或工作簿，只能删除空团队空间")
+			}
+			for _, query := range []string{"DELETE FROM ORG_MEMBER WHERE ORG_=?", "DELETE FROM SPACE_ACCOUNT WHERE ORG_=?", "DELETE FROM ORG_REGISTRATION WHERE ORG_=?", "DELETE FROM ORG_SOURCE WHERE ORG_=?", "DELETE FROM ORGANIZATION WHERE ID_=?"} {
+				if _, err = tx.ExecContext(ctx, query, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	})
+}
+
 func (s *Store) Members(ctx context.Context, id string) ([]User, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT ID_,USERNAME_,NAME_,ACTIVE_ FROM PLATFORM_USER WHERE ID_ IN(SELECT OWNER_ FROM ORGANIZATION WHERE ID_=? UNION SELECT USER_ FROM ORG_MEMBER WHERE ORG_=?) ORDER BY USERNAME_`, id, id)
 	if err != nil {

@@ -20,6 +20,12 @@ interface Directory { organizations:Organization[]; sources:Source[] }
 const emptySources:Source[]=[];
 type Tab = 'teams'|'personal'|'sources';
 
+function ownerLabel(org?: Organization) {
+ const name = org?.owner_name?.trim();
+ const username = org?.owner_username;
+ return name && username && name !== username ? `${name}（${username}）` : name || username;
+}
+
 export function PlatformConsole({audit}:{audit:boolean}) {
  const {t}=usePreferences();
  const route=useRoute();
@@ -50,9 +56,9 @@ export function PlatformConsole({audit}:{audit:boolean}) {
  const categories: {key:Tab;label:string;count:number}[]=[{key:"teams",label:"团队空间",count:teams.length},{key:"personal",label:"个人空间",count:personal.length},{key:"sources",label:"数据源",count:directory?.sources.length??0}];
  const resources = tab==="sources" ? (directory?.sources??[]).map(source=>{
   const org=orgByID.get(source.organization_id);
-  return {id:source.id,name:source.name,org:source.organization_id,db:source.id,owner:org?.owner_username,detail:org?t(org.name):source.organization_id};
- }) : (tab==="teams"?teams:personal).map(org=>({id:org.id,name:t(org.name),org:org.id,db:"",owner:org.owner_username,detail:String(counts.get(org.id)??0)}));
- const visibleResources=resources.filter(r=>matches(r.id,r.name,r.owner,r.org,tab==="sources"?r.detail:undefined));
+  return {id:source.id,name:source.name,org:source.organization_id,db:source.id,owner:ownerLabel(org),detail:org?t(org.name):source.organization_id};
+ }) : (tab==="teams"?teams:personal).map(org=>({id:org.id,name:t(org.name),org:org.id,db:"",owner:ownerLabel(org),detail:String(counts.get(org.id)??0)}));
+ const visibleResources=resources.filter(r=>matches(r.id,r.name,r.owner,r.org,tab==="sources"?r.detail:orgByID.get(r.org)?.description));
  const enter=async(org:string,db='')=>{
   try {
    await managementCall('enter_platform_workspace',{organization_id:org,database_id:db});

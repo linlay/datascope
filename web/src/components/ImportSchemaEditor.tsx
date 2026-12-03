@@ -25,20 +25,24 @@ export function ImportSchemaEditor({ books, onChange, disabled = false }: {
             status={!/^[a-z][a-z0-9_]{0,62}$/.test(table.name) ? 'error' : undefined}
             onChange={e => update(bi, ti, null, 'name', e.target.value)} />
         </label>
-        <Table<ImportColumn> size="small" scroll={{ x: 620 }} rowKey={(_, index) => String(index)} dataSource={table.columns}
+        <Table<ImportColumn> size="small" scroll={{ x: 740 }} rowKey={(_, index) => String(index)} dataSource={table.columns}
           pagination={table.columns.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
           columns={[
-            { title: t('原列名'), dataIndex: 'source', width: '32%', render: value => <span style={{ overflowWrap: 'anywhere' }}>{value}</span> },
-            { title: t('SQL 列名'), width: '40%', render: (_, column, ci) => {
+            { title: t('原列名'), dataIndex: 'source', width: '22%', render: value => <span style={{ overflowWrap: 'anywhere' }}>{value}</span> },
+            { title: t('SQL 列名'), width: '27%', render: (_, column, ci) => {
               // The renderer's index is relative to the current page.
               const index = table.columns.indexOf(column);
               return <Input aria-label={t('SQL 列名') + ' ' + column.source} value={column.name} maxLength={63} disabled={disabled}
                 status={!/^[a-z][a-z0-9_]{0,62}$/.test(column.name) ? 'error' : undefined}
                 onChange={e => update(bi, ti, index < 0 ? ci : index, 'name', e.target.value)} />;
             } },
-            { title: t('字段类型'), render: (_, column) => <Select aria-label={t('字段类型') + ' ' + column.source} value={column.type}
+            { title: t('字段类型'), width: 140, render: (_, column) => <Select aria-label={t('字段类型') + ' ' + column.source} value={column.type}
               disabled={disabled} style={{ width: '100%', minWidth: 110 }} options={types.map(value => ({ value, label: value }))}
               onChange={value => update(bi, ti, table.columns.indexOf(column), 'type', value)} /> },
+            { title: t('字段说明（选填）'), render: (_, column) => <Input.TextArea
+              aria-label={t('字段说明（选填）') + ' ' + column.source} value={column.comment ?? ''}
+              disabled={disabled} autoSize={{ minRows: 1, maxRows: 4 }}
+              onChange={e => update(bi, ti, table.columns.indexOf(column), 'comment', e.target.value)} /> },
           ]} />
       </div>)}
     </section>)}

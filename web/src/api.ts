@@ -360,7 +360,7 @@ export interface AuditFilters {database_id?:string;platform_only?:boolean;reques
 export interface AuditResult {items:AuditEvent[];total:number;limit:number;offset:number;kinds:string[];sources:string[];actors:number[];actor_names:Record<string,string>}
 
 // Global platform endpoints must never be rewritten into a selected database path.
-export interface ImportColumn { source: string; name: string; type: string }
+export interface ImportColumn { source: string; name: string; type: string; comment?: string }
 export interface ImportTable { source: string; name: string; columns: ImportColumn[] }
 export interface SourceWorkbook { schema?: ImportTable[]; id: string; prefix: string; title: string; tables: string[]; revision: number; sync_error?: string }
 export const workbookFileTypes = '.xlsx,.csv,.tsv';

@@ -31,7 +31,11 @@ func editorWorkbook(data []byte, password string) ([]byte, error) {
 		switch err := book.UnprotectSheet(name, password); {
 		case err == nil, errors.Is(err, excelize.ErrUnprotectSheet):
 			if visible {
-				headers[name], err = workbookHeaderRow(book, name)
+				var width int
+				headers[name], width, err = workbookHeader(book, name)
+				if err == nil && width > 0 && width < excelize.MaxColumns && headers[name] < excelize.TotalRows {
+					err = guardOutsideHeader(book, name, headers[name], width)
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -59,24 +63,51 @@ func editorWorkbook(data []byte, password string) ([]byte, error) {
 	return applyWorkbookRowStyles(buffer.Bytes(), headers)
 }
 
-func workbookHeaderRow(book *excelize.File, name string) (int, error) {
+func workbookHeader(book *excelize.File, name string) (int, int, error) {
 	rows, err := book.Rows(name)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer rows.Close()
 	for line := 1; rows.Next(); line++ {
 		cells, err := rows.Columns()
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		for _, cell := range cells {
 			if strings.TrimSpace(cell) != "" {
-				return line, nil
+				return line, len(cells), nil
 			}
 		}
 	}
-	return 0, rows.Error()
+	return 0, 0, rows.Error()
+}
+
+// Validation keeps the cells unlocked for whole-row deletion.
+func guardOutsideHeader(book *excelize.File, name string, row, width int) error {
+	first, err := excelize.CoordinatesToCellName(width+1, row+1)
+	if err != nil {
+		return err
+	}
+	target := first + ":XFD1048576"
+	rules, err := book.GetDataValidations(name)
+	if err != nil {
+		return err
+	}
+	const title = "超出表头范围"
+	for _, rule := range rules {
+		if rule.Sqref == target && rule.ErrorTitle != nil && *rule.ErrorTitle == title {
+			return nil
+		}
+	}
+	rule := excelize.NewDataValidation(true)
+	rule.SetSqref(target)
+	rule.Type = "custom"
+	rule.Formula1 = "ISBLANK(" + first + ")"
+	const message = "请在已有表头对应的列内填写数据。"
+	rule.SetInput(title, message)
+	rule.SetError(excelize.DataValidationErrorStyleStop, title, message)
+	return book.AddDataValidation(name, rule)
 }
 
 func workbookXML(file *zip.File) (*etree.Document, error) {

@@ -2,7 +2,7 @@
 
 ## 空间与登记
 
-使用 datascope_query 的 organization.list 查询所属空间，organization.settings 按 organization_id 获取成员、库和授权。datascope_manage 的 organization.create 接受 name；organization.add_member、organization.remove_member、organization.transfer 接受 organization_id 和平台 username。新增或上传可传 organization_id、request_id；普通用户省略空间时登记到个人空间。重复提交同一次登记应复用 request_id。选择已有库继续按 database_id 操作。
+使用 datascope_query 的 organization.list 查询所属空间，organization.settings 按 organization_id 获取成员、库和授权。datascope_manage 的 organization.create 接受 name 和可选 description。organization.list 可传 query 搜索名称或说明。所有者可用 organization.update 提交 organization_id、name 和可选 description，空字符串清除说明；organization.delete 按 organization_id 删除空团队空间。创建和改名会检查重名；organization.add_member、organization.remove_member、organization.transfer 接受 organization_id 和平台 username。新增或上传可传 organization_id、request_id；普通用户省略空间时登记到个人空间。重复提交同一次登记应复用 request_id。选择已有库继续按 database_id 操作。
 
 ## 编辑连接与移除数据源
 

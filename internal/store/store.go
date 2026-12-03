@@ -35,6 +35,7 @@ const (
 type Store struct {
 	RegisteredSchema []TableSchema
 	MaskingKey       []byte
+	ImportComments   map[string]map[string]string
 	Annotations      map[string]TableAnnotation
 	engine           *dialect.Engine
 	Audit            *audit.Store
@@ -638,7 +639,7 @@ func (s *Store) sourceDescribe(ctx context.Context, table string) (*TableSchema,
 		}
 		c.PrimaryKey = pk > 0
 		c.References = refs[c.Name]
-		c.Comment = comments[c.Name]
+		c.Comment = cmp.Or(s.ImportComments[table][c.Name], comments[c.Name])
 		out.Columns = append(out.Columns, c)
 	}
 	rows.Close()

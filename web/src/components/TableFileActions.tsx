@@ -9,6 +9,14 @@ type Destination =
   | { source: string; onSaved: (table: string) => void }
   | { organization: string; onCreated: (db: Database, table: string) => void };
 
+function worksheetTsv(input: string) {
+  if (input.includes('\t')) return input;
+  const lines = input.split(/\r?\n/);
+  const header = lines.find(line => line.trim() !== '')?.trim();
+  if (!header?.includes(' ')) return input;
+  return lines.map(line => line.trim().replace(/ +/g, '\t')).join('\n');
+}
+
 export function TableFileActions(props: Destination) {
   const t = useI18n();
   const [open, setOpen] = useState(false);
@@ -29,7 +37,7 @@ export function TableFileActions(props: Destination) {
     try {
       if (/[/\\]/.test(title)) throw new Error(t('请提供有效的 .xlsx 文件名'));
       const body = new FormData();
-      body.append('worksheet_tsv', new Blob([cells]), title + '.xlsx');
+      body.append('worksheet_tsv', new Blob([worksheetTsv(cells)]), title + '.xlsx');
       const params = new URLSearchParams();
       let path = '/api/databases/import';
       if ('source' in props) path = '/api/databases/' + encodeURIComponent(props.source) + '/workbooks';
@@ -77,7 +85,7 @@ export function TableFileActions(props: Destination) {
           <Alert type="info" showIcon title={t('source' in props ? '保存到当前工作簿数据源' : '在当前空间创建工作簿数据源')}/>
           <label htmlFor="new-excel-name">{t('文件名')}</label>
           <Input id="new-excel-name" maxLength={150} value={name} disabled={busy} onChange={e=>setName(e.target.value)}/>
-          <label htmlFor="new-excel-cells">{t('首行为表头，可从 Excel 粘贴多行多列')}</label>
+          <label htmlFor="new-excel-cells">{t('首行为表头，列之间用 Tab 或一个及以上空格分隔，也可从 Excel 粘贴')}</label>
           <Input.TextArea id="new-excel-cells" rows={6} value={cells} disabled={busy}
             placeholder={'ID\tName\n001\tAlice'} onChange={e=>setCells(e.target.value)}/>
         </>}

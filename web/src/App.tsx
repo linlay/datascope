@@ -68,6 +68,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  const [orgID,setOrgID]=useState('');
  const [creatingSpace,setCreatingSpace]=useState(false);
  const [spaceName,setSpaceName]=useState('');
+ const [spaceDescription,setSpaceDescription]=useState('');
  const [savingSpace,setSavingSpace]=useState(false);
  const [createError,setCreateError]=useState('');
  const available=useRef(all);available.current=all;
@@ -121,7 +122,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
   if(!spaceName.trim()||savingSpace)return;
   setSavingSpace(true);setCreateError('');
   try {
-   const space=await managementCall<Organization>('create_organization',{name:spaceName.trim()});
+   const space=await managementCall<Organization>('create_organization',{name:spaceName.trim(),description:spaceDescription.trim()});
    setCreatingSpace(false);
    await loadOrganization(space.id).catch(e=>setError(e.message));
   } catch(e){setCreateError((e as Error).message)} finally {setSavingSpace(false)}
@@ -149,10 +150,11 @@ function Workspace({route}:{route:Route & {page:Page}}) {
       <Layout className="app-shell" style={{ minHeight: '100vh', background: 'transparent' }}>
         <Layout.Header className="app-header">
           <Space><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}
-            <Select aria-label={t('切换空间')} value={orgID||undefined} style={{width:160}}
-              options={[{value:'/new',label:<Space><PlusOutlined/>{t('新增空间')}</Space>}, ...organizations.map(o=>({value:o.id,label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))]}
+            <Select showSearch={{filterOption:(input,option)=>!!option?.search?.includes(input.trim().toLowerCase())}}
+              title={t('按空间名称或说明搜索')} aria-label={t('切换空间')} value={orgID||undefined} style={{width:160}}
+              options={[{value:'/new',search:'',label:<Space><PlusOutlined/>{t('新增空间')}</Space>}, ...organizations.map(o=>({value:o.id,search:[o.name,t(o.name),o.description].join(' ').toLowerCase(),label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))]}
               onChange={id=>{
-                if(id==='/new'){setSpaceName('');setCreateError('');setCreatingSpace(true);return;}
+                if(id==='/new'){setSpaceName('');setSpaceDescription('');setCreateError('');setCreatingSpace(true);return;}
                 navigate(route.page==='space-settings'?'space-settings':'database',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''});
               }}/>
             {org&&<Select aria-label={t('切换数据库')} placeholder={t('选择数据库')} value={current?.id} style={{width:190}}
@@ -205,6 +207,9 @@ function Workspace({route}:{route:Route & {page:Page}}) {
         cancelButtonProps={{disabled:savingSpace}} closable={!savingSpace} maskClosable={!savingSpace}
         okButtonProps={{disabled:!spaceName.trim()}} onCancel={()=>{if(!savingSpace)setCreatingSpace(false)}} onOk={createSpace}>
         <Input autoFocus aria-label={t('空间名称')} placeholder={t('空间名称')} maxLength={80} value={spaceName} onChange={e=>setSpaceName(e.target.value)} onPressEnter={()=>void createSpace()}/>
+        <label style={{display:'block',marginTop:12}}>{t('空间说明（选填）')}
+          <Input.TextArea value={spaceDescription} onChange={e=>setSpaceDescription(e.target.value)} rows={3}/>
+        </label>
         {createError&&<Alert type="error" title={createError}/>}
       </Modal>
       {adding && org && <AddDatabase organization={org} sources={items} onClose={()=>setAdding(false)} onAdded={db=>{setItems(previous=>previous.some(item=>item.id===db.id)?previous:[...previous,db]);navigate(db.workbook?'table':'tables',undefined,{database:db.id});setAdding(false);void refresh();}}/>}

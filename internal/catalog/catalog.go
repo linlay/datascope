@@ -458,6 +458,7 @@ func (c *Catalog) addDatabase(ctx context.Context, d Database, password string) 
 	defer st.Close()
 	var tables []store.TableSchema
 	if d.Driver == "sqlite" {
+		st.ImportComments = management.NewWorkbookComments(ctx)
 		tables, err = captureSchema(ctx, st)
 	} else {
 		tables = []store.TableSchema{}
@@ -475,6 +476,22 @@ func (c *Catalog) addDatabase(ctx context.Context, d Database, password string) 
 	d.Config = &rewrite.Config{Version: 1, Schemes: []rewrite.SchemeInfo{{Scheme: "NONE", Name: "公共访问", Description: "不进行行权限改写"}, {Scheme: "CUSTOM", Name: "自定义改写", Description: "使用完整 SQL 过滤数据"}}, Tables: []*rewrite.Policy{}}
 	d.Discovery = nil
 	applyDiscovery(&d, tables)
+	// Standalone structured imports have no workbook mapping to supply source comments.
+	for _, table := range management.ImportSchema(ctx) {
+		if len(st.ImportComments[table.Name]) != 0 {
+			continue
+		}
+		a := d.Discovery.Annotations[table.Name]
+		for _, col := range table.Columns {
+			if value := strings.TrimSpace(col.Comment); value != "" {
+				if a.Columns == nil {
+					a.Columns = map[string]store.Annotation{}
+				}
+				a.Columns[col.Name] = store.Annotation{Comment: &value}
+				d.Discovery.Annotations[table.Name] = a
+			}
+		}
+	}
 	d.MCPEnabled = false
 	d.Actions = nil
 	d.ActionLibraries = nil
