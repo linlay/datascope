@@ -59,7 +59,7 @@ go run ./cmd/migrate-state -data-dir data
 
 连接密码使用原密文和原逐库密钥，发布前验证能够解密；不会在日志、迁移报告或接口打印密码。每份新 YAML 发布前逐项回读比对，失败不覆盖旧配置。重复运行只校验当前 YAML，必要时备份并清理退役的派生字段，不再导入旧业务 SQLite；已迁移标记会阻止配置丢失后重新导入旧库；全局旧 DATABASE 认证绑定在迁移完成后移除，绑定只由 authentication.yml 提供。
 
-备份完整环境包括业务数据、全局 management.db、全体 management/、逐库 auth/ 和 credentials.key、平台 OAuth signing.pem，以及需要保留的全局和逐库 audit.db。先停服后整体复制；在线逐库 YAML 备份使用持锁的 `Source.Backup`，演示 Action 安装器已使用它。SQLite 在线备份必须使用快照，不能只复制 WAL 模式的主文件。
+备份完整环境包括业务数据、全局 management.db 及对应的 .personal-token.key 密钥文件、全体 management/、逐库 auth/ 和 credentials.key、平台 OAuth signing.pem，以及需要保留的全局和逐库 audit.db。先停服后整体复制；在线逐库 YAML 备份使用持锁的 `Source.Backup`，演示 Action 安装器已使用它。SQLite 在线备份必须使用快照，不能只复制 WAL 模式的主文件。
 
 回退必须停止新服务，恢复同一次备份的全局管理快照、逐库 SQLite 与密钥，并运行上一版二进制。升级后的 YAML 修改不会自动写回历史 SQLite，回退前应单独保存新增设置；不要让新旧二进制同时访问此目录。
 

@@ -36,26 +36,7 @@ func (s *Store) credentialKey(id string, create bool) ([]byte, error) {
 		}); err != nil {
 			return nil, err
 		}
-		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
-			return nil, err
-		}
-		file, err := os.CreateTemp(filepath.Dir(path), ".credential-key-*")
-		if err != nil {
-			return nil, err
-		}
-		defer os.Remove(file.Name())
-		if _, err = file.Write(key); err == nil {
-			err = file.Sync()
-		}
-		closeErr := file.Close()
-		if err != nil {
-			return nil, err
-		}
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		if err = os.Link(file.Name(), path); err != nil && !os.IsExist(err) {
+		if err := publishCredentialKey(path); err != nil {
 			return nil, err
 		}
 	}
@@ -71,6 +52,31 @@ func (s *Store) credentialKey(id string, create bool) ([]byte, error) {
 		return nil, errors.New("数据库凭据加密密钥无效")
 	}
 	return key, nil
+}
+func publishCredentialKey(path string) error {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".credential-key-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err = file.Write(key); err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = os.Link(file.Name(), path); err != nil && !os.IsExist(err) {
+		return err
+	}
+	return nil
 }
 func (s *Store) credentialCipher(id string, create bool) (cipher.AEAD, error) {
 	key, err := s.credentialKey(id, create)

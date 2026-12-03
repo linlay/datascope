@@ -476,6 +476,13 @@ func (c *Catalog) addDatabase(ctx context.Context, d Database, password string) 
 	d.Config = &rewrite.Config{Version: 1, Schemes: []rewrite.SchemeInfo{{Scheme: "NONE", Name: "公共访问", Description: "不进行行权限改写"}, {Scheme: "CUSTOM", Name: "自定义改写", Description: "使用完整 SQL 过滤数据"}}, Tables: []*rewrite.Policy{}}
 	d.Discovery = nil
 	applyDiscovery(&d, tables)
+	if management.IsPersonalStarter(ctx) {
+		for _, policy := range d.Config.Tables {
+			if policy.Table == "data" {
+				*policy.Enabled = true
+			}
+		}
+	}
 	// Standalone structured imports have no workbook mapping to supply source comments.
 	for _, table := range management.ImportSchema(ctx) {
 		if len(st.ImportComments[table.Name]) != 0 {
@@ -492,7 +499,7 @@ func (c *Catalog) addDatabase(ctx context.Context, d Database, password string) 
 			}
 		}
 	}
-	d.MCPEnabled = false
+	d.MCPEnabled = true
 	d.Actions = nil
 	d.ActionLibraries = nil
 	d.WriteEnabled = false

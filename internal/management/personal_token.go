@@ -2,10 +2,14 @@ package management
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -14,11 +18,12 @@ const directoryPrefix = "dsp_"
 func IsDirectoryToken(token string) bool { return strings.HasPrefix(token, directoryPrefix) }
 
 type CredentialInfo struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Username string `json:"username"`
-	Created  int64  `json:"created"`
-	Expires  int64  `json:"expires"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Username   string `json:"username"`
+	Created    int64  `json:"created"`
+	Expires    int64  `json:"expires"`
+	OwnDefault bool   `json:"own_default,omitempty"`
 }
 
 func (s *Store) IssueDirectoryToken(ctx context.Context, org string, u User, name string, seconds int) (string, error) {
@@ -52,8 +57,69 @@ func (s *Store) IssueDirectoryToken(ctx context.Context, org string, u User, nam
 	return token, nil
 }
 
+// DefaultPersonalToken returns only the current member's reusable credential.
+func (s *Store) DefaultPersonalToken(ctx context.Context, org string, u User) (string, error) {
+	var token string
+	err := s.Change(ctx, "space.personal_token.default", "", map[string]any{"organization_id": org, "user_id": u.ID}, func(tx *sql.Tx) error {
+		var allowed bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+    SELECT 1 FROM ORGANIZATION O JOIN PLATFORM_USER U ON U.ID_=? AND U.ACTIVE_=1 AND U.AUTH_VERSION_=?
+    LEFT JOIN SPACE_ONEID S ON S.ORG_=O.ID_
+    WHERE O.ID_=? AND COALESCE(json_extract(S.PROVIDER_, '$.mode'),'ACCOUNT')='ACCOUNT'
+      AND (O.OWNER_=U.ID_ OR EXISTS(SELECT 1 FROM ORG_MEMBER M WHERE M.ORG_=O.ID_ AND M.USER_=U.ID_)))`, u.ID, u.AuthVersion, org).Scan(&allowed)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrDenied
+		}
+		var id, hash string
+		err = tx.QueryRowContext(ctx, "SELECT ID_,HASH_ FROM DIRECTORY_TOKEN WHERE ORG_=? AND USER_=? AND VERSION_=? AND EXPIRES_=0", org, u.ID, u.AuthVersion).Scan(&id, &hash)
+		fresh := errors.Is(err, sql.ErrNoRows)
+		if !fresh && err != nil {
+			return err
+		}
+		if fresh {
+			id = rand.Text()
+		}
+		path := s.Path + ".personal-token.key"
+		key, err := os.ReadFile(path)
+		if os.IsNotExist(err) && fresh {
+			var existing bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM DIRECTORY_TOKEN WHERE EXPIRES_=0)").Scan(&existing); err != nil {
+				return err
+			}
+			if !existing {
+				if err := publishCredentialKey(path); err != nil {
+					return err
+				}
+				key, err = os.ReadFile(path)
+			}
+		}
+		if err != nil || len(key) != 32 {
+			return errors.New("无法读取个人 Token 密钥，请检查服务端密钥备份")
+		}
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte(id))
+		token = directoryPrefix + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+		if !fresh {
+			if hash != tokenHash(token) {
+				return errors.New("个人 Token 密钥不匹配，请检查服务端密钥备份")
+			}
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO DIRECTORY_TOKEN(ID_,HASH_,ORG_,USER_,VERSION_,NAME_,CREATED_,EXPIRES_)
+   VALUES(?,?,?,?,?,'默认个人 Token',unixepoch(),0)`, id, tokenHash(token), org, u.ID, u.AuthVersion)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
 func (s *Store) DirectoryTokenGrants(ctx context.Context, org, token string) ([]BusinessAccount, error) {
-	u, err := scanUser(s.DB.QueryRowContext(ctx, selectUser+` WHERE u.ACTIVE_=1 AND EXISTS(SELECT 1 FROM DIRECTORY_TOKEN T WHERE T.USER_=u.ID_ AND T.VERSION_=u.AUTH_VERSION_ AND T.ORG_=? AND T.HASH_=? AND T.EXPIRES_>unixepoch())`, org, tokenHash(token)))
+	u, err := scanUser(s.DB.QueryRowContext(ctx, selectUser+` WHERE u.ACTIVE_=1 AND EXISTS(SELECT 1 FROM DIRECTORY_TOKEN T WHERE T.USER_=u.ID_ AND T.VERSION_=u.AUTH_VERSION_ AND T.ORG_=? AND T.HASH_=? AND (T.EXPIRES_=0 OR T.EXPIRES_>unixepoch()))`, org, tokenHash(token)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrDenied
 	}
@@ -76,7 +142,7 @@ func (s *Store) SpaceCredentials(ctx context.Context, org string, u User) ([]Cre
 	if !admin && !s.Member(ctx, org, u.ID) {
 		return nil, ErrDenied
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT T.ID_,T.NAME_,U.USERNAME_,T.CREATED_,T.EXPIRES_ FROM DIRECTORY_TOKEN T JOIN PLATFORM_USER U ON U.ID_=T.USER_ WHERE T.ORG_=? AND (? OR T.USER_=?) ORDER BY T.CREATED_ DESC`, org, admin, u.ID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT T.ID_,T.NAME_,U.USERNAME_,T.CREATED_,T.EXPIRES_,(T.EXPIRES_=0 AND T.USER_=? AND T.VERSION_=?) FROM DIRECTORY_TOKEN T JOIN PLATFORM_USER U ON U.ID_=T.USER_ WHERE T.ORG_=? AND (? OR T.USER_=?) ORDER BY T.CREATED_ DESC`, u.ID, u.AuthVersion, org, admin, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +150,7 @@ func (s *Store) SpaceCredentials(ctx context.Context, org string, u User) ([]Cre
 	out := []CredentialInfo{}
 	for rows.Next() {
 		var c CredentialInfo
-		if err := rows.Scan(&c.ID, &c.Name, &c.Username, &c.Created, &c.Expires); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Username, &c.Created, &c.Expires, &c.OwnDefault); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

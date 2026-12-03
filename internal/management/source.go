@@ -492,7 +492,7 @@ func cleanDerived(v map[string]any) {
 }
 func (s *Store) internalPaths() []string {
 	root := filepath.Dir(s.Path)
-	paths := []string{s.Path, s.AuditPath(), s.Path + ".credentials.key", filepath.Join(root, "management.db"), filepath.Join(root, "management.db.credentials.key"), filepath.Join(root, "management.sqlite"), filepath.Join(root, "management.sqlite.credentials.key"), filepath.Join(root, "audit.sqlite")}
+	paths := []string{s.Path, s.Path + ".personal-token.key", s.AuditPath(), s.Path + ".credentials.key", filepath.Join(root, "management.db"), filepath.Join(root, "management.db.credentials.key"), filepath.Join(root, "management.sqlite"), filepath.Join(root, "management.sqlite.credentials.key"), filepath.Join(root, "audit.sqlite")}
 	// Retained backups contain the same private data as live metadata. Include
 	// their file identities too, so a hard link cannot bypass path exclusion.
 	for _, dir := range []string{"databases", "legacy", "oauth"} {

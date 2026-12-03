@@ -1489,6 +1489,8 @@ export const english: Record<string,string> = {
   "认证方式": "Authentication method",
   "连接器地址": "Connector URL",
   "服务身份授权": "Service identity permissions",
+  "默认个人 Token（永久，直到撤销）": "Default personal token (valid until revoked)",
+  "已复制": "Copied",
   "管理个人 Token": "Manage personal tokens",
   "签发个人 Token": "Issue personal token",
   "凭据名称": "Credential name",

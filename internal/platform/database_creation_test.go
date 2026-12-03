@@ -34,7 +34,7 @@ func TestDatabaseCreationGeneratesStableIDs(t *testing.T) {
 			t.Fatal("automatic ID is missing or not unique")
 		}
 		ids[d.ID] = true
-		if d.MCPEnabled || !slices.Equal(d.Tools, []string{"list_tables", "describe_table", "query"}) {
+		if !d.MCPEnabled || !slices.Equal(d.Tools, []string{"list_tables", "describe_table", "query"}) {
 			t.Fatalf("unexpected MCP defaults: enabled=%v tools=%v", d.MCPEnabled, d.Tools)
 		}
 		// Defaults apply on creation only; deliberately clearing tools survives saves.

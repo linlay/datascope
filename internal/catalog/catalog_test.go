@@ -70,7 +70,7 @@ func TestPoliciesAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := mustGet(t, c, "second")
-	if d.MCPEnabled || !slices.Equal(d.Tools, []string{"list_tables", "describe_table", "query"}) {
+	if !d.MCPEnabled || !slices.Equal(d.Tools, []string{"list_tables", "describe_table", "query"}) {
 		t.Fatal("new database must keep MCP closed with the three basic tools selected")
 	}
 	svc, err := c.Open(ctx, d)
@@ -239,14 +239,11 @@ func TestMCPRevocationAndDiscovery(t *testing.T) {
 	if response.StatusCode != 403 {
 		t.Fatal(response.Status)
 	}
-	response, err = http.Post(server.URL+"/mcp/second", "application/json", bytes.NewBufferString(`{}`))
+	second, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp/second"}, nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("disabling the first database affected the second: %v", err)
 	}
-	response.Body.Close()
-	if response.StatusCode != 403 {
-		t.Fatal(response.Status)
-	}
+	defer second.Close()
 }
 func TestManagedAdminAPI(t *testing.T) {
 	c, path := setup(t)

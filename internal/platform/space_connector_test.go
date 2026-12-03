@@ -264,6 +264,31 @@ func TestIndependentSpaceAuthentication(t *testing.T) {
 	}
 	sources("external-token", true)
 }
+func TestDefaultSpaceToken(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	org, err := f.m.SourceOrganization(f.ctx, "second")
+	must(t, err)
+	must(t, f.m.ChangeMember(f.ctx, org, f.admin, f.reader.Username, "add_member"))
+	token, err := f.m.DefaultPersonalToken(f.ctx, org, f.reader)
+	must(t, err)
+	same, err := f.m.DefaultPersonalToken(f.ctx, org, f.reader)
+	must(t, err)
+	rows, err := f.m.SpaceCredentials(f.ctx, org, f.reader)
+	must(t, err)
+	if same != token || len(rows) != 1 || rows[0].Expires != 0 {
+		t.Fatal("expected one reusable permanent token")
+	}
+	_, err = f.m.DirectoryTokenGrants(f.ctx, org, token)
+	must(t, err)
+	must(t, f.m.RevokeSpaceCredential(f.ctx, org, f.reader, rows[0].ID))
+	replacement, err := f.m.DefaultPersonalToken(f.ctx, org, f.reader)
+	must(t, err)
+	if _, err = f.m.DirectoryTokenGrants(f.ctx, org, token); err == nil || replacement == token {
+		t.Fatal("revoked token accepted")
+	}
+}
+
 func TestDirectoryTokenLifecycleAndSpaceDelegation(t *testing.T) {
 	env := setupRealms(t)
 	f := env.f

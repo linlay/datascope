@@ -194,16 +194,24 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return s.Management.PlatformDirectory(ctx, u)
 	case "list_space_execution_grants":
 		return s.spaceExecutionGrants(ctx, u, in.OrganizationID)
-	case "list_space_credentials":
-		rows, err := s.Management.SpaceCredentials(ctx, in.OrganizationID, u)
-		if err != nil {
-			return nil, err
-		}
+	case "list_space_credentials", "open_space_credentials":
 		cfg, err := s.Management.SpaceAuthentication(ctx, in.OrganizationID)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"items": rows, "can_issue": cfg.Mode == "ACCOUNT" && s.Management.Member(ctx, in.OrganizationID, u.ID)}, nil
+		canIssue := cfg.Mode == "ACCOUNT" && s.Management.Member(ctx, in.OrganizationID, u.ID)
+		var token string
+		if action == "open_space_credentials" && canIssue {
+			token, err = s.Management.DefaultPersonalToken(ctx, in.OrganizationID, u)
+			if err != nil {
+				return nil, err
+			}
+		}
+		rows, err := s.Management.SpaceCredentials(ctx, in.OrganizationID, u)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"items": rows, "can_issue": canIssue, "default_token": token}, nil
 	case "revoke_space_credential":
 		return nil, s.Management.RevokeSpaceCredential(ctx, in.OrganizationID, u, in.ID)
 	case "issue_personal_token":

@@ -75,7 +75,7 @@ export function SpaceSettings({org,initialSource,permissionsTab,onSectionChange,
  </Modal>
  <div className="space-settings-toolbar">
  {manages&&<Segmented value={section} onChange={next=>onSectionChange(next==='permissions')} options={[{value:'mcp',label:t('空间 MCP 连接器')},{value:'permissions',label:t('成员与授权')}]}/>}
- {(!manages||section==='mcp')&& <SpaceCredentials org={org.id}/>}
+ {(!manages||section==='mcp')&& <SpaceCredentials key={org.id} org={org.id}/>}
  </div>
  {manages&&settings&&<>
  {section==='mcp'?<SpaceBusinessAccounts key={org.id} org={org} auth={settings} accounts={settings.business_accounts} sources={settings.sources} endpoint={settings.mcp_endpoint} refresh={refresh}/>:<>

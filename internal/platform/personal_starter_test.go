@@ -3,8 +3,10 @@ package platform_test
 import (
 	"bytes"
 	"datascope-server/internal/management"
+	"datascope-server/internal/mcpserver"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -27,6 +29,10 @@ func TestPersonalStarterWorkspace(t *testing.T) {
 	if ensure(login(t, srv.URL, "reader", "reader-test-password")) != nil {
 		t.Fatal("provisioned despite existing access")
 	}
+	handler, err := mcpserver.ManagedHTTPHandler(f.c, f.st, mcpserver.Options{Management: f.m, Application: f.app}, "none", "", "", "/mcp")
+	must(t, err)
+	mcp := httptest.NewServer(handler)
+	defer mcp.Close()
 	var first string
 	for _, name := range []string{"starter1", "starter2"} {
 		_, err := f.m.CreateUser(f.ctx, name, name, "new-user-password")
@@ -36,15 +42,37 @@ func TestPersonalStarterWorkspace(t *testing.T) {
 		if d == nil || d.ID == first || d.ID == "" || ensure(client) != nil {
 			t.Fatal("expected a single independent database")
 		}
-		if d.MCPEnabled {
-			t.Fatal("MCP enabled before owner opt-in")
+		if !d.MCPEnabled {
+			t.Fatal("new starter database should enable MCP")
+		}
+		if len(d.Config.Tables) != 1 || !*d.Config.Tables[0].Enabled {
+			t.Fatal("starter table must be queryable")
+		}
+		org, err := f.m.SourceOrganization(f.ctx, d.ID)
+		must(t, err)
+		status, body := request(t, client, "POST", srv.URL+"/api/management/call", map[string]any{"action": "open_space_credentials", "arguments": map[string]any{"organization_id": org}})
+		if status != 200 {
+			t.Fatalf("open credentials: %d", status)
+		}
+		var credentials struct {
+			Token string `json:"default_token"`
+		}
+		must(t, json.Unmarshal(body, &credentials))
+		session := connectMCP(t, mcp.URL+"/mcp/spaces/"+org, credentials.Token)
+		result, err := callMCP(t, session, "query", map[string]any{"sql": "SELECT id, note FROM data"})
+		session.Close()
+		must(t, err)
+		raw, err := json.Marshal(result)
+		must(t, err)
+		if !bytes.Contains(raw, []byte("我的第一条记录")) {
+			t.Fatalf("unexpected starter query result: %s", raw)
 		}
 		for _, p := range []string{"mcp.write", "policy.write", "action.write", "source.write", "view.write", "knowledge.write", "knowledge.read", "audit.read"} {
 			if !slices.Contains(d.Permissions, p) {
 				t.Fatalf("missing menu permission %q", p)
 			}
 		}
-		status, body := request(t, client, "POST", srv.URL+"/api/management/call", map[string]any{"action": "configure_mcp", "arguments": map[string]any{"database_id": d.ID, "database": map[string]any{"id": d.ID, "revision": d.Revision, "mcp_enabled": true, "mcp_path": d.ID, "tools": []string{"query"}}}})
+		status, body = request(t, client, "POST", srv.URL+"/api/management/call", map[string]any{"action": "configure_mcp", "arguments": map[string]any{"database_id": d.ID, "database": map[string]any{"id": d.ID, "revision": d.Revision, "mcp_enabled": true, "mcp_path": d.ID, "tools": []string{"query"}}}})
 		var configured application.DatabaseView
 		if status != 200 {
 			t.Fatalf("configure MCP: %d %s", status, body)
@@ -89,6 +117,8 @@ func TestUpgradePersonalStarterGrants(t *testing.T) {
 	}
 	var d application.DatabaseView
 	must(t, json.Unmarshal(body, &d))
+	d.MCPEnabled = false
+	must(t, f.c.Save(f.ctx, d.Database))
 	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: user.ID, DatabaseID: d.ID, Permissions: []string{"config.read", "config.write", "query", "raw_query", "connection.maintain"}, BusinessUserID: 10}))
 	_, err = f.m.DB.Exec("DELETE FROM SCHEMA_VERSION WHERE VERSION_=4")
 	must(t, err)
