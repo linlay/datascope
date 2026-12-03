@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
 import { OneIDKeyInput } from '../components/OneIDConfiguration';
 import { managementCall, type AuthProvider } from '../api';
+import { XiaojunButton } from '../components/XiaojunButton';
 import { buildConnectorZip } from '../connectorZip';
 import { useI18n } from '../ui/preferences';
 
@@ -47,9 +48,10 @@ export function SpaceBusinessAccounts({
       setIssuedKey(''); await refresh(); setDraft(undefined);setError('');
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
+  const buildPackage = () => buildConnectorZip(org, new URL(endpoint, window.location.origin), {mode: active.mode, header: active.header_name});
   function download() {
     try {
-      const { bytes, filename } = buildConnectorZip(org, new URL(endpoint, window.location.origin), {mode: active.mode, header: active.header_name});
+      const { bytes, filename } = buildPackage();
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
       const a = document.createElement('a');
       a.href = url;
@@ -92,6 +94,7 @@ export function SpaceBusinessAccounts({
         <h3>{t('连接器地址')}</h3>
         <div className="space-settings-controls">
           <Typography.Text className="space-endpoint" copyable>{endpoint}</Typography.Text>
+          <XiaojunButton buildPackage={buildPackage} />
           <Button onClick={download}>{t('下载连接器 ZIP')}</Button>
         </div>
       </section>}

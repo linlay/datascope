@@ -40,5 +40,5 @@ export function buildConnectorZip(space: { id: string; name: string }, endpoint:
     });
   }
   addJSON('mcp.json', { mcpServers: { main: { type: 'streamableHttp', url: endpoint.href, ...(Object.keys(headers).length && { headers }) } } });
-  return { filename: `${id}-${version}.zip`, bytes: zipSync(files, { level: 0, mtime: new Date(2000, 0, 1) }) };
+  return { id, version, files, filename: `${id}-${version}.zip`, bytes: zipSync(files, { level: 0, mtime: new Date(2000, 0, 1) }) };
 }

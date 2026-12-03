@@ -148,6 +148,10 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		audit.UpdateRequest(ctx, "", u.ID)
 		ctx = guard.WithUser(audit.With(ctx, meta), u)
 		r = r.WithContext(ctx)
+		if strings.HasPrefix(r.URL.Path, xiaojunPrefix) {
+			xiaojun(w, r, accessToken, m, u.SystemAdmin)
+			return
+		}
 		if r.URL.Path == personalFilesPath || strings.HasPrefix(r.URL.Path, personalFilesPath+"/") {
 			if direct != nil {
 				direct.personal(w, r, u)
