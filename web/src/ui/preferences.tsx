@@ -73,7 +73,7 @@ function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
    Modal:{padding:16,paddingContentHorizontalLG:16},
    Table:{colorBgContainer:'transparent',headerBg:dark?'rgba(149,173,190,.06)':'rgba(255,255,255,.28)',
     rowHoverBg:dark?'rgba(144,169,187,.14)':'rgba(255,255,255,.8)',bodySortBg:'transparent',
-    headerSortHoverBg:dark?'#303b44':'#e9eff4',cellFontSize:13,cellFontSizeSM:13,
+    headerSortActiveBg:dark?'#284252':'#deedf7',headerSortHoverBg:dark?'#324e60':'#d2e5f2',cellFontSize:13,cellFontSizeSM:13,
     cellPaddingBlock:touch?8:4,cellPaddingInline:10,cellPaddingBlockSM:touch?8:4,cellPaddingInlineSM:10},
   },
  };

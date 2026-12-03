@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { Alert, Button, Input, Modal, Select, Segmented, Tooltip } from 'antd';
+import { Alert, Button, Modal, Select, Segmented, Tooltip } from 'antd';
 import { CloudUploadOutlined, InfoCircleOutlined, SwapOutlined } from '@ant-design/icons';
 import { platformRequest, uploadWorkbooks, validateWorkbookFiles, workbookFileTypes, type SourceWorkbook, type Database } from '../api';
 import { ImportSchemaEditor } from '../components/ImportSchemaEditor';
@@ -21,8 +21,6 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   const [selection, setSelection] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [editorVersion, setEditorVersion] = useState(0);
-  const [sheetName, setSheetName] = useState<string | null>(null);
-  const [sheetNotice, setSheetNotice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [tableBounds, setTableBounds] = useState({top:0,left:0,width:0,height:0});
@@ -35,6 +33,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
   const dragActive = useRef(false);
   const createdTable = useRef<string>();
   const book = books.find(b => b.id === selection) || books[0];
+  const rejection = book?.sync_error?.match(/^工作簿未保存：([^：]+)：([\s\S]+)$/);
   const path = '/api/databases/'+encodeURIComponent(db.id)+'/workbooks';
   useEffect(() => {
     if (!canEdit) { setDragging(false); setDropTarget(null); return; }
@@ -110,7 +109,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
           }
         }
       } catch (e) { if (live) setError((e as Error).message); }
-      if (live && mode === 'database') timer = setTimeout(load, 5000);
+      if (live) timer = setTimeout(load, 5000);
     };
     void load();
     return () => { live = false; clearTimeout(timer); };
@@ -139,21 +138,6 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
-  async function addSheet() {
-    if (!book || !sheetName?.trim() || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await platformRequest(path+'/'+encodeURIComponent(book.id)+'/sheets', {
-        method:'POST', body:JSON.stringify({name:sheetName.trim()}),
-      });
-      setSheetName(null);
-      setMode('database');
-      setSheetNotice(true);
-      setRefresh(n=>n+1);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
-  }
   return <>
     <div className="workbook-toolbar" role="group" aria-label={t('工作簿工具栏')}>
       {canEdit && <TableFileActions source={db.id} onSaved={table=>{
@@ -166,7 +150,6 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
       {canEdit && <>
         <Button loading={busy} disabled={busy} onClick={()=>appendInput.current?.click()}>{t('追加工作簿')}</Button>
         <input ref={appendInput} type="file" accept={workbookFileTypes} multiple hidden onChange={e=>{choose(Array.from(e.target.files || []),false);e.target.value='';}}/>
-        <Button disabled={busy || !book} onClick={()=>{setSheetName('');setSheetNotice(false);setError('');}}>{t('新增辅助页')}</Button>
         <Button disabled={busy || !book} onClick={()=>replaceInput.current?.click()}>{t('替换所选工作簿')}</Button>
         <input ref={replaceInput} type="file" accept={workbookFileTypes} hidden onChange={e=>{choose(Array.from(e.target.files || []),true);e.target.value='';}}/>
         <Tooltip trigger={['hover','focus']} title={<>
@@ -185,9 +168,10 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
           {value:'edit',label:t('编辑')},{value:'database',label:t('数据库')},
         ]} onChange={value=>{setError('');setMode(value);}}/>}
     </div>
-    {sheetNotice && <Alert type="success" showIcon closable onClose={()=>setSheetNotice(false)} title={t('辅助页已保存。当前协作会话结束后，重新进入「编辑」即可使用。')}/>}
-    {error && sheetName === null && <Alert type="error" showIcon title={t(error)}/>}
-    {book?.sync_error && <Alert type="warning" showIcon title={t('工作簿同步失败')} description={book.sync_error}/>}
+    {error && <Alert type="error" showIcon title={t(error)}/>}
+    {rejection && <Alert type="error" showIcon title={t('工作簿未保存')}
+      description={t(rejection[1])+'「'+rejection[2]+'」'}/>}
+    {book?.sync_error && !rejection && <Alert type="warning" showIcon title={t('工作簿同步失败')} description={book.sync_error}/>}
     <div className="workbook-drop-host" ref={tableHost}>
       {mode === 'database' ? <Fragment key={books.map(b=>b.id+'-'+b.revision).join(',')}>{children}</Fragment> :
         book && <WorkbookEditor key={editorVersion} id={db.id} book={book.id} database onError={setError}/>}
@@ -211,14 +195,6 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
           </div>
         </div>
       </div>,document.body)}
-    <Modal open={sheetName !== null} title={t('新增辅助页')} okText={t('新增辅助页')} cancelText={t('取消')}
-      confirmLoading={busy} okButtonProps={{disabled:!sheetName?.trim()}} onOk={()=>void addSheet()}
-      onCancel={()=>{if (!busy) {setSheetName(null);setError('');}}}>
-      <p>{t('辅助页随工作簿保存，仅用于在线编辑，不生成查询表。')}</p>
-      <Input aria-label={t('工作表名称')} placeholder={t('工作表名称')} maxLength={31} value={sheetName ?? ''}
-        disabled={busy} onChange={e=>setSheetName(e.target.value)} onPressEnter={()=>void addSheet()}/>
-      {error && <Alert type="error" showIcon title={t(error)}/>}
-    </Modal>
     <Modal open={!!importing} title={t('确认导入结构')} width={860} okText={t('确认导入')} cancelText={t('取消')}
       confirmLoading={busy} closable={!busy} maskClosable={!busy} cancelButtonProps={{disabled:busy}}
       styles={{body:{maxHeight:'65vh',overflowY:'auto'}}}

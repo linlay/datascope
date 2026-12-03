@@ -44,8 +44,8 @@ func TestEditorWorkbookProtection(t *testing.T) {
 		if protection.InsertRows || !protection.DeleteRows || protection.InsertColumns || protection.DeleteColumns || !protection.SelectUnlockedCells {
 			t.Fatal(protection)
 		}
-		if got.UnprotectSheet("Sheet1", "wrong") == nil || got.UnprotectWorkbook("wrong") == nil {
-			t.Fatal("unprotected structure")
+		if got.UnprotectSheet("Sheet1", "wrong") == nil || got.UnprotectWorkbook("wrong") != excelize.ErrUnprotectWorkbook {
+			t.Fatal("expected protected data sheet and unlocked workbook tabs")
 		}
 		styleID, err := got.GetCellStyle("Sheet1", "A2")
 		check(err)

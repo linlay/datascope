@@ -1,10 +1,12 @@
 import { useI18n } from '../ui/preferences';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Card, Descriptions, Empty, Input, Segmented, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Descriptions, Empty, Input, Segmented, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType, SorterResult } from 'antd/es/table/interface';
-import { api, type BrowseResult, type Row, type TableInfo, type TableSchema } from '../api';
-import { CellValue, SchemeTag, SqlBlock } from '../components/shared';
+import { api, type BrowseResult, type QueryResult, type Row, type TableInfo, type TableSchema } from '../api';
+import { CellValue, ResultTable, SchemeTag, SqlBlock } from '../components/shared';
 import { selectResource, setRouteParams, useRoute, useRouteChoice } from '../navigation';
+
+import { CodeEditor } from '../components/CodeEditor';
 
 const { Text } = Typography;
 
@@ -13,7 +15,7 @@ interface Filter {
   val: string;
 }
 
-export function DataBrowser({ table, onOpenTable }: { table?: string; onOpenTable: (table: string, filter?: Filter) => void }) {
+export function DataBrowser({ table, driver = 'sqlite', onOpenTable }: { table?: string; driver?: string; onOpenTable: (table: string, filter?: Filter) => void }) {
  const t=useI18n();
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [error, setError] = useState<string>();
@@ -62,7 +64,7 @@ export function DataBrowser({ table, onOpenTable }: { table?: string; onOpenTabl
           </div>
         ))}
       </Card>
-      <div className="browser-main">{current ? <TableView key={current} table={current} tables={tables} onOpenTable={onOpenTable} /> : <Empty />}</div>
+      <div className="browser-main">{current ? <TableView driver={driver} key={current} table={current} tables={tables} onOpenTable={onOpenTable} /> : <Empty />}</div>
     </div>
   );
 }
@@ -72,12 +74,59 @@ function initialFilter(params:URLSearchParams): Filter | undefined {
   return col ? { col, val: params.get('val') ?? '' } : undefined;
 }
 
+function BrowseSqlEditor({ table, driver }: { table: string; driver: string }) {
+  const t = useI18n();
+  const [open, setOpen] = useState(false);
+  const [sql, setSql] = useState(() => {
+    const quote = ['mysql', 'oceanbase'].includes(driver) ? '`' : '"';
+    const parts = driver === 'sqlite' ? [table] : table.split('.');
+    const name = parts.map(part => quote + part.split(quote).join(quote + quote) + quote).join('.');
+    return `SELECT * FROM ${name}`;
+  });
+  const [result, setResult] = useState<QueryResult>();
+  const [error, setError] = useState<string>();
+  const [running, setRunning] = useState(false);
+
+  async function run() {
+    setRunning(true);
+    setResult(undefined);
+    setError(undefined);
+    try {
+      setResult(await api.rawQuery(sql, 200));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return <details className="browse-sql" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{t('SQL 编辑器')}</summary>
+    {open && <>
+      <CodeEditor language="sql" height="144px" wrap value={sql} readOnly={running} onChange={value => {
+        setSql(value);
+        setResult(undefined);
+        setError(undefined);
+      }} />
+      <Space wrap>
+        <Button type="primary" size="small" loading={running} disabled={!sql.trim()} onClick={run}>{t('执行')}</Button>
+        <Text type="secondary">{t('最多 {0} 行', { '0': 200 })}</Text>
+        {result?.truncated && <Text type="warning">{t('结果已截断')}</Text>}
+      </Space>
+      {error && <Alert type="error" showIcon title={error} />}
+      {result && <ResultTable columns={result.columns} rows={result.rows} />}
+    </>}
+  </details>;
+}
+
 function TableView({
   table,
+  driver,
   tables,
   onOpenTable,
 }: {
   table: string;
+  driver: string;
   tables: TableInfo[];
   onOpenTable: (table: string, filter?: Filter) => void;
 }) {
@@ -127,6 +176,22 @@ function TableView({
     key: c.name,
     dataIndex: c.name,
     sorter: true,
+    filteredValue: query.filter?.col === c.name ? [query.filter.val] : null,
+    filterOnClose: false,
+    filterDropdownProps: { destroyOnHidden: true },
+    filterDropdown: ({ close }) => (
+      <form className="browse-column-filter" onSubmit={event => {
+        event.preventDefault();
+        const val = String(new FormData(event.currentTarget).get('value') ?? '');
+        setQuery(q => ({ ...q, filter: { col: c.name, val }, offset: 0 }));
+        close();
+      }} onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation(); }}>
+        <label>{t('精确匹配')} · {c.name}
+          <Input autoFocus name="value" defaultValue={query.filter?.col === c.name ? query.filter.val : ''} />
+        </label>
+        <Button type="primary" size="small" htmlType="submit">{t('应用筛选')}</Button>
+      </form>
+    ),
     sortOrder: query.order === c.name ? (query.desc ? 'descend' : 'ascend') : null,
     title: (
       <Tooltip title={`${c.type}${c.references ? ` → ${c.references}` : ''}`}>
@@ -176,6 +241,7 @@ function TableView({
     >
       {view === 'rows' ? (
         <>
+                <BrowseSqlEditor table={table} driver={driver} />
                 <Space wrap style={{ marginBottom: 12 }}>
                   <Input.Search
                     key={query.q}
@@ -210,13 +276,13 @@ function TableView({
                     pageSizeOptions: [20, 50, 100, 200, 500],
                     showTotal: (total, [from, to]) => t("{0}–{1} / 共 {2} 行", {"0":(from),"1":(to),"2":(total)}),
                   }}
-                  onChange={(pagination, _filters, sorter) => {
+                  onChange={(pagination, _filters, sorter, extra) => {
                     const s = sorter as SorterResult<Row>;
                     const limit = pagination.pageSize ?? query.limit;
                     setQuery((q) => ({
                       ...q,
                       limit,
-                      offset: ((pagination.current ?? 1) - 1) * limit,
+                      offset: extra.action === 'sort' || limit !== query.limit ? 0 : ((pagination.current ?? 1) - 1) * limit,
                       order: s.order ? String(s.columnKey) : '',
                       desc: s.order === 'descend',
                     }));

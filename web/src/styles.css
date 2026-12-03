@@ -114,6 +114,12 @@ body {
   gap: 12px;
   align-items: start;
 }
+.browse-sql { margin-bottom: 12px; }
+.browse-sql summary { cursor: pointer; width: fit-content; font-weight: 600; }
+.browse-sql[open] > * + * { margin-top: 8px; }
+.browse-column-filter { display: grid; gap: 8px; padding: 12px; max-width: 240px; }
+.browse-column-filter label { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.browse-column-filter button { justify-self: end; }
 .browser-tables {
   position: sticky;
   top: 56px;

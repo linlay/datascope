@@ -95,12 +95,27 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, pref
 	defer book.Close()
 	if linked != nil {
 		names := book.GetSheetList()
-		if len(linked) == 0 || len(names) == 0 || names[0] != linked[0] {
-			return nil, errPrimarySheet
+		if len(linked) == 0 {
+			return nil, ErrSheetStructure
 		}
-		visible, err := book.GetSheetVisible(linked[0])
-		if err != nil || !visible {
-			return nil, errPrimarySheet
+		primary := linked[0]
+		if !slices.Contains(names, primary) {
+			return nil, fmt.Errorf("%w：请恢复已删除或更名的关联工作表：%s", ErrSheetStructure, primary)
+		}
+		visible, err := book.GetSheetVisible(primary)
+		if err != nil {
+			return nil, err
+		}
+		if !visible {
+			return nil, fmt.Errorf("%w：请取消隐藏首个关联工作表：%s", ErrSheetStructure, primary)
+		}
+		if names[0] != primary {
+			return nil, fmt.Errorf("%w：请将关联工作表移回首位：%s", ErrSheetStructure, primary)
+		}
+		for _, name := range linked[1:] {
+			if !slices.Contains(names, name) {
+				return nil, fmt.Errorf("%w：请恢复已删除或更名的关联工作表：%s", ErrSheetStructure, name)
+			}
 		}
 	}
 	used := map[string]bool{}
@@ -113,7 +128,7 @@ func importWorkbook(ctx context.Context, tx *sql.Tx, src io.Reader, schema, pref
 		if err != nil {
 			return nil, err
 		}
-		if !visible {
+		if !visible && linked == nil {
 			continue
 		}
 		rows, err := book.Rows(name)
@@ -221,7 +236,7 @@ func importSheet(ctx context.Context, tx *sql.Tx, schema, name string, rows *exc
 	return stmt != nil, rows.Error()
 }
 
-var errPrimarySheet = errors.New("首个数据库工作表必须保留原名、可见且位于首位")
+var ErrSheetStructure = errors.New("工作簿未保存")
 
 // WorkbookSheetNames resolves SQL table names back to their worksheet names in import order.
 func WorkbookSheetNames(tablesJSON, prefix, mappingJSON string) ([]string, error) {
@@ -244,7 +259,7 @@ func WorkbookSheetNames(tablesJSON, prefix, mappingJSON string) ([]string, error
 		tables[i] = strings.TrimPrefix(table, prefix)
 	}
 	if len(tables) == 0 {
-		return nil, errPrimarySheet
+		return nil, ErrSheetStructure
 	}
 	return tables, nil
 }
@@ -273,7 +288,7 @@ func SyncWorkbook(ctx context.Context, tx *sql.Tx, id string, data []byte) error
 		return err
 	}
 	names, err := importWorkbook(ctx, tx, bytes.NewReader(data), "temp", prefix, delimited, mapping, linked)
-	if errors.Is(err, errPrimarySheet) {
+	if errors.Is(err, ErrSheetStructure) {
 		return err
 	}
 	if err == nil {

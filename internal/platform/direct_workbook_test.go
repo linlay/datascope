@@ -150,9 +150,9 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 		base := server.URL + "/api/databases/" + source.ID + "/workbook"
 		checkLanguage(base + "/editor-config")
 		check(owner, "GET", files+"/source-"+source.ID+"/download", nil, 404)
-		save := func(want int) {
+		save := func(callbackStatus, want int) {
 			must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
-			cb := map[string]any{"status": 2, "key": config.Document.Key, "url": office.URL + "/cache/files/result.xlsx"}
+			cb := map[string]any{"status": callbackStatus, "key": config.Document.Key, "url": office.URL + "/cache/files/result.xlsx"}
 			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"payload": cb}).SignedString([]byte(key))
 			must(t, err)
 			cb["token"] = token
@@ -165,7 +165,7 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 		must(t, workbook.SetCellValue("Sheet1", "A2", "updated"))
 		content, err = workbook.WriteToBuffer()
 		must(t, err)
-		save(200)
+		save(2, 200)
 		var value string
 		must(t, db.QueryRow("SELECT saved FROM Sheet1").Scan(&value))
 		if value != "updated" {
@@ -182,25 +182,43 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 		if p, err := reopened.GetSheetProtection("Notes"); err != nil || p != (excelize.SheetProtectionOptions{}) {
 			t.Fatalf("scratch protection %v, %v", p, err)
 		}
-		must(t, reopened.SetCellValue("Notes", "A1", "draft"))
-		must(t, reopened.SetCellFormula("Notes", "F10", "2+2"))
-		content, err = reopened.WriteToBuffer()
+		// The standard editing file permits native sheet additions.
+		must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
+		native, err := excelize.OpenReader(bytes.NewReader(check(http.DefaultClient, "GET", config.Document.URL, nil, 200)))
 		must(t, err)
-		save(200)
+		defer native.Close()
+		if err := native.UnprotectWorkbook("probe"); err != excelize.ErrUnprotectWorkbook {
+			t.Fatalf("native append unavailable: %v", err)
+		}
+		_, err = native.NewSheet("Native notes")
+		must(t, err)
+		must(t, native.SetCellStr("Native notes", "A1", "scratch"))
+		must(t, native.SetCellValue("Notes", "A1", "draft"))
+		must(t, native.SetCellFormula("Notes", "F10", "2+2"))
+		content, err = native.WriteToBuffer()
+		must(t, err)
+		save(2, 200)
 		must(t, db.QueryRow("SELECT sku FROM Inventory").Scan(&value))
 		if value != "P01" {
 			t.Fatal(value)
 		}
 		var count int
-		must(t, db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Notes'").Scan(&count))
+		must(t, db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('Notes','Native notes')").Scan(&count))
 		if count != 0 {
 			t.Fatal("scratch table was created")
 		}
 		must(t, json.Unmarshal(check(owner, "POST", base+"/editor-config", nil, 200), &config))
 		savedBytes := check(http.DefaultClient, "GET", config.Document.URL, nil, 200)
+		var before struct {
+			Revision int64 `json:"revision"`
+		}
+		must(t, json.Unmarshal(check(owner, "GET", base+"/status", nil, 200), &before))
 		for _, op := range []string{"delete", "rename", "hide", "move"} {
 			edited, err := excelize.OpenReader(bytes.NewReader(savedBytes))
 			must(t, err)
+			if value, err := edited.GetCellValue("Native notes", "A1"); err != nil || value != "scratch" {
+				t.Fatalf("native scratch page: %q %v", value, err)
+			}
 			formula, err := edited.GetCellFormula("Notes", "F10")
 			must(t, err)
 			if formula != "2+2" {
@@ -221,12 +239,43 @@ func checkWorkbookOwnerAndSave(t *testing.T, key string) {
 			content, err = edited.WriteToBuffer()
 			must(t, err)
 			must(t, edited.Close())
-			save(502)
+			callbackStatus := 2
+			if op == "move" {
+				callbackStatus = 6
+			}
+			save(callbackStatus, 502)
+			var status struct {
+				SyncError string `json:"sync_error"`
+				Revision  int64  `json:"revision"`
+			}
+			must(t, json.Unmarshal(check(owner, "GET", base+"/status", nil, 200), &status))
+			reason := map[string]string{"delete": "删除或更名", "rename": "删除或更名", "hide": "取消隐藏", "move": "移回首位"}[op]
+			if !strings.Contains(status.SyncError, reason) || !strings.Contains(status.SyncError, "Sheet1") {
+				t.Fatalf("%s: %s", op, status.SyncError)
+			}
+			if status.Revision != before.Revision {
+				t.Fatalf("rejected save changed revision: %d", status.Revision)
+			}
+		}
+		// Restore the valid document and retry the same force-save URL in the same session.
+		content = bytes.NewBuffer(savedBytes)
+		rejectedKey := config.Document.Key
+		save(6, 200)
+		if config.Document.Key != rejectedKey {
+			t.Fatal("rejected force-save closed the session")
+		}
+		var fixed struct {
+			SyncError string `json:"sync_error"`
+			Revision  int64  `json:"revision"`
+		}
+		must(t, json.Unmarshal(check(owner, "GET", base+"/status", nil, 200), &fixed))
+		if fixed.SyncError != "" || fixed.Revision != before.Revision+1 {
+			t.Fatalf("corrected save: %+v", fixed)
 		}
 		must(t, workbook.SetCellValue("Sheet1", "A1", "incompatible"))
 		content, err = workbook.WriteToBuffer()
 		must(t, err)
-		save(200)
+		save(2, 200)
 		if !bytes.Contains(check(owner, "GET", base+"/status", nil, 200), []byte("Sheet1")) {
 			t.Fatal("missing synchronization error")
 		}

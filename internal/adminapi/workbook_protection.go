@@ -70,7 +70,9 @@ func editorWorkbook(data []byte, password string, linked ...string) ([]byte, err
 			return nil, err
 		}
 	}
-	if err := book.ProtectWorkbook(&excelize.WorkbookProtectionOptions{Password: password, LockStructure: true}); err != nil {
+	// Retire DataScope's legacy structure lock, while preserving a source owner's password.
+	err = book.UnprotectWorkbook(password)
+	if err != nil && !errors.Is(err, excelize.ErrUnprotectWorkbook) && !errors.Is(err, excelize.ErrUnprotectWorkbookPassword) {
 		return nil, err
 	}
 	buffer, err := book.WriteToBuffer()

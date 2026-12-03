@@ -236,6 +236,11 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 	if err != nil || current != generation {
 		return err
 	}
+	if linked {
+		if _, err := tx.ExecContext(ctx, "SAVEPOINT workbook_edit"); err != nil {
+			return err
+		}
+	}
 	res, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO WORKBOOK_SAVE_EVENT VALUES(?,?)", id, event)
 	if err != nil {
 		return err
@@ -250,7 +255,30 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 			return err
 		}
 		if err = catalog.SyncWorkbook(ctx, tx, id, data); err != nil {
-			return err
+			if !errors.Is(err, catalog.ErrSheetStructure) {
+				return err
+			}
+			rejection := err
+			// Publish only the rejection, keeping the last saved bytes, projection and revision.
+			if _, err = tx.ExecContext(ctx, "ROLLBACK TO workbook_edit"); err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE SOURCE_WORKBOOK SET SYNC_ERROR_=? WHERE BOOK_=?", rejection.Error(), id); err != nil {
+				return err
+			}
+			if cb.Status == 2 {
+				// A final callback ended this editing session; reopen from the last accepted file.
+				if _, err = tx.ExecContext(ctx, "UPDATE PERSONAL_WORKBOOK SET GENERATION_=GENERATION_+1 WHERE ID_=?", id); err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, "DELETE FROM WORKBOOK_SAVE_EVENT WHERE BOOK_=?", id); err != nil {
+					return err
+				}
+			}
+			if err = tx.Commit(); err != nil {
+				return err
+			}
+			return rejection
 		}
 	}
 	next := generation
