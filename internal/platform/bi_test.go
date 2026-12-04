@@ -62,5 +62,37 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 		t.Fatal(state)
 	}
 	t.Setenv("DATASCOPE_BI_MODEL", "")
-	call(reader, "GET", "page", nil, 404)
+	call(reader, "GET", "page", nil, 200)
+	_, err := f.c.Discover(f.ctx, "default")
+	must(t, err)
+	free := map[string]any{"table": "items", "title": "Items", "widgets": []map[string]string{
+		{"kind": "filter", "binding": "name"}, {"kind": "kpi", "binding": "count"}, {"kind": "chart", "binding": "owner_id", "metric": "count"}, {"kind": "table", "binding": "rows"}}}
+	editor := call(admin, "GET", "editor", nil, 200)
+	if len(editor["datasets"].([]any)) != 1 {
+		t.Fatalf("expected registered table: %v", editor["datasets"])
+	}
+	call(admin, "POST", "preview", map[string]any{"draft": free, "widget": 1, "operation": "value"}, 200)
+	call(admin, "POST", "publish", map[string]any{"revision": 4, "page": free}, 200)
+	data := func(i int, op string, extra map[string]any) []any {
+		input := map[string]any{"version": 4, "widget": i, "operation": op}
+		for k, v := range extra {
+			input[k] = v
+		}
+		return call(reader, "POST", "run", input, 200)["rows"].([]any)
+	}
+	if got := len(data(0, "options", nil)); got != 2 {
+		t.Fatalf("visible values: %d", got)
+	}
+	if got := data(1, "value", nil)[0].(map[string]any)["value"]; got != float64(2) {
+		t.Fatal(got)
+	}
+	if got := data(2, "value", map[string]any{"filterValue": "one"})[0].(map[string]any)["value"]; got != float64(1) {
+		t.Fatal(got)
+	}
+	if got := data(3, "rows", map[string]any{"groupValue": "20"}); len(got) != 0 {
+		t.Fatal(got)
+	}
+	free["table"] = "unknown"
+	call(admin, "POST", "preview", map[string]any{"draft": free, "widget": 1, "operation": "value"}, 400)
+
 }

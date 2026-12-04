@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { ArrowRightOutlined, RobotOutlined } from '@ant-design/icons';
 import { Button, Form, Input, Modal } from 'antd';
 import { buildConnectorZip, type ConnectorOption } from '../connectorZip';
@@ -12,7 +12,7 @@ type Prompt = {
   cancel: () => void;
 };
 
-export function XiaojunButton({org}: {org: {id: string; name: string}}) {
+export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement>; org: {id: string; name: string}}) {
   const t = useI18n();
   const running = useRef<AbortController>();
   const pending = useRef<Prompt>();
@@ -57,7 +57,7 @@ export function XiaojunButton({org}: {org: {id: string; name: string}}) {
   }
 
   return <>
-    <Button className="xiaojun-launch" type="primary" icon={<RobotOutlined/>} loading={!!status} onClick={() => void launch()}>{t(status || '去小君AI问')}{!status && <ArrowRightOutlined/>}</Button>
+    <Button ref={buttonRef} className="xiaojun-launch" type="primary" icon={<RobotOutlined/>} loading={!!status} onClick={() => void launch()}>{t(status || '去小君AI问')}{!status && <ArrowRightOutlined/>}</Button>
     <Modal open={!!error} title={t('去小君AI问')} footer={null} onCancel={()=>setError('')}><p role="alert">{error}</p></Modal>
     <Modal open={!!prompt} title={t('授权空间连接器')} onCancel={() => prompt?.cancel()}
       okText={t('提交')} onOk={() => form.submit()} footer={prompt?.action.type === 'open_url' ? null : undefined}>

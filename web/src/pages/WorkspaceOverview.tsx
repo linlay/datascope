@@ -8,10 +8,10 @@ import { usePreferences } from '../ui/preferences';
 import WorkspaceTour from './WorkspaceTour';
 import './workspace-overview.css';
 
-type Props={space:string; assets:Database[]; userID:number; admin:boolean; refresh:()=>Promise<void>};
+type Props={openChat?:()=>void; space:string; assets:Database[]; userID:number; admin:boolean; refresh:()=>Promise<void>};
 function status(db:Database){return !db.last_check?'尚未检查':db.last_check.failed?'检查失败':'检查成功';}
 
-export default function WorkspaceOverview({space,assets,userID,admin,refresh}:Props){
+export default function WorkspaceOverview({openChat,space,assets,userID,admin,refresh}:Props){
  const {t,language}=usePreferences();
  const [query,setQuery]=useState(''),[filter,setFilter]=useState(''),[busy,setBusy]=useState(false);
  const seenKey='datascope-workspace-tour-'+userID;
@@ -34,7 +34,7 @@ export default function WorkspaceOverview({space,assets,userID,admin,refresh}:Pr
  const openTour=()=>{localStorage.setItem(seenKey,'1');setSeen(true);setTour(true)};
  return <section className="ws-overview">
   <header className="ws-banner"><div><small>{space}</small><h1>{t('空间工作台')}</h1>
-   <Button icon={<BookOutlined/>} type={!seen||!assets.length?'primary':'default'} onClick={openTour}>{t(!seen||!assets.length?'用一份订单了解 DataScope':'系统导览')}</Button></div>
+   <Button icon={<BookOutlined/>} type={!seen||!assets.length?'primary':'default'} onClick={openTour}>{t(!seen||!assets.length?'了解 DataScope 工作流程':'系统导览')}</Button></div>
    <dl>{[['可见数据源',assets.length],['已启用 MCP',assets.filter(d=>d.mcp_enabled).length],['最近检查失败',failed.length]].map(([label,n])=><div key={label}><dt>{t(String(label))}</dt><dd>{n.toLocaleString(language)}</dd></div>)}</dl></header>
   <section className="ws-assets"><header><h2>{t('空间资产')}</h2><Space wrap>
    <Input allowClear value={query} aria-label={t('搜索资产名称')} placeholder={t('搜索资产名称')} onChange={e=>setQuery(e.target.value)}/>
@@ -51,6 +51,6 @@ export default function WorkspaceOverview({space,assets,userID,admin,refresh}:Pr
     {title:'MCP',render:(_,d)=>t(d.mcp_enabled?'已启用':'未启用')},{title:t('操作'),render:(_,d)=>shortcut(d)}
    ]}/>
   </section>
-  {tour&&<WorkspaceTour close={()=>setTour(false)}/>}
+  {tour&&<WorkspaceTour openChat={openChat} close={()=>setTour(false)}/>}
  </section>
 }

@@ -20,6 +20,7 @@ type biWidget struct {
 	Metric  string `json:"metric,omitempty"`
 }
 type biPage struct {
+	Table   string     `json:"table,omitempty"`
 	Title   string     `json:"title"`
 	Widgets []biWidget `json:"widgets"`
 }
@@ -41,7 +42,11 @@ func validateBI(m bi.Model, p biPage) error {
 		valid := false
 		switch w.Kind {
 		case "filter":
-			valid = w.Binding == "option"
+			if p.Table != "" {
+				_, valid = biFind(m.Dimensions, w.Binding)
+			} else {
+				valid = w.Binding == "option"
+			}
 		case "table":
 			valid = w.Binding == "rows"
 		case "kpi":
@@ -94,13 +99,28 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		return
 	}
 	m, err := bi.Load(id)
-	if errors.Is(err, bi.ErrDisabled) {
-		writeJSON(w, 404, map[string]string{"error": err.Error()})
-		return
+	modelWarning := ""
+	if err != nil && !errors.Is(err, bi.ErrDisabled) {
+		modelWarning = err.Error()
+		m = bi.Model{}
 	}
+	d, err := app.Catalog.GetContext(ctx, id)
 	if err != nil {
 		platformError(w, err)
 		return
+	}
+	datasets := bi.Datasets(d)
+	resolve := func(p biPage) (bi.Model, *bi.Dataset, error) {
+		if p.Table == "" && len(m.Dimensions) > 0 {
+			return m, nil, nil
+		}
+		for i := range datasets {
+			ds := &datasets[i]
+			if ds.ID == p.Table {
+				return bi.Model{Name: ds.Name, Dimensions: ds.Dimensions, Metrics: ds.Metrics}, ds, nil
+			}
+		}
+		return bi.Model{}, nil, errors.New("请选择当前数据库已登记且允许查询的数据表")
 	}
 	if action == "preview" {
 		if err := guard.Require(ctx, app.Management, id, "view.write"); err != nil {
@@ -115,6 +135,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	}
 	if r.Method == "GET" && (action == "editor" || action == "page") {
 		if !edit {
+			modelWarning = ""
 			state.Draft = nil
 			state.Revision = 0
 		}
@@ -125,7 +146,16 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			}
 			return out
 		}
-		writeJSON(w, 200, map[string]any{"state": state, "name": m.Name, "filter": m.Filter, "dimensions": public(m.Dimensions), "metrics": public(m.Metrics)})
+		available := []bi.Dataset{}
+		for _, ds := range datasets {
+			if !edit && (state.Published == nil || state.Published.Table != ds.ID) {
+				continue
+			}
+			ds.Dimensions = public(ds.Dimensions)
+			ds.Metrics = public(ds.Metrics)
+			available = append(available, ds)
+		}
+		writeJSON(w, 200, map[string]any{"modelWarning": modelWarning, "datasets": available, "state": state, "name": m.Name, "filter": m.Filter, "dimensions": public(m.Dimensions), "metrics": public(m.Metrics)})
 		return
 	}
 	if r.Method != "POST" {
@@ -145,7 +175,12 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			return
 		}
 		if action != "restore" {
-			if err = validateBI(m, in.Page); err != nil {
+			model, _, e := resolve(in.Page)
+			if e != nil {
+				platformError(w, e)
+				return
+			}
+			if err = validateBI(model, in.Page); err != nil {
 				platformError(w, err)
 				return
 			}
@@ -193,15 +228,18 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var in struct {
-		Draft     *biPage
-		Version   int
-		Widget    int
-		Operation string
-		Option    int64
-		Group     int64
-		After     int64
-		Order     int64
-		Search    string
+		FilterValue *string
+		GroupValue  *string
+		NullGroup   bool
+		Draft       *biPage
+		Version     int
+		Widget      int
+		Operation   string
+		Option      int64
+		Group       int64
+		After       int64
+		Order       int64
+		Search      string
 	}
 	if !decode(w, r, &in) {
 		return
@@ -219,6 +257,11 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	}
 	if in.Widget < 0 || in.Widget >= len(p.Widgets) || len(in.Search) > 160 || in.Option < 0 || in.Group < 0 || in.After < 0 || in.Order < 0 {
 		platformError(w, errors.New("无效的页面参数"))
+		return
+	}
+	m, ds, err := resolve(*p)
+	if err != nil {
+		platformError(w, err)
 		return
 	}
 	if err = validateBI(m, *p); err != nil {
@@ -246,51 +289,54 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	params := map[string]any{}
 	var query string
 	limit := 200
-	switch {
-	case widget.Kind == "filter" && in.Operation == "options":
-		query = m.Options
-		params["arg_search"] = in.Search
-		limit = 40
-	case (widget.Kind == "kpi" || widget.Kind == "chart") && in.Operation == "value":
-		metricID := widget.Metric
-		if widget.Kind == "kpi" {
-			metricID = widget.Binding
+	if ds != nil {
+		query, params, err = biTableQuery(*ds, *p, in.Widget, in.Operation, in.FilterValue, in.GroupValue, in.NullGroup)
+		if err != nil {
+			platformError(w, err)
+			return
 		}
-		metric, _ := biFind(m.Metrics, metricID)
-		groupBy := ""
-		key, label := "0", "'合计'"
-		if widget.Kind == "chart" {
-			key, label = dim.Expr, dim.Label
-			groupBy = " GROUP BY " + key + ", " + label + " ORDER BY value DESC, group_id"
-			in.Group = 0
+	} else {
+		switch {
+		case widget.Kind == "filter" && in.Operation == "options":
+			query = m.Options
+			params["arg_search"] = in.Search
+			limit = 40
+		case (widget.Kind == "kpi" || widget.Kind == "chart") && in.Operation == "value":
+			metricID := widget.Metric
+			if widget.Kind == "kpi" {
+				metricID = widget.Binding
+			}
+			metric, _ := biFind(m.Metrics, metricID)
+			groupBy := ""
+			key, label := "0", "'合计'"
+			if widget.Kind == "chart" {
+				key, label = dim.Expr, dim.Label
+				groupBy = " GROUP BY " + key + ", " + label + " ORDER BY value DESC, group_id"
+				in.Group = 0
+			}
+			query = strings.NewReplacer("{key}", key, "{label}", label, "{metric}", metric.Expr, "{group_by}", groupBy).Replace(m.Group)
+		case widget.Kind == "table" && in.Operation == "rows":
+			query = m.Details
+			params["arg_after"] = float64(in.After)
+			limit = 12
+		case widget.Kind == "table" && in.Operation == "lines" && in.Order > 0:
+			query = m.Lines
+			params["arg_order"] = float64(in.Order)
+			limit = 200
+		default:
+			platformError(w, errors.New("组件不支持该操作"))
+			return
 		}
-		query = strings.NewReplacer("{key}", key, "{label}", label, "{metric}", metric.Expr, "{group_by}", groupBy).Replace(m.Group)
-	case widget.Kind == "table" && in.Operation == "rows":
-		query = m.Details
-		params["arg_after"] = float64(in.After)
-		limit = 12
-	case widget.Kind == "table" && in.Operation == "lines" && in.Order > 0:
-		query = m.Lines
-		params["arg_order"] = float64(in.Order)
-		limit = 200
-	default:
-		platformError(w, errors.New("组件不支持该操作"))
-		return
-	}
-	if in.Operation != "options" {
-		query = strings.ReplaceAll(query, "{dimension}", dim.Expr)
-		params["arg_option"] = float64(in.Option)
-		params["arg_group"] = float64(in.Group)
+		if in.Operation != "options" {
+			query = strings.ReplaceAll(query, "{dimension}", dim.Expr)
+			params["arg_option"] = float64(in.Option)
+			params["arg_group"] = float64(in.Group)
+		}
 	}
 	u, _ := guard.User(ctx)
 	bid, err := app.Management.BusinessID(ctx, u.ID, id)
 	if err != nil {
 		platformError(w, fmt.Errorf("%w：请为当前平台账号绑定本库业务身份", management.ErrDenied))
-		return
-	}
-	d, err := app.Catalog.GetContext(ctx, id)
-	if err != nil {
-		platformError(w, err)
 		return
 	}
 	svc, release, _, err := app.Catalog.AcquireQuery(ctx, d)

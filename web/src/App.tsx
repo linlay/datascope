@@ -64,6 +64,7 @@ export function App() {
 function Workspace({route}:{route:Route & {page:Page}}) {
  const {user,logout}=useAuth();
   const {dark,t}=usePreferences();
+ const chatButton=useRef<HTMLButtonElement>(null);
  const [sidebarCollapsed,setSidebarCollapsed]=useState(false);
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [all,setItems]=useState<Database[]>([]);
@@ -160,8 +161,14 @@ function Workspace({route}:{route:Route & {page:Page}}) {
         <Layout.Header className="app-header">
           <Space className="workspace-selectors"><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}
             <Select showSearch={{filterOption:(input,option)=>!!option?.search?.includes(input.trim().toLowerCase())}}
-              title={t('按空间名称或说明搜索')} aria-label={t('切换空间')} value={orgID||undefined} style={{width:160}}
-              options={[{value:'/new',search:'',label:<Space><PlusOutlined/>{t('新增空间')}</Space>}, ...organizations.map(o=>({value:o.id,search:[o.name,t(o.name),o.description].join(' ').toLowerCase(),label:o.personal&&user.system_admin?t(o.name)+' · '+o.owner_username:t(o.name)}))]}
+              title={t('按空间名称、说明、个人姓名或账号搜索')} aria-label={t('切换空间')} value={orgID||undefined} style={{width:160}}
+              options={[{value:'/new',search:'',label:<Space><PlusOutlined/>{t('新增空间')}</Space>}, ...organizations.map(o=>{
+                const name=t(o.name);
+                const owner=o.personal ? o.owner_name?.trim() || o.owner_username?.trim() : undefined;
+                const label=owner ? name+'（'+owner+'）' : name;
+                const search=[label,o.name,o.description,o.personal && o.owner_username || ''].join(' ').toLowerCase();
+                return {value:o.id,label,search};
+              })]}
               onChange={id=>{
                 if(id==='/new'){setSpaceName('');setSpaceDescription('');setCreateError('');setCreatingSpace(true);return;}
                 navigate(route.page==='space-settings'?'space-settings':'overview',undefined,{organization:id,database:all.find(d=>d.organization_id===id)?.id||''});
@@ -171,7 +178,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
               onChange={id=>id==='/new'?openAddDatabase():switchDB(id)}/>}
             {current&&activePage!=='overview'&&activePage!=='database'&&activePage!=='space-settings'&&<DatabaseDocumentation key={current.id} db={current}/>}
           </Space>
-          {org && <XiaojunButton key={org.id} org={org}/>}
+          {org && <XiaojunButton buttonRef={chatButton} key={org.id} org={org}/>}
         </Layout.Header>
         <Layout className="workspace-layout" style={{background:'transparent'}}>
         <Layout.Sider className="workspace-sidebar" theme={dark?'dark':'light'} width={184} breakpoint="lg" collapsedWidth={56} onCollapse={setSidebarCollapsed}>
@@ -192,7 +199,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
          </div>
         </Layout.Sider>
         <Layout.Content className={`app-content${['tables', 'actions', 'knowledge', 'views', 'sources'].includes(activePage || '') ? ' configuration-content' : ''}`} key={activePage==='space-settings'?'space-settings':activePage==='audit'?'audit':dbID}>
- {activePage==='overview'&&loaded&&<Suspense fallback={<Spin/>}><WorkspaceOverview key={orgID} space={org ? t(org.name) : ''} assets={items} userID={user.id} admin={user.system_admin} refresh={refresh}/></Suspense>}
+ {activePage==='overview'&&loaded&&<Suspense fallback={<Spin/>}><WorkspaceOverview openChat={org ? ()=>chatButton.current?.click() : undefined} key={orgID} space={org ? t(org.name) : ''} assets={items} userID={user.id} admin={user.system_admin} refresh={refresh}/></Suspense>}
  {activePage==='space-settings'&&org&&<SpaceSettings key={org.id} org={org} initialSource={route.selection==='permissions'?current?.id:undefined} permissionsTab={route.selection==='permissions'} onSectionChange={permissions=>navigate('space-settings',permissions?'permissions':undefined,{organization:org.id,database:dbID})} reload={loadOrganization}/>}
  {activePage==='database'&&<DatabaseSettings key={current?.id} db={current} onPermissions={org&&(org.owner_id===user.id||user.system_admin)?()=>navigate('space-settings','permissions',{organization:org.id,database:current?.id}):undefined} onSaved={()=>void refresh()} onRemoved={id=>{
   setItems(previous=>previous.filter(item=>item.id!==id));

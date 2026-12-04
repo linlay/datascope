@@ -5,7 +5,7 @@ import (
 	"context"
 	"datascope-server/internal/ai"
 	"datascope-server/internal/audit"
-	"datascope-server/internal/bi"
+
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/datasource"
 	"datascope-server/internal/ddl"
@@ -1139,9 +1139,7 @@ func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) Database
 		p = []string{}
 	}
 	capabilities := map[string]bool{"actions": d.WriteEnabled, "knowledge": d.KnowledgeAvailable(), "views": d.ViewsAvailable()}
-	if _, err := bi.Load(d.ID); err == nil {
-		capabilities["bi"] = true
-	}
+	capabilities["bi"] = true
 	if !s.Management.Can(ctx, u.ID, d.ID, "config.read") {
 		d.Views = nil
 		d.QueryViewID = ""

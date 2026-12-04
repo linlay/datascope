@@ -123,13 +123,14 @@ func (s *Store) applyChange(ctx context.Context, change configurationChange) err
 		return err
 	}
 	defer tx.Rollback()
+	// Release routes before a swap without deleting source-owned objects such as BI pages.
 	for _, r := range change.Registry {
-		if _, err = tx.ExecContext(ctx, "DELETE FROM SOURCE_REGISTRY WHERE DATABASE_ID_=?", r.ID); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE SOURCE_REGISTRY SET MCP_PATH_='pending/' || DATABASE_ID_ WHERE DATABASE_ID_=?", r.ID); err != nil {
 			return err
 		}
 	}
 	for _, r := range change.Registry {
-		if _, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_REGISTRY(DATABASE_ID_,NAME_,MCP_PATH_,STATE_) VALUES(?,?,?,'ACTIVE') ON CONFLICT(DATABASE_ID_) DO UPDATE SET NAME_=excluded.NAME_,MCP_PATH_=excluded.MCP_PATH_", r.ID, r.Name, r.Route); err != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO SOURCE_REGISTRY(DATABASE_ID_,NAME_,MCP_PATH_,STATE_) VALUES(?,?,?,'ACTIVE') ON CONFLICT(DATABASE_ID_) DO UPDATE SET NAME_=excluded.NAME_,MCP_PATH_=excluded.MCP_PATH_,STATE_=excluded.STATE_", r.ID, r.Name, r.Route); err != nil {
 			return err
 		}
 	}

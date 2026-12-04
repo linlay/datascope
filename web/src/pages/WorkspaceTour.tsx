@@ -1,49 +1,51 @@
 import { useRef, useState } from 'react';
-import { Drawer, Button } from 'antd';
-import { usePreferences } from '../ui/preferences';
+import { Button, Drawer } from 'antd';
+import { ApiOutlined, BookOutlined, CodeOutlined, DatabaseOutlined, DesktopOutlined, FileExcelOutlined, FilterOutlined, RobotOutlined } from '@ant-design/icons';
+import { useI18n } from '../ui/preferences';
 
 const chapters = [
- ['数据接入','把销售订单接入空间','连接订单数据库，或导入工作簿。每条订单保留区域和金额，供后续查询使用。'],
- ['权限规则','只看获授权的订单','切换到华东团队的业务身份。行过滤规则保留两笔华东订单，其他区域的记录逐渐移出。'],
- ['查询使用','用订单回答经营问题','在查询工作台汇总可见订单。华东团队的两笔销售额分别为 3,200 元和 5,400 元，合计 8,600 元。'],
+ {label:'数据接入',page:'新增数据库',title:'连接关系库，或导入本地 Excel',body:'在「新增数据库」选择连接方式。已有关系库可填写连接信息并测试连接；本地 .xlsx 可通过「上传文件」导入，随后在「表数据」查看工作簿。',icon:<DatabaseOutlined/>},
+ {label:'查询',page:'查询配置',title:'决定业务用户能查到什么',body:'选择数据表和开放字段，为敏感字段设置脱敏，按业务身份配置行过滤。在查询工作台验证配置后的结果。',icon:<FilterOutlined/>},
+ {label:'动作',page:'动作配置',title:'把业务操作定义为动作',body:'为动作填写用途、参数和执行脚本，例如根据订单编号更新备注。需要写库时先配置写连接，按需设置执行确认，再测试并发布。',icon:<CodeOutlined/>},
+ {label:'知识',page:'知识配置',title:'让团队沿用同一套指标口径',body:'将术语、计算口径或查询示例保存为知识条目。发布后可在知识工作台检索；启用知识工具后，助手也能读取授权内容。',icon:<BookOutlined/>},
+ {label:'视图',page:'视图配置',title:'为查询结果制作业务视图',body:'从模板创建 HTML 视图，用模拟数据检查布局，再以业务身份预览可见记录。发布后可将它设为 MCP 查询的展示推荐。',icon:<DesktopOutlined/>},
+ {label:'MCP',page:'MCP 配置',title:'选择空间连接器可以调用的工具',body:'为当前库启用 MCP，选择表目录、表结构和查询工具。动作、知识和视图各有能力开关；空间连接器按认证身份及数据库授权提供工具。',icon:<ApiOutlined/>},
+ {label:'小君AI问',page:'去小君AI问',title:'带着当前空间去小君提问',body:'点击「去小君AI问」后，系统准备当前空间的连接器，按提示完成所需授权并进入聊天。可以先询问可见的数据表，再追问业务口径。',icon:<RobotOutlined/>},
 ];
-const orders = [['华东','3,200'],['华北','1,800'],['华南','2,600'],['华东','5,400']];
-const clamp=(n:number)=>Math.max(0,Math.min(1,n));
 
-export default function WorkspaceTour({close}:{close:()=>void}) {
- const {t,language}=usePreferences();
- const scroller=useRef<HTMLDivElement>(null);
- const [progress,setProgress]=useState(0);
- const chapter=Math.min(2,Math.floor(progress*3));
- const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
- const step=reduced ? 1 : clamp(progress*3-chapter);
- function jump(index:number){
-  const node=scroller.current;
-  if(node)node.scrollTo({top:(node.scrollHeight-node.clientHeight)*(index+.5)/3,behavior:reduced?'instant':'smooth'});
+function FeaturePreview({index}:{index:number}){
+ const t=useI18n();
+ const windows=[
+  <div className="tour-pair"><div><DatabaseOutlined/><b>{t('配置数据库连接')}</b><code>PostgreSQL · MySQL</code><span>{t('测试连接')}</span></div><div><FileExcelOutlined/><b>{t('上传文件')}</b><code>orders.xlsx</code><span>{t('表数据')} → SQLite</span></div></div>,
+  <div className="tour-split"><aside><b>{t('数据表')}</b><code>▸ orders</code></aside><div><b>{t('字段')}</b><dl><dt>order_id</dt><dd>{t('可见')}</dd><dt>phone</dt><dd>138****1234</dd></dl><small>{t('行过滤')} · region = East</small></div></div>,
+  <div className="tour-split"><aside><b>{t('动作')}</b><code>update_note</code></aside><div><b>{t('参数')}</b><code>order_id · integer<br/>note · string</code><pre>function run(args, ctx) {'{ … }'}</pre></div></div>,
+  <div className="tour-split"><aside><b>{t('知识条目')}</b><span>{t('净销售额')}</span></aside><div><small>{t('已发布')}</small><h4>{t('净销售额')}</h4><p>{t('订单金额合计减去退款金额。')}</p></div></div>,
+  <div className="tour-split"><aside><b>HTML</b><code>&lt;section&gt;<br/>　&lt;table&gt;<br/>　…</code></aside><div><small>{t('模拟数据预览')}</small><h4>{t('订单概览')}</h4><dl><dt>#1001</dt><dd>¥ 320</dd><dt>#1002</dt><dd>¥ 540</dd></dl></div></div>,
+  <div className="tour-tools">{['list_tables','describe_table','query'].map(tool=><div key={tool}><code>{tool}</code><span aria-hidden="true">✓</span></div>)}</div>,
+  <div className="tour-chat"><p>{t('我能查询哪些订单表？')}</p><div><RobotOutlined/> <code>list_tables</code></div><p>{t('可见表')} · orders</p></div>,
+ ];
+ return <figure className="tour-window"><figcaption>{chapters[index].icon} {t(chapters[index].page)} <small>{t('界面示意')}</small></figcaption>{windows[index]}</figure>;
+}
+
+export default function WorkspaceTour({close,openChat}:{close:()=>void;openChat?:()=>void}){
+ const t=useI18n(),scroll=useRef<HTMLDivElement>(null);
+ const [active,setActive]=useState(0);
+ function jump(i:number){
+  const root=scroll.current,section=root?.children[i] as HTMLElement|undefined;
+  if(root&&section)root.scrollTo({top:section.offsetTop,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  }
- return <Drawer open title={t('系统导览')} size="min(720px, 100vw)" onClose={close} styles={{body:{padding:0,overflow:'hidden'}}}>
-  <div className="ws-tour" ref={scroller} tabIndex={0} aria-label={t('滚动浏览订单示例')} onScroll={e=>{const n=e.currentTarget;setProgress(clamp(n.scrollTop/Math.max(1,n.scrollHeight-n.clientHeight)))}}>
-   <div className="ws-tour-stage">
-    <div className="ws-tour-header"><span>{t('销售订单 · 示例')}</span><span>0{chapter+1} / 03</span></div>
-    <nav aria-label={t('系统导览')}>{chapters.map(([label],i)=><Button key={label} aria-current={i===chapter?'step':undefined} onClick={()=>jump(i)}>{t(label)}</Button>)}</nav>
-    <h2>{t(chapters[chapter][1])}</h2><p>{t(chapters[chapter][2])}</p>
-    <svg viewBox="0 0 440 240" aria-hidden="true">
-     <g opacity={chapter===2?1-clamp(step*5):1}>
-      {orders.map(([region,value],i)=>{
-       const enter=chapter===0?clamp(.42+step*1.7-i*.14):1;
-       const hidden=region==='华东'?0:chapter===1?clamp(step*1.6):chapter===2?1:0;
-       return <g key={i} transform={`translate(${18-120*(1-enter)+90*hidden} ${12+i*55})`} opacity={enter*(1-hidden)}>
-        <rect width="214" height="43" rx="6" fill="#234f54"/><text x="13" y="28">{t(region)}</text><text x="198" y="28" textAnchor="end">¥ {value}</text>
-       </g>;
-      })}
-      {chapter===1&&<g opacity={clamp(.25+step*4)}><path d="M260 14v204" stroke="#c5edb4" strokeDasharray="4 6"/><text x="275" y="117">{t('区域 = 华东')}</text></g>}
-     </g>
-     {chapter===2&&<g opacity={clamp(step*5)}><text x="24" y="32">{t('累计销售额')}</text><text x="24" y="76" style={{fontSize:36}}>¥ {Math.round(clamp(step*1.4)*8600).toLocaleString(language)}</text>
-      {[3200,8600].map((v,i)=>{const h=v/80*clamp(step*2.4-i*.6);return <g key={v}><rect x={55+i*175} y={198-h} width="102" height={h} rx="4" fill={i?'#bfeca7':'#78bcb2'}/><text x={106+i*175} y="224" textAnchor="middle">{t(i?'第二笔计入后':'第一笔')}</text></g>})}</g>}
-    </svg>
-    <div className="ws-tour-progress"><i style={{transform:`scaleX(${progress})`}}/></div>
-    <small>{t('上下滚动或选择章节')}</small>
-   </div><div className="ws-tour-travel" aria-hidden="true"/>
-  </div>
- </Drawer>;
+ return <Drawer open title={t('系统导览')} size="min(760px, 100vw)" onClose={close} styles={{body:{padding:0,overflow:'hidden'}}}>
+  <div className="ws-tour"><nav aria-label={t('系统导览')}>{chapters.map((c,i)=><button key={c.label} aria-current={active===i?'step':undefined} onClick={()=>jump(i)}>{t(c.label)}</button>)}</nav>
+   <div className="tour-scroll" ref={scroll} tabIndex={0} aria-label={t('系统导览')} onScroll={e=>{
+    const root=e.currentTarget,point=root.scrollTop+root.clientHeight*.45;
+    const next=Array.from(root.children).findIndex(el=>(el as HTMLElement).offsetTop>point);
+    setActive(next===-1?chapters.length-1:Math.max(0,next-1));
+   }}>
+    {chapters.map((c,i)=><section key={c.label} className={'tour-chapter'+(i===active?' current':'')}>
+     <small>{String(i+1).padStart(2,'0')} / 07　{t(c.page)}</small><h2>{t(c.title)}</h2><p>{t(c.body)}</p>
+     <FeaturePreview index={i}/>
+     {i===chapters.length-1&&openChat&&<Button type="primary" icon={<RobotOutlined/>} onClick={()=>{close();openChat()}}>{t('去小君AI问')} →</Button>}
+    </section>)}
+   </div></div>
+ </Drawer>
 }

@@ -26,7 +26,7 @@ type Model struct {
 	Lines      string   `json:"lines"`
 }
 
-var ErrDisabled = errors.New("此库未启用 BI 试点")
+var ErrDisabled = errors.New("此库没有专用 BI 模型")
 
 func Load(id string) (Model, error) {
 	var m Model

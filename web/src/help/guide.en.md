@@ -2,7 +2,7 @@
 
 ## Workspace overview
 
-Regular users signing in from the default entry open Workspace overview. Return from the sidebar or open `#/workspace`. Switch spaces in the header to see authorized sources. Failed checks appear first. Search by asset name or filter by check result, then open the workbook, query or configuration according to your permissions. Last observed check shows the result and time recorded by this server process. Sources without an observation since restart show Not checked yet. Refresh reads existing observations. On first use or in an empty space, choose Explore DataScope with an order. Reopen it from System tour. Scroll or select a chapter to see how regional access changes order totals.
+Regular users signing in from the default entry open Workspace overview. Return from the sidebar or open `#/workspace`. Switch spaces in the header to see authorized sources. Failed checks appear first. Search by asset name or filter by check result, then open the workbook, query or configuration according to your permissions. Last observed check shows the result and time recorded by this server process. Sources without an observation since restart show Not checked yet. Refresh reads existing observations. On first use or in an empty space, choose Explore the DataScope workflow. Reopen it from System tour. Scroll or choose a chapter to see illustrations of relational database connections, local Excel import, query configuration, actions, knowledge, views and MCP. Finish with Ask Xiaojun AI to open chat with the current space connector.
 
 ## Platform console
 
@@ -50,7 +50,7 @@ Choose an space and then a database in the top bar. Members and administrators s
 
 ### Personal spaces and team spaces
 
-Type part of a name or description in the top-bar space selector to search accessible spaces. Owners can use **Space settings → Edit space details** to change the name and description. Clear the description to remove it. Creation and renaming trim surrounding whitespace and check names for duplicates regardless of letter case. Personal spaces can share the default personal space name. Renaming preserves the space ID and MCP endpoint.
+The top space selector displays personal spaces with the owner’s display name in parentheses, falling back to their username. Search by space name, description, owner name or username. Owners can use **Space settings → Edit space details** to change the name and description. Clear the description to remove it. Creation and renaming trim surrounding whitespace and check names for duplicates regardless of letter case. Personal spaces can share the default personal space name. Renaming preserves the space ID and MCP endpoint.
 
 Only the owner can delete an empty team space. In **Space settings**, select **Delete space**, check the space name and the affected member count, then confirm. Any remaining data source or workbook blocks deletion. Deletion revokes memberships and space MCP credentials immediately. Personal spaces are retained.
 
@@ -201,11 +201,13 @@ In View configuration, Preview HTML opens a separate dialog with scrolling confi
 
 ## Editing and reading BI pages
 
-On a database with the BI pilot enabled, open the BI editor or reader from the sidebar. Each database has one page. Editing and publishing require view.write. Querying as a reader requires query and a business identity bound to the signed-in platform account for that database. The layout is shared and the visible data is personal.
+Open the BI editor or reader from the sidebar of any database where you have the corresponding permission. Each database has one page. Editing and publishing require view.write. Querying as a reader requires query and a business identity bound to the signed-in platform account for that database. The layout is shared and the visible data is personal.
 
-In the regional sales editor, drag or click to add a product filter, an order count card, a bar chart and an order detail table. Bind the chart to customer region and choose order count or whole-order amount. Drag a handle or use the move buttons to rearrange components. Select “预览草稿” (Preview draft) to try the current canvas, including unsaved bindings, with real data under your own business identity. Filters, linked charts and detail drill-down work in preview. Return to editing to keep your changes. Preview requires view.write and query. Save a draft to resume editing, then publish to update the reader. Clear the canvas to start again. Reload and reconcile concurrent changes after a version conflict.
+In the editor, select a registered, queryable table as the data source. Bind a filter or group to a field, and a metric to the record count or a numeric sum. Masked fields are excluded. Table-based pages use one source table and respect result limits for details and candidates. Changing the source clears the draft components after confirmation. If the list is empty, check table registration and allowed columns in query configuration.
 
-In the reader, search products by name or code and select a candidate. Click a region bar to filter the card and details. Click the same bar or the selected region label to clear it. Open an order to see all its visible lines. Each matching order counts once. Its whole-order amount includes other products in that order. This pilot includes all dates and statuses and does not deduct returns or refunds.
+With the optional regional sales model, drag or click to add a product filter, an order count card, a bar chart and an order detail table. Bind the chart to customer region and choose order count or whole-order amount. Drag a handle or use the move buttons to rearrange components. Select “预览草稿” (Preview draft) to try the current canvas, including unsaved bindings, with real data under your own business identity. Filters, linked charts and detail drill-down work in preview. Return to editing to keep your changes. Preview requires view.write and query. Save a draft to resume editing, then publish to update the reader. Clear the canvas to start again. Reload and reconcile concurrent changes after a version conflict.
+
+In the reader, search products by name or code and select a candidate. Click a region bar to filter the card and details. Click the same bar or the selected region label to clear it. Open an order to see all its visible lines. Each matching order counts once. Its whole-order amount includes other products in that order. This model includes all dates and statuses and does not deduct returns or refunds.
 
 Change the chart dimension to sales channel in the editor and save a draft. Readers still see the region chart. Publish again and refresh the published version in the reader to switch both the chart and drill-down to channels. After two publications, restoring the previous version also replaces the draft.
 
