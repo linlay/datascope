@@ -31,7 +31,16 @@ export interface Column {
   comment: string;
 }
 
+export interface FieldPair {from:string; to:string}
+export interface ForeignKey {key:string; target:string; pairs:FieldPair[]}
+export interface Relationship {
+  id:string; name:string; reverse_name?:string; from:string; to:string; pairs:FieldPair[];
+  cardinality:'one_to_one'|'many_to_one'|'one_to_many'|'many_to_many'|'unknown';
+  foreign_key?:string; enabled:boolean
+}
+export const cardinalityLabels:Record<Relationship['cardinality'],string>={many_to_one:'多对一',one_to_many:'一对多',one_to_one:'一对一',many_to_many:'多对多',unknown:'待确认'};
 export interface TableSchema {
+  foreign_keys?:ForeignKey[];
   display_name?: string;
   name: string;
   comment: string;
@@ -211,7 +220,7 @@ export interface SchemaChange { table:string; column?:string; kind:'added'|'remo
 export interface SchemaReport { version:number; at:string; changes:SchemaChange[] }
 export interface AnnotationResolution {table:string;column?:string;follow_source:boolean}
 export interface PendingDiscovery {id:string;base_version:number;detected_at:string;tables:TableSchema[];changes:SchemaChange[]}
-export interface Discovery { pending?:PendingDiscovery;version:number; checked_at:string; error?:string; tables:TableSchema[]; annotations:Record<string,TableAnnotation>; reports:SchemaReport[] }
+export interface Discovery { relationships?:Relationship[]; pending?:PendingDiscovery;version:number; checked_at:string; error?:string; tables:TableSchema[]; annotations:Record<string,TableAnnotation>; reports:SchemaReport[] }
 export interface ActionParameter { type: "string"|"integer"|"number"|"boolean"; description: string; optional?: boolean; enum?: unknown[]; min?: number; max?: number; max_length?: number; pattern?: string }
 export interface ViewDefinition { id:string; name:string; description:string; type:"view"; html:string; published:boolean }
 export interface ViewResource { uri:string; name:string; title?:string; description?:string; mimeType?:string; _meta?:{type?:string} }
@@ -279,6 +288,8 @@ export const databases = {
  list: () => request<Database[]>('/api/databases'),
  applyDiscovery: (id:string,candidate:string,revision:number,resolutions:AnnotationResolution[]) => managementCall<Database>('apply_discovery',{database_id:id,id:candidate,revision,resolutions}),
  discover: (id:string) => managementCall<Database>('discover_database',{database_id:id}),
+ saveRelationships: (id:string,revision:number,etag:string|undefined,relationships:Relationship[])=>managementCall<Database>('save_relationships',{database_id:id,revision,etag,relationships}),
+ queryRelationships:(id:string)=>managementCall<Relationship[]>('list_query_relationships',{database_id:id}),
  annotate: (id:string,table:string,column:string,revision:number,annotation:Annotation) => managementCall<Database>('save_annotation',{database_id:id,table,column,revision,annotation}),
  get: (id: string) => request<Database>(`/api/databases/${encodeURIComponent(id)}`),
  test: (body: NewDatabase) => {const {password,...database}=body;return managementCall<{connected:boolean;table_count:number;schemas:string[];empty:boolean}>('test_database_connection', {database,password});},

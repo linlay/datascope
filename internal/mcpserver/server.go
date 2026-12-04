@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -134,7 +133,7 @@ func New(svc *service.QueryService, opts Options) *mcp.Server {
 	registerBusinessTool(server, h, &mcp.Tool{
 		Name:        "describe_table",
 		Title:       "查看表结构",
-		Description: "返回指定表允许访问的字段、类型与访问方案；配置字段白名单时隐藏完整建表语句、索引及外键信息。",
+		Description: "返回指定表允许访问的字段、类型、访问方案和已确认表关系；多组映射必须同时匹配，一对多关联时注意聚合粒度；配置字段白名单时隐藏完整建表语句、索引及外键信息。",
 		Annotations: readOnly("查看表结构"),
 	}, handlers.describeTable)
 
@@ -269,7 +268,8 @@ type describeTableInput struct {
 
 type describeTableOutput struct {
 	*store.TableSchema
-	Access Access `json:"access"`
+	Relationships []store.Relationship `json:"relationships,omitempty"`
+	Access        Access               `json:"access"`
 }
 
 func (h handlers) describeTable(ctx context.Context, _ *mcp.CallToolRequest, in describeTableInput) (*mcp.CallToolResult, *describeTableOutput, error) {
@@ -282,21 +282,9 @@ func (h handlers) describeTable(ctx context.Context, _ *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, nil, err
 	}
-	if pol.Columns != nil {
-		allowed := []store.Column{}
-		for _, col := range schema.Columns {
-			if slices.ContainsFunc(pol.Columns, func(name string) bool { return strings.EqualFold(name, col.Name) }) {
-				allowed = append(allowed, col)
-			}
-		}
-		schema.Columns = allowed
-		schema.DDL = ""
-		schema.Indexes = []string{}
-		for i := range schema.Columns {
-			schema.Columns[i].References = ""
-		}
-	}
-	return nil, &describeTableOutput{TableSchema: schema, Access: AccessFor(h.svc.Config(), schema.Name)}, nil
+	catalog.FilterDescription(schema, h.svc.Store.RegisteredSchema, h.svc.Config(), pol)
+	rels := catalog.VisibleRelationships(h.svc.Store.Relationships, h.svc.Store.RegisteredSchema, h.svc.Config(), schema.Name)
+	return nil, &describeTableOutput{Relationships: rels, TableSchema: schema, Access: AccessFor(h.svc.Config(), schema.Name)}, nil
 }
 
 type queryInput struct {

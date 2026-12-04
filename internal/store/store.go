@@ -36,6 +36,7 @@ type Store struct {
 	RegisteredSchema []TableSchema
 	MaskingKey       []byte
 	ImportComments   map[string]map[string]string
+	Relationships    []Relationship
 	Annotations      map[string]TableAnnotation
 	engine           *dialect.Engine
 	Audit            *audit.Store
@@ -543,14 +544,15 @@ type Column struct {
 
 // TableSchema is the full description of a table.
 type TableSchema struct {
-	Schema      string   `json:"schema,omitempty" yaml:"schema,omitempty"`
-	TableName   string   `json:"table_name,omitempty" yaml:"tableName,omitempty"`
-	DisplayName string   `json:"display_name,omitempty" yaml:"displayName,omitempty"`
-	Name        string   `json:"name" yaml:"name"`
-	Comment     string   `json:"comment" yaml:"comment"`
-	Columns     []Column `json:"columns" yaml:"columns"`
-	Indexes     []string `json:"indexes" yaml:"indexes"`
-	DDL         string   `json:"ddl" yaml:"ddl"`
+	ForeignKeys []ForeignKey `json:"foreign_keys,omitempty" yaml:"foreignKeys,omitempty"`
+	Schema      string       `json:"schema,omitempty" yaml:"schema,omitempty"`
+	TableName   string       `json:"table_name,omitempty" yaml:"tableName,omitempty"`
+	DisplayName string       `json:"display_name,omitempty" yaml:"displayName,omitempty"`
+	Name        string       `json:"name" yaml:"name"`
+	Comment     string       `json:"comment" yaml:"comment"`
+	Columns     []Column     `json:"columns" yaml:"columns"`
+	Indexes     []string     `json:"indexes" yaml:"indexes"`
+	DDL         string       `json:"ddl" yaml:"ddl"`
 }
 
 var ErrTableNotFound = errors.New("表不存在")
@@ -607,18 +609,26 @@ func (s *Store) sourceDescribe(ctx context.Context, table string) (*TableSchema,
 	out.Comment = comments[""]
 
 	refs := map[string]string{}
-	rows, err = s.db.QueryContext(ctx, `SELECT "from", "table", "to" FROM pragma_foreign_key_list(?)`, table)
+	rows, err = s.db.QueryContext(ctx, `SELECT f.id, f."from", f."table", COALESCE(f."to",(SELECT p.name FROM pragma_table_info(f."table") p WHERE p.pk=f.seq+1)) FROM pragma_foreign_key_list(?) f ORDER BY f.id,f.seq`, table)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var from, target string
 		var to sql.NullString
-		if err := rows.Scan(&from, &target, &to); err != nil {
+		var key string
+		if err := rows.Scan(&key, &from, &target, &to); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		refs[from] = target + "." + cmp.Or(to.String, "id")
+		out.addForeignKey(key, target, from, to.String)
+		if to.Valid {
+			refs[from] = target + "." + to.String
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	rows.Close()
 

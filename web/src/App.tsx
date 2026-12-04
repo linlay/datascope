@@ -196,9 +196,9 @@ function Workspace({route}:{route:Route & {page:Page}}) {
   extra={selectedPage === 'table' && can('query') && <Button onClick={()=>navigate('sql-workbench')}>{t('查询工作台')}</Button>}/>}
  {error && <Alert type="error" title={error} closable={loaded} onClose={()=>setError(undefined)} action={!loaded&&<Button onClick={()=>{setError(undefined);void loadOrganization(undefined,true).catch(e=>setError(e.message));}}>{t('刷新')}</Button>}/>}
           {activePage === 'table' && (current?.workbook ? <WorkbookDataPage db={current} canEdit={can('config.write')}><DataBrowser key={dbID} driver={current?.driver} table={route.selection} onOpenTable={openTable}/></WorkbookDataPage> : <><div className="workbook-toolbar"><TableFileActions organization={orgID} onCreated={(db,table)=>{setItems(previous=>[...previous.filter(d=>d.id!==db.id),db]);navigate('table',table,{database:db.id,display:'database'});}}/></div><DataBrowser key={dbID} driver={current?.driver} table={route.selection} onOpenTable={openTable}/></>)}
-          {activePage === 'sql-workbench' && <SqlWorkbench examples={current?.sql_examples} permissions={current?.permissions||[]} businessUserID={current?.business_user_id||0} />}
+          {activePage === 'sql-workbench' && <SqlWorkbench databaseID={dbID} driver={current?.driver||'sqlite'} examples={current?.sql_examples} permissions={current?.permissions||[]} businessUserID={current?.business_user_id||0} />}
           {activePage === 'actions' && current && <Actions db={current} onSaved={()=>void refresh()}/> }
-          {activePage === 'tables' && <QueryConfiguration id={dbID} onSaved={()=>{void refresh();}} />}
+          {activePage === 'tables' && <QueryConfiguration key={dbID} id={dbID} onSaved={()=>{void refresh();}} />}
           {activePage === 'mcp' && <McpManagement id={dbID} onSaved={()=>{void refresh();}} />}
         </Layout.Content>
         </Layout>

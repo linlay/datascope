@@ -1,3 +1,4 @@
+import { QueryRelationships } from '../components/QueryRelationships';
 import { useI18n } from '../ui/preferences';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Empty, Input, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
@@ -38,7 +39,7 @@ function ResultSummary({ outcome }: { outcome?: Outcome<QueryResult> }) {
   </div> : null;
 }
 
-export function SqlWorkbench({permissions,businessUserID,examples = []}:{permissions:string[];businessUserID:number;examples?:SQLExample[]}) {
+export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examples = []}:{databaseID:string;driver:string;permissions:string[];businessUserID:number;examples?:SQLExample[]}) {
  const t=useI18n();
  const route=useRoute();
  const exampleParam=route.params.get('example');
@@ -114,6 +115,7 @@ export function SqlWorkbench({permissions,businessUserID,examples = []}:{permiss
           <Card size="small" className="sql-source-card" title={<div className="sql-source-title"><span>{t("原始 SQL")}</span>
             {examples.length > 0 && <Select size="small" aria-label={t("SQL 示例")} placeholder={t("选择 SQL 示例")} className="sql-example-picker" disabled={disabled} value={selectedExample < 0 ? undefined : selectedExample} options={examples.map((example, index) => ({ value: index, label:example.label }))} onChange={(index) => {changeSql(examples[index].sql,false);setRouteParams({example:String(index)},false,true);}} />}
           </div>} extra={<Space size={6}>
+            <QueryRelationships key={databaseID} id={databaseID} driver={driver}/>
             <Button size="small" icon={<FormatPainterOutlined />} disabled={disabled || !sql.trim()} onClick={() => changeSql(formatSQL(readSql()))}>{t("美化")}</Button>
             <Button size="small" type="primary" icon={<PlayCircleOutlined />} disabled={disabled || !sql.trim() || !canRaw} loading={action === 'raw'} onClick={() => void run('raw')}>{t("执行")}</Button>
           </Space>}>

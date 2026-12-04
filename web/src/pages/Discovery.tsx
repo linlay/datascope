@@ -1,3 +1,4 @@
+import { RelationshipGraph } from './RelationshipGraph';
 import { TableEnrollment } from '../components/TableEnrollment';
 import { useI18n } from '../ui/preferences';
 import { useEffect, useState } from 'react';
@@ -15,7 +16,7 @@ import { navigate, selectResource, useNavigationBlocker, useRoute } from '../nav
 
 const { Text } = Typography;
 const kinds = { added: '新增', removed: '删除', modified: '修改' };
-const properties: Record<string,string> = { table:'表',column:'字段',comment:'注释',type:'类型',not_null:'非空',primary_key:'主键',default:'默认值',references:'外键',indexes:'索引',ddl:'结构定义' };
+const properties: Record<string,string> = { table:'表',column:'字段',comment:'注释',type:'类型',not_null:'非空',primary_key:'主键',default:'默认值',foreign_keys:'外键约束',references:'外键',indexes:'索引',ddl:'结构定义' };
 const date = (value?:string) => value && !value.startsWith('0001-') ? new Date(value).toLocaleString() : '';
 const changeKey = (change:SchemaChange) => JSON.stringify([change.table,change.column??'']);
 
@@ -36,7 +37,9 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
  const [choices,setChoices] = useState<Record<string,boolean>>({});
  const [maskingEditor,setMaskingEditor] = useState<{table:string;column:Column}>();
  const [editor,setEditor] = useState<{table:string;column:string;source:string;annotation:Annotation}>();
- useNavigationBlocker(dirty,t('当前配置尚未保存，确定离开？'),busy);
+ const [graph,setGraph]=useState(false);
+ const [relationshipDraft,setRelationshipDraft]=useState(false);
+ useNavigationBlocker(dirty||relationshipDraft,t('当前配置尚未保存，确定离开？'),busy);
  useEffect(()=>{
   if(!db)return;
   const tables=db.discovery?.tables??[];
@@ -53,7 +56,7 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
  useEffect(()=>{
   let live=true;
   const timer=window.setInterval(()=>{
-   if(busy||editor||maskingEditor)return;
+   if(busy||editor||maskingEditor||relationshipDraft)return;
    void databases.get(id).then(next=>{
     if(!live)return;
     if(!dirty){accept(next);return;}
@@ -65,7 +68,7 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
    }).catch(()=>undefined);
   },15000);
   return()=>{live=false;window.clearInterval(timer)};
- },[id,dirty,busy,editor,maskingEditor]);
+ },[id,dirty,busy,editor,maskingEditor,relationshipDraft]);
  const run = async (work:()=>Promise<Database>,text:string|((d:Database)=>string)) => {
   setBusy(true);setError(undefined);
   try {const next=await work();accept(next);message.success(typeof text==='string'?text:text(next));onSaved();return true}
@@ -85,6 +88,15 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
  const reports = state?.reports??[];
  const selectedReport = reports.find(r=>r.version===report)??reports[reports.length-1];
  const pending=state?.pending;
+ const affectedRelations=comparison==='pending'?(state?.relationships??[]).filter(r=>pending?.changes.some(change=>{
+  const endpoints=[...(change.table===r.from?r.pairs.map(p=>p.from):[]),...(change.table===r.to?r.pairs.map(p=>p.to):[])];
+  if(!endpoints.length)return false;
+  if(change.property==='table')return change.kind==='removed';
+  if(change.property==='foreign_keys' && r.foreign_key && change.table===r.from){
+   return !pending.tables.find(table=>table.name===r.from)?.foreign_keys?.some(f=>f.key===r.foreign_key&&f.target===r.to&&f.pairs.length===r.pairs.length&&f.pairs.every((p,i)=>p.from===r.pairs[i].from&&p.to===r.pairs[i].to));
+  }
+  return !!change.column&&endpoints.includes(change.column)&&(change.kind==='removed'||change.property==='type');
+ })):[];
  const changes=comparison==='pending'?(pending?.changes??[]):selectedReport?.changes??[];
  const setPolicy = (table:string,patch:Partial<PolicyView>) => {
   if(patch.columns?.length===0)patch={...patch,enabled:false};
@@ -111,12 +123,13 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
   {title:t("人工说明 / 处理"),width:220,render:(_,change)=>change.manual!==undefined?<Space orientation="vertical"><Text>{change.manual||'（空）'}</Text>{change.conflict&&<Tag color="orange">{t("与人工说明存在差异")}</Tag>}{comparison==='pending'?<Select aria-label={t("处理注释 {0}{1}", {"0":(change.table),"1":(change.column?`.${change.column}`:'')})} style={{width:180}} value={choices[changeKey(change)]?'source':'manual'} onChange={value=>setChoices({...choices,[changeKey(change)]:value==='source'})} options={[{value:'manual',label:t("保留人工说明")},{value:'source',label:t("采用数据库新注释")}]}/>:<Tag>{t("已确认的结构变化")}</Tag>}</Space>:<Text type="secondary">{change.kind==='added'?t("确认后登记，默认关闭"):t("确认后更新结构")}</Text>},
  ];
  return <div className="discovery-page configuration-page">
+  <Space><Button type={!graph?"primary":"default"} disabled={relationshipDraft} onClick={()=>setGraph(false)}>{t("表列表")}</Button><Button type={graph?"primary":"default"} disabled={dirty||busy} onClick={()=>setGraph(true)}>{t("关系图")}</Button></Space>
   {!state?.version&&<Alert type="info" title={t('点击“检查表结构”加载数据库的表和字段。')}/>}
   {state?.error&&<Alert type="error" title={t('结构检查失败，已保留原配置')} description={state.error}/>}
-  {pending&&<Alert type="warning" showIcon title={t("数据库结构与当前配置不一致，发现 {0} 项变化", {"0":(pending.changes.length)})} description={t("当前配置保持不变，请先查看对比，再确认更新。")} action={<Button disabled={busy} onClick={()=>{setChoices({});setComparison('pending')}}>{t("查看对比")}</Button>}/>}
+  {pending&&<Alert type="warning" showIcon title={t("数据库结构与当前配置不一致，发现 {0} 项变化", {"0":(pending.changes.length)})} description={t("当前配置保持不变，请先查看对比，再确认更新。")} action={<Button disabled={busy||relationshipDraft} onClick={()=>{setChoices({});setComparison('pending')}}>{t("查看对比")}</Button>}/>}
   {remoteChanged&&<Alert type="warning" title={t("配置已在其他窗口更新，请刷新配置后继续。")}/>}
   {error&&<Alert type="error" showIcon title={t("操作失败")} description={error} closable onClose={()=>setError(undefined)}/>}
-  <Row className="configuration-split-row" gutter={[16,16]}>
+  {graph ? <RelationshipGraph key={id} db={db} selected={active} userID={user.id} writable={can("config.write")} onDraft={setRelationshipDraft} onSaved={next=>{accept(next);onSaved()}}/> : <Row className="configuration-split-row" gutter={[16,16]}>
    <Col xs={24} xl={8}><Card className="discovery-table-card" title={<Space size={6}>{t('数据表')}{dirty&&<Tooltip title={t('未保存')}><Badge status="warning" aria-label={t('未保存')}/></Tooltip>}</Space>} extra={<Space className="discovery-table-actions" role="toolbar" aria-label={t('数据表操作')} size={2} wrap>
     <IconButton label={t('重新载入配置')} help={t('重新读取已保存的设置，不检查业务数据库。')} icon={<ReloadOutlined/>} disabled={busy} onClick={()=>{
      const reload=()=>run(()=>databases.get(id),t('配置已刷新'));
@@ -159,7 +172,7 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
      ]}/>
     </Space>}
    </Card></Col>
-  </Row>
+  </Row>}
   {maskingEditor&&<MaskingEditor key={`${maskingEditor.table}.${maskingEditor.column.name}`} table={maskingEditor.table} column={maskingEditor.column} onCancel={()=>setMaskingEditor(undefined)} onApply={masking=>{
    setMasking(maskingEditor.table,maskingEditor.column.name,masking);setMaskingEditor(undefined);
   }}/>}
@@ -170,6 +183,7 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
   }} {...(comparison==='history'?{footer:<Button onClick={()=>setComparison(undefined)}>{t("关闭")}</Button>}: {})}>
    {comparison==='pending'?<Alert type="info" showIcon title={t("确认后采用新的表结构，新增表默认关闭，已有字段权限不会自动扩大。人工说明默认保留，也可以逐项选择采用数据库新注释。")} style={{marginBottom:16}}/>:<Select aria-label={t("选择变更版本")} style={{width:300,marginBottom:16}} value={selectedReport?.version} onChange={setReport} options={[...reports].reverse().map(r=>({value:r.version,label:t("版本 {0} · {1}", {"0":(r.version),"1":(date(r.at))})}))}/>}
    {dirty&&comparison==='pending'&&<Alert type="warning" title={t("请先保存或重新读取当前表配置，再确认结构更新。")} style={{marginBottom:16}}/>}
+   {!!affectedRelations.length&&<Alert type="warning" showIcon title={t("受影响的表关系")} description={affectedRelations.map(r=>r.name+" ("+r.from+" → "+r.to+")").join("、")} style={{marginBottom:16}}/>}
    <Table<SchemaChange> rowKey={change=>JSON.stringify([change.table,change.column,change.property,change.kind])} size="small" dataSource={changes} pagination={false} scroll={{x:950,y:'min(56vh, 600px)'}} columns={diffColumns}/>
    {error&&<Alert type="error" title={error}/>}
   </Modal>

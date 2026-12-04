@@ -232,6 +232,12 @@ func Import(ctx context.Context, app *application.Service, b *Bundle, check bool
 	if err != nil {
 		return nil, err
 	}
+	if check && d.Discovery != nil && len(d.Discovery.Relationships) > 0 {
+		if _, _, err := catalog.ImportRelationshipSchema(ctx, svc.Store, nil, d.Discovery.Relationships); err != nil {
+			svc.Store.Close()
+			return nil, err
+		}
+	}
 	if d.Authentication != nil && d.Authentication.EmployeeDirectory {
 		employees, err := svc.Store.Users(ctx)
 		if err != nil {

@@ -87,7 +87,7 @@ func TestOceanBaseMetadataAndBrowse(t *testing.T) {
 			case strings.Contains(q, "information_schema.STATISTICS"):
 				return fixtureResult([]string{"index"}, []driver.Value{"PRIMARY"}), nil
 			case strings.Contains(q, "information_schema.KEY_COLUMN_USAGE"):
-				return fixtureResult([]string{"column", "target", "ref"}, []driver.Value{"id", "business.parent", "id"}), nil
+				return fixtureResult([]string{"constraint", "column", "target", "ref"}, []driver.Value{"fk_parent", "id", "business.parent", "id"}), nil
 			case strings.Contains(q, "TABLE_COMMENT"):
 				return fixtureResult([]string{"comment"}, []driver.Value{"records comment"}), nil
 			}

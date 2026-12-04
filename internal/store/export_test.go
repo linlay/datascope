@@ -48,7 +48,7 @@ func NewOracleSchemaFixture(allowed []string) (*Store, *FixtureProbe) {
 		case strings.Contains(query, "FROM ALL_INDEXES"):
 			return fixtureResult([]string{"INDEX_NAME"}), nil
 		case strings.Contains(query, "FROM ALL_CONSTRAINTS"):
-			return fixtureResult([]string{"COLUMN_NAME", "TABLE_NAME", "COLUMN_NAME"}), nil
+			return fixtureResult([]string{"CONSTRAINT_NAME","COLUMN_NAME", "TABLE_NAME", "COLUMN_NAME"}), nil
 		case strings.Contains(query, "FROM ALL_TAB_COMMENTS"):
 			return fixtureResult([]string{"COMMENTS"}, []driver.Value{fmt.Sprint(args[0].Value) + " table"}), nil
 		case strings.Contains(query, "WHERE 1=0"):

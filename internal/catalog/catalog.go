@@ -474,8 +474,16 @@ func (c *Catalog) addDatabase(ctx context.Context, d Database, password string) 
 		return err
 	}
 	d.Config = &rewrite.Config{Version: 1, Schemes: []rewrite.SchemeInfo{{Scheme: "NONE", Name: "公共访问", Description: "不进行行权限改写"}, {Scheme: "CUSTOM", Name: "自定义改写", Description: "使用完整 SQL 过滤数据"}}, Tables: []*rewrite.Policy{}}
+	var relations []store.Relationship
+	if d.Discovery != nil && len(d.Discovery.Relationships) > 0 {
+		tables, relations, err = ImportRelationshipSchema(ctx, st, tables, d.Discovery.Relationships)
+		if err != nil {
+			return err
+		}
+	}
 	d.Discovery = nil
 	applyDiscovery(&d, tables)
+	d.Discovery.Relationships = relations
 	if management.IsPersonalStarter(ctx) {
 		for _, policy := range d.Config.Tables {
 			if policy.Table == "data" {

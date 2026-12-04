@@ -74,6 +74,8 @@ type Input struct {
 	Resolutions    []catalog.AnnotationResolution `json:"resolutions,omitempty"`
 	Table          string                         `json:"table,omitempty"`
 	Column         string                         `json:"column,omitempty"`
+	ETag           string                         `json:"etag,omitempty"`
+	Relationships  []store.Relationship           `json:"relationships,omitempty"`
 	Annotation     *store.Annotation              `json:"annotation,omitempty"`
 	Account        *management.BusinessAccount    `json:"account,omitempty"`
 	DatabaseID     string                         `json:"database_id,omitempty"`
@@ -704,7 +706,19 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		}
 		defer st.Close()
 		return st.AvailableSchemas(ctx)
-	case "get_discovery", "discover_database", "apply_discovery", "save_annotation":
+	case "list_query_relationships":
+		if e := require("query"); e != nil {
+			return nil, e
+		}
+		d, e := s.Catalog.Get(in.DatabaseID)
+		if e != nil {
+			return nil, e
+		}
+		if d.Discovery == nil {
+			return []store.Relationship{}, nil
+		}
+		return catalog.VisibleRelationships(d.Discovery.Relationships, d.Discovery.Tables, d.Config, in.Table), nil
+	case "get_discovery", "discover_database", "apply_discovery", "save_annotation", "save_relationships":
 		if e := require("config.read"); e != nil {
 			return nil, e
 		}
@@ -725,6 +739,8 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 				return nil, e
 			}
 			d, e = s.Catalog.ApplyDiscovery(ctx, in.DatabaseID, in.ID, in.Revision, in.Resolutions)
+		case "save_relationships":
+			d, e = s.Catalog.SaveRelationships(ctx, in.DatabaseID, in.Revision, in.ETag, in.Relationships)
 		case "save_annotation":
 			if in.Annotation == nil {
 				return nil, errors.New("需要 annotation 参数")

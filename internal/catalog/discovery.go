@@ -34,14 +34,15 @@ type SchemaReport struct {
 }
 
 type Discovery struct {
-	Pending     *PendingDiscovery                `json:"pending,omitempty" yaml:"-"`
-	Version     int                              `json:"version" yaml:"version"`
-	CheckedAt   time.Time                        `json:"checked_at" yaml:"-"`
-	AttemptedAt time.Time                        `json:"attempted_at" yaml:"-"`
-	Error       string                           `json:"error,omitempty" yaml:"-"`
-	Tables      []store.TableSchema              `json:"tables" yaml:"tables"`
-	Annotations map[string]store.TableAnnotation `json:"annotations" yaml:"annotations"`
-	Reports     []SchemaReport                   `json:"reports" yaml:"-"`
+	Relationships []store.Relationship             `json:"relationships,omitempty" yaml:"relationships,omitempty"`
+	Pending       *PendingDiscovery                `json:"pending,omitempty" yaml:"-"`
+	Version       int                              `json:"version" yaml:"version"`
+	CheckedAt     time.Time                        `json:"checked_at" yaml:"-"`
+	AttemptedAt   time.Time                        `json:"attempted_at" yaml:"-"`
+	Error         string                           `json:"error,omitempty" yaml:"-"`
+	Tables        []store.TableSchema              `json:"tables" yaml:"tables"`
+	Annotations   map[string]store.TableAnnotation `json:"annotations" yaml:"annotations"`
+	Reports       []SchemaReport                   `json:"reports" yaml:"-"`
 }
 
 // OpenStore deliberately does not compile policies: inspection must remain
@@ -85,6 +86,7 @@ func (c *Catalog) OpenStore(ctx context.Context, d *Database) (*store.Store, err
 		}
 	}
 	if d.Discovery != nil {
+		st.Relationships = d.Discovery.Relationships
 		st.Annotations = d.Discovery.Annotations
 		st.RegisteredSchema = d.Discovery.Tables
 		if hasHMAC(d.Discovery) {
@@ -183,6 +185,7 @@ func schemaDiff(before, after []store.TableSchema, annotations map[string]store.
 			continue
 		}
 		add(t.Name, "", "modified", "comment", old.Comment, t.Comment)
+		add(t.Name, "", "modified", "foreign_keys", old.ForeignKeys, t.ForeignKeys)
 		add(t.Name, "", "modified", "indexes", old.Indexes, t.Indexes)
 		add(t.Name, "", "modified", "ddl", old.DDL, t.DDL)
 		oldCols := map[string]store.Column{}

@@ -1,0 +1,208 @@
+.rel-root {
+  --rel-paper: var(--ant-color-bg-container, #fff);
+  --rel-line: var(--ant-color-border, #cbd5e1);
+  --rel-accent: var(--ant-color-primary, #1677ff);
+  border: 1px solid var(--rel-line);
+  border-radius: 8px;
+  background: var(--rel-paper);
+  overflow: hidden;
+}
+.rel-toolbar,
+.rel-list {
+  padding: 10px 14px;
+}
+.rel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rel-body {
+  display: flex;
+  min-height: 460px;
+  border-block: 1px solid var(--rel-line);
+}
+.rel-library,
+.rel-editor {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 62vh;
+  min-height: 460px;
+  overflow: auto;
+  background: var(--rel-paper);
+}
+.rel-library {
+  width: clamp(146px, 16%, 230px);
+  border-right: 1px solid var(--rel-line);
+}
+.rel-library button,
+.rel-node button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.rel-library button {
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.rel-library .selected {
+  background: #1677ff18;
+  color: var(--rel-accent);
+}
+.rel-library small,
+.rel-node header small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.7;
+}
+.rel-scroll {
+  flex: 1;
+  min-width: 0;
+  height: 62vh;
+  min-height: 460px;
+  overflow: auto;
+  background-image: radial-gradient(#8b9daf55 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.rel-canvas {
+  position: relative;
+  transform-origin: top left;
+}
+.rel-canvas svg {
+  position: absolute;
+  inset: 0;
+}
+.rel-canvas svg g {
+  cursor: pointer;
+}
+.rel-canvas path {
+  stroke: #738497;
+  fill: none;
+  stroke-width: 2;
+}
+.rel-canvas text {
+  font: 12px sans-serif;
+  fill: currentColor;
+  paint-order: stroke;
+  stroke: var(--rel-paper);
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+.rel-canvas .draft path {
+  stroke: var(--rel-accent);
+  stroke-dasharray: 6 4;
+}
+.rel-canvas .off {
+  opacity: 0.45;
+}
+.rel-node {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--rel-line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--rel-paper);
+  box-shadow: 0 2px 5px #15264016;
+}
+.rel-node header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 47px;
+  padding: 0 10px;
+  cursor: move;
+  background: #1677ff15;
+}
+.rel-node header span,
+.rel-field span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rel-field {
+  height: 30px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: crosshair;
+  border-top: 1px solid var(--rel-line);
+  font: 13px monospace;
+}
+.rel-field small {
+  margin-left: auto;
+  opacity: 0.65;
+}
+.rel-field i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 1px solid #738497;
+  border-radius: 50%;
+}
+.rel-expand {
+  width: 100%;
+  padding: 5px;
+  text-align: center !important;
+}
+.rel-editor {
+  width: clamp(230px, 27%, 345px);
+  border-left: 1px solid var(--rel-line);
+}
+.rel-editor label {
+  display: grid;
+  gap: 4px;
+}
+.rel-editor code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.rel-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 4px;
+}
+.rel-editor .ant-select {
+  width: 100%;
+}
+.rel-list > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.rel-list {
+  border-top: 1px solid var(--rel-line);
+}
+:root[data-theme='dark'] .rel-root {
+  --rel-paper: #20262d;
+  --rel-line: #424a55;
+  --rel-accent: #69a9ff;
+}
+.rel-field[draggable='true']:hover {
+  background: var(--active);
+}
+.rel-field[draggable='true']:hover i {
+  background: var(--rel-accent);
+}
+@media (max-width: 850px) {
+  .rel-body {
+    flex-wrap: wrap;
+  }
+  .rel-editor {
+    width: 100%;
+    border-top: 1px solid var(--rel-line);
+    max-height: none;
+    min-height: 0;
+  }
+  .rel-library {
+    width: 145px;
+  }
+  .rel-scroll {
+    height: 460px;
+  }
+}

@@ -9,7 +9,7 @@ type Preview = {
  source_database_id: string; source_name: string; target_database_id: string; target_name: string;
  source_revision: number; target_revision: number; source_token: string; target_token: string;
  scope: Scope; confirmation: string; applied: boolean;
- items: { scope: keyof Scope | 'action_libraries'; source_count: number; target_count: number; names: string[] }[];
+ items: { scope: keyof Scope | 'action_libraries' | 'relationships'; source_count: number; target_count: number; names: string[] }[];
  issues: string[]; warnings: string[];
 };
 const defaults: Scope = { tables: true, policies: true, actions: true, knowledge: true, views: true, authentication: false };
@@ -73,7 +73,7 @@ export function DatabaseClone({ db, sourceDatabase, onSaved, onBusyChange }: { d
     {loading && <Spin description={t('正在检查目标库真实结构与引用')} />}
     {current && <>
      <Typography.Text>{t('来源 revision {source} → 目标 revision {target}', { source: preview.source_revision, target: preview.target_revision })}</Typography.Text>
-     <Descriptions bordered size="small" column={1} items={preview.items.map(item => ({ key: item.scope, label: t(item.scope === 'action_libraries' ? '公共函数' : labels[item.scope]), children: <>
+     <Descriptions bordered size="small" column={1} items={preview.items.map(item => ({ key: item.scope, label: t(item.scope === 'action_libraries' ? '公共函数' : item.scope==='relationships'?'表关系':labels[item.scope]), children: <>
       <div>{t('来源 {source} 项，新库现有 {target} 项', { source: item.source_count, target: item.target_count })}</div>
       <Typography.Paragraph style={{ marginBottom: 0, maxHeight: 90, overflowY: 'auto', overflowWrap: 'anywhere' }}>{item.names.join(', ') || t('来源为空')}</Typography.Paragraph>
      </> }))} />

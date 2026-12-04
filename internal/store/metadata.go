@@ -166,22 +166,23 @@ func (s *Store) remoteDescribe(ctx context.Context, table string) (*TableSchema,
 	// scope or grants access to a referenced table.
 	switch dialect.Family(s.Driver()) {
 	case "mysql":
-		query = `SELECT COLUMN_NAME,CONCAT(REFERENCED_TABLE_SCHEMA,'.',REFERENCED_TABLE_NAME),REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND REFERENCED_TABLE_NAME IS NOT NULL`
+		query = `SELECT CONSTRAINT_NAME,COLUMN_NAME,CONCAT(REFERENCED_TABLE_SCHEMA,'.',REFERENCED_TABLE_NAME),REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION`
 	case "postgresql":
-		query = `SELECT a.attname,rn.nspname || '.' || rc.relname,ra.attname FROM pg_catalog.pg_constraint f JOIN pg_catalog.pg_class c ON c.oid=f.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace JOIN pg_catalog.pg_class rc ON rc.oid=f.confrelid JOIN pg_catalog.pg_namespace rn ON rn.oid=rc.relnamespace JOIN LATERAL unnest(f.conkey,f.confkey) AS k(src,dst) ON true JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.src JOIN pg_catalog.pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=k.dst WHERE f.contype='f' AND n.nspname=$1 AND c.relname=$2`
+		query = `SELECT f.conname,a.attname,rn.nspname || '.' || rc.relname,ra.attname FROM pg_catalog.pg_constraint f JOIN pg_catalog.pg_class c ON c.oid=f.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace JOIN pg_catalog.pg_class rc ON rc.oid=f.confrelid JOIN pg_catalog.pg_namespace rn ON rn.oid=rc.relnamespace JOIN LATERAL unnest(f.conkey,f.confkey) WITH ORDINALITY AS k(src,dst,ord) ON true JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.src JOIN pg_catalog.pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=k.dst WHERE f.contype='f' AND n.nspname=$1 AND c.relname=$2 ORDER BY f.conname,k.ord`
 	default:
-		query = `SELECT k.COLUMN_NAME,r.OWNER || '.' || r.TABLE_NAME,r.COLUMN_NAME FROM ALL_CONSTRAINTS f JOIN ALL_CONS_COLUMNS k ON k.OWNER=f.OWNER AND k.CONSTRAINT_NAME=f.CONSTRAINT_NAME JOIN ALL_CONS_COLUMNS r ON r.OWNER=f.R_OWNER AND r.CONSTRAINT_NAME=f.R_CONSTRAINT_NAME AND r.POSITION=k.POSITION WHERE f.CONSTRAINT_TYPE='R' AND f.OWNER=:1 AND f.TABLE_NAME=:2`
+		query = `SELECT f.CONSTRAINT_NAME,k.COLUMN_NAME,r.OWNER || '.' || r.TABLE_NAME,r.COLUMN_NAME FROM ALL_CONSTRAINTS f JOIN ALL_CONS_COLUMNS k ON k.OWNER=f.OWNER AND k.CONSTRAINT_NAME=f.CONSTRAINT_NAME JOIN ALL_CONS_COLUMNS r ON r.OWNER=f.R_OWNER AND r.CONSTRAINT_NAME=f.R_CONSTRAINT_NAME AND r.POSITION=k.POSITION WHERE f.CONSTRAINT_TYPE='R' AND f.OWNER=:1 AND f.TABLE_NAME=:2 ORDER BY f.CONSTRAINT_NAME,k.POSITION`
 	}
 	rows, err = s.db.QueryContext(ctx, query, owner, name)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var col, target, ref string
-		if err := rows.Scan(&col, &target, &ref); err != nil {
+		var key, col, target, ref string
+		if err := rows.Scan(&key, &col, &target, &ref); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		out.addForeignKey(key, target, col, ref)
 		for i := range out.Columns {
 			if out.Columns[i].Name == col {
 				out.Columns[i].References = target + "." + ref

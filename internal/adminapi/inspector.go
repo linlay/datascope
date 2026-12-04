@@ -16,6 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"datascope-server/internal/catalog"
 	"datascope-server/internal/mcpserver"
 	"datascope-server/internal/service"
 	"datascope-server/internal/store"
@@ -404,7 +405,13 @@ func (in *Inspector) Verify(ctx context.Context) (*Report, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p, ok := in.Service.Config().Lookup(t.Name); ok {
+			catalog.FilterDescription(schema, st.RegisteredSchema, in.Service.Config(), p)
+		}
 		expected := normalize(schema).(map[string]any)
+		if rels := catalog.VisibleRelationships(st.Relationships, st.RegisteredSchema, in.Service.Config(), t.Name); len(rels) > 0 {
+			expected["relationships"] = rels
+		}
 		expected["access"] = mcpserver.AccessFor(in.Service.Config(), t.Name)
 		actual, err := ss.structured(0, "describe_table", map[string]any{"table": t.Name})
 		if err != nil || !reflect.DeepEqual(normalize(expected), normalize(actual)) {

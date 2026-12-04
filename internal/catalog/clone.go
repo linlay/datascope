@@ -275,6 +275,19 @@ func buildClone(source, target *Database, sourceRecords, targetRecords []managem
 				next.Discovery.Annotations = map[string]store.TableAnnotation{}
 			}
 			if source.Discovery != nil {
+				for _, r := range source.Discovery.Relationships {
+					if err := r.Validate(actual); err != nil {
+						out.Issues = append(out.Issues, r.Name+": "+err.Error())
+					}
+				}
+				names := make([]string, 0, len(source.Discovery.Relationships))
+				for _, r := range source.Discovery.Relationships {
+					names = append(names, r.Name)
+				}
+				if len(names) > 0 || len(next.Discovery.Relationships) > 0 {
+					out.Items = append(out.Items, CloneItem{"relationships", len(names), len(next.Discovery.Relationships), names})
+				}
+				next.Discovery.Relationships = source.Discovery.Relationships
 				for _, table := range source.Discovery.Tables {
 					check(table.Name, "")
 					a := source.Discovery.Annotations[table.Name]

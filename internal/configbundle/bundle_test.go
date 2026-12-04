@@ -38,6 +38,9 @@ func TestDeclarativeExamplesImportAndPreserveExistingState(t *testing.T) {
 				t.Fatal(err)
 			}
 			b.Database.Path = path
+			if name == "shop" {
+				b.Database.Discovery = &catalog.Discovery{Relationships: []store.Relationship{{ID: "customer", Name: "Customer", From: "orders", To: "customers", Pairs: []store.ColumnPair{{From: "customer_id", To: "id"}}, Cardinality: "many_to_one", Enabled: true}}}
+			}
 			ctx := context.Background()
 			a, err := audit.Open(filepath.Join(dir, "audit.db"))
 			if err != nil {
@@ -75,6 +78,9 @@ func TestDeclarativeExamplesImportAndPreserveExistingState(t *testing.T) {
 			d, err := c.Get(b.Database.ID)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if name == "shop" && (d.Discovery == nil || len(d.Discovery.Relationships) != 1 || d.Discovery.Relationships[0].ID != "customer") {
+				t.Fatal("missing imported relationship")
 			}
 			if !d.MCPEnabled || len(d.Config.Tables) == 0 || name == "securities" && (len(d.Actions) != 18 || len(d.Views) != 6) {
 				t.Fatalf("incomplete import: %+v", d)
