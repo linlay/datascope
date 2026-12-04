@@ -16,18 +16,19 @@ const digest = expected.digest('hex');
 const ready = {installationState:'installed', installation:{version:pkg.version,digest}, activeOperations:[], enabled:true,authState:'not_required', authSessions:[], capabilities:{enable:{supported:true}}};
 const chatURL = 'https://example.test/chat';
 const detail = 'connectors/' + pkg.id;
-const run = (t, steps, ask = () => assert.fail('unexpected auth')) => {
+const run = (t, steps, ask = () => assert.fail('unexpected auth'), archive = pkg) => {
   t.mock.method(globalThis,'fetch',async (path, options) => {
     const [method,route,data,status=200] = steps.shift() || [];
     assert.equal(path,route);
     assert.equal(options.method,method);
+    if (path.endsWith('/member-credentials')) assert.deepEqual(JSON.parse(options.body),{organization_id:'a'});
     if (path === 'connector-packages') {
       const file = options.body.get('file');
       assert.deepEqual(new Uint8Array(await file.arrayBuffer()),pkg.bytes);
     }
     return Response.json(route === 'config' ? data : {code:status>=400?-1:0, msg:status>=400?data:'', data}, {status});
   });
-  return prepareChat('',()=>pkg,new AbortController().signal,ask,()=>{});
+  return prepareChat('',()=>archive,new AbortController().signal,ask,()=>{});
 };
 const config = ['GET','config',{chatURL}];
 test('ready and newer packages open chat without uploads', async t => {
@@ -72,5 +73,21 @@ test('resumes token authorization before enabling an installed package', async t
     return {API_KEY:'test-value'};
   };
   assert.equal(await run(t,steps,ask),chatURL);
+  assert.equal(steps.length,0);
+});
+
+test('member credential form is completed by the server without prompting', async t => {
+  const session={authSessionId:'auth_m',state:'waiting_user',nextAction:{type:'form',schema:{fields:[{key:'BUSINESS_TOKEN'}]}}};
+  const steps=[config,['GET',detail,{...ready,authState:'unconfigured',authSessions:[session]}],
+    ['POST','connector-auth-sessions/auth_m/member-credentials',{state:'succeeded'}],['GET',detail,ready]];
+  assert.equal(await run(t,steps,undefined,{...pkg,memberSpace:'a'}),chatURL);
+  assert.equal(steps.length,0);
+});
+
+test('enterprise OAuth member refreshes from the signed-in session even when already configured',async t=>{
+  const pending={authSessionId:'oidc',state:'waiting_user',nextAction:{type:'form',schema:{fields:[{key:'BUSINESS_TOKEN'}]}}};
+  const steps=[config,['GET',detail,{...ready,authState:'verified',authSessions:[{...pending,state:'succeeded'}]}],
+    ['POST',detail+'/auth-sessions',pending],['POST','connector-auth-sessions/oidc/member-credentials',{state:'succeeded'}],['GET',detail,ready]];
+  assert.equal(await run(t,steps,undefined,{...pkg,memberSpace:'a',refreshMemberAuth:true}),chatURL);
   assert.equal(steps.length,0);
 });

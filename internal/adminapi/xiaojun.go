@@ -1,8 +1,11 @@
 package adminapi
 
 import (
+	"bytes"
 	"database/sql"
+	"datascope-server/internal/guard"
 	"datascope-server/internal/management"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -19,7 +22,7 @@ var xiaojunRoutes = map[string]*regexp.Regexp{
 	"GET":   regexp.MustCompile("^(connectors/datascope-[a-z0-9._-]+|connector-(operations|auth-sessions)/[A-Za-z0-9_-]+)$"),
 	"PUT":   regexp.MustCompile("^connectors/datascope-[a-z0-9._-]+/installation$"),
 	"PATCH": regexp.MustCompile("^connectors/datascope-[a-z0-9._-]+$"),
-	"POST":  regexp.MustCompile("^(connector-packages|connectors/datascope-[a-z0-9._-]+/auth-sessions|connector-auth-sessions/[A-Za-z0-9_-]+/(credentials|cancel))$"),
+	"POST":  regexp.MustCompile("^(connector-packages|connectors/datascope-[a-z0-9._-]+/auth-sessions|connector-auth-sessions/[A-Za-z0-9_-]+/(credentials|member-credentials|cancel))$"),
 }
 var xiaojunClient = &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -32,7 +35,8 @@ func validChatURL(raw string) bool {
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(raw, " \\")
 }
 
-func xiaojun(w http.ResponseWriter, r *http.Request, token string, store *management.Store, admin bool) {
+func xiaojun(w http.ResponseWriter, r *http.Request, session management.SessionCredentials, store *management.Store, admin bool) {
+	token := session.IDToken
 	fail := func(status int, msg string) { writeJSON(w, status, map[string]string{"error": msg}) }
 	path := strings.TrimPrefix(r.URL.Path, xiaojunPrefix)
 	if path == "settings" || path == "config" {
@@ -92,14 +96,54 @@ func xiaojun(w http.ResponseWriter, r *http.Request, token string, store *manage
 	if base == "" {
 		base = "http://gen-agent-backend:80/api/design"
 	}
-	req, err := http.NewRequestWithContext(r.Context(), r.Method, base+"/"+path, http.MaxBytesReader(w, r.Body, 129<<20))
+	var body io.Reader = http.MaxBytesReader(w, r.Body, 129<<20)
+	length := r.ContentLength
+	contentType := r.Header.Get("Content-Type")
+	if strings.HasSuffix(path, "/member-credentials") {
+		var in struct {
+			OrganizationID string `json:"organization_id"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		user, ok := guard.User(r.Context())
+		if !ok {
+			platformError(w, management.ErrDenied)
+			return
+		}
+		cfg, err := store.SpaceAuthentication(r.Context(), in.OrganizationID)
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		var credential string
+		if cfg.Mode == "OAUTH" {
+			credential, err = store.ChatOAuthCredential(r.Context(), in.OrganizationID, *cfg, user, session)
+		} else {
+			credential, err = store.DefaultPersonalToken(r.Context(), in.OrganizationID, user)
+		}
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		payload, err := json.Marshal(map[string]any{"values": map[string]string{"BUSINESS_TOKEN": credential}})
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		body = bytes.NewReader(payload)
+		length = int64(len(payload))
+		contentType = "application/json"
+		path = strings.TrimSuffix(path, "/member-credentials") + "/credentials"
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, base+"/"+path, body)
 	if err != nil {
 		fail(503, "小君 AI API 地址配置无效")
 		return
 	}
-	req.ContentLength = r.ContentLength
+	req.ContentLength = length
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
+	req.Header.Set("Content-Type", contentType)
 	if key := r.Header.Get("Idempotency-Key"); key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}

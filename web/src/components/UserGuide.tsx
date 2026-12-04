@@ -7,7 +7,7 @@ import { usePreferences } from '../ui/preferences';
 import chinese from '../help/guide.zh-CN.md?raw';
 import english from '../help/guide.en.md?raw';
 
-export function UserGuide({ scriptReference = false }: { scriptReference?: boolean }) {
+export function UserGuide({ scriptReference = false, compact = false }: { scriptReference?: boolean; compact?: boolean }) {
   const { language } = usePreferences();
   const en = language === 'en';
   const title = en ? 'User guide' : '使用帮助';
@@ -22,8 +22,8 @@ export function UserGuide({ scriptReference = false }: { scriptReference?: boole
     setOpen(true);
   }
   return <>
-    <Button type={scriptReference ? 'link' : 'default'} icon={<BookOutlined />} onClick={showGuide}>
-      {scriptReference ? (en ? 'Script reference' : '脚本接口手册') : title}
+    <Button title={compact ? title : undefined} aria-label={compact ? title : undefined} type={scriptReference ? 'link' : 'default'} icon={<BookOutlined />} onClick={showGuide}>
+      {scriptReference ? (en ? 'Script reference' : '脚本接口手册') : compact ? null : title}
     </Button>
     <Drawer title={title} open={open} onClose={() => setOpen(false)} size="min(720px, 100vw)">
       <Select aria-label={en ? 'Chapter' : '选择章节'} style={{ width: '100%' }}

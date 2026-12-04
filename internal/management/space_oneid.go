@@ -17,6 +17,14 @@ type SpaceAuthentication struct {
 	ServiceAccountID int64  `json:"service_account_id,omitempty"`
 }
 
+// MemberAuthentication selects the identity used by the interactive chat connector.
+func (p SpaceAuthentication) MemberAuthentication() SpaceAuthentication {
+	if p.Mode == "TOKEN" || p.Mode == "NONE" {
+		return SpaceAuthentication{Mode: "ACCOUNT"}
+	}
+	return p
+}
+
 func (s *Store) SpaceAuthentication(ctx context.Context, org string) (*SpaceAuthentication, error) {
 	var raw string
 	err := s.DB.QueryRowContext(ctx, "SELECT PROVIDER_ FROM SPACE_ONEID WHERE ORG_=?", org).Scan(&raw)
@@ -162,6 +170,10 @@ func (s *Store) SpaceConnectorGrants(ctx context.Context, org string, cfg SpaceA
 }
 
 func (s *Store) SpaceMemberGrants(ctx context.Context, org string, cfg SpaceAuthentication, token string) ([]BusinessAccount, error) {
+	return s.spaceIdentityGrants(ctx, org, cfg, token, 0)
+}
+
+func (s *Store) spaceIdentityGrants(ctx context.Context, org string, cfg SpaceAuthentication, token string, expectedUser int64) ([]BusinessAccount, error) {
 	p := cfg.AuthProvider
 	var claims map[string]any
 	var err error
@@ -186,7 +198,7 @@ func (s *Store) SpaceMemberGrants(ctx context.Context, org string, cfg SpaceAuth
 	// Identify the OIDC account by its issuer and subject;
 	// never link, provision or match a platform user by a mutable username.
 	user, err := scanUser(s.DB.QueryRowContext(ctx, selectUser+" WHERE i.ISSUER_=? AND i.SUBJECT_=?", p.Issuer, subject))
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !user.Active {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (!user.Active || expectedUser != 0 && (user.ID != expectedUser || !s.Member(ctx, org, user.ID))) {
 		return nil, ErrDenied
 	}
 	if err != nil {

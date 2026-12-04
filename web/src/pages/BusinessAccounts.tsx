@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
 import { OneIDKeyInput } from '../components/OneIDConfiguration';
 import { managementCall, type AuthProvider } from '../api';
-import { XiaojunButton } from '../components/XiaojunButton';
 import { buildConnectorZip } from '../connectorZip';
 import { useI18n } from '../ui/preferences';
 
@@ -94,7 +93,6 @@ export function SpaceBusinessAccounts({
         <h3>{t('连接器地址')}</h3>
         <div className="space-settings-controls">
           <Typography.Text className="space-endpoint" copyable>{endpoint}</Typography.Text>
-          <XiaojunButton buildPackage={buildPackage} />
           <Button onClick={download}>{t('下载连接器 ZIP')}</Button>
         </div>
       </section>}

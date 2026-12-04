@@ -242,14 +242,14 @@ function TableView({
       {view === 'rows' ? (
         <>
                 <BrowseSqlEditor table={table} driver={driver} />
-                <Space wrap style={{ marginBottom: 12 }}>
+                <Space wrap style={{ marginBottom: 12, maxWidth: '100%' }} styles={{ item: { maxWidth: '100%' } }}>
                   <Input.Search
                     key={query.q}
                     defaultValue={query.q}
                     placeholder={t("在所有字段中搜索")}
                     allowClear
                     enterButton
-                    style={{ width: 300 }}
+                    style={{ width: 300, maxWidth: '100%' }}
                     onSearch={(q) => setQuery((s) => ({ ...s, q, offset: 0 }))}
                   />
                   {query.filter && (

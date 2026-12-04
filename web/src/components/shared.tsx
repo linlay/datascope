@@ -137,7 +137,7 @@ export function UserPicker({
       value={value}
       onChange={onChange}
       options={options}
-      style={{ minWidth: 340, ...style }}
+      style={{ minWidth: 'min(340px, 100%)', maxWidth: '100%', ...style }}
       popupMatchSelectWidth={false}
     />
   );

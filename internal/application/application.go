@@ -5,6 +5,7 @@ import (
 	"context"
 	"datascope-server/internal/ai"
 	"datascope-server/internal/audit"
+	"datascope-server/internal/bi"
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/datasource"
 	"datascope-server/internal/ddl"
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Service struct {
@@ -196,12 +198,40 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return s.Management.PlatformDirectory(ctx, u)
 	case "list_space_execution_grants":
 		return s.spaceExecutionGrants(ctx, u, in.OrganizationID)
+	case "space_chat_connector":
+		member := s.Management.Member(ctx, in.OrganizationID, u.ID)
+		if !member && !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		cfg, err := s.Management.SpaceAuthentication(ctx, in.OrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		endpoint := strings.TrimRight(s.MCPBase, "/") + "/spaces/" + in.OrganizationID
+		auth := *cfg
+		autoAuthorizeSpace := ""
+		sessionAuth := ""
+		if member {
+			profile := "/member"
+			auth = cfg.MemberAuthentication()
+			if auth.Mode == "OAUTH" {
+				sessionAuth = "oauth"
+				profile = "/oauth-member"
+				auth.Mode = "ACCOUNT"
+			}
+			endpoint += profile
+			if auth.Mode == "ACCOUNT" {
+				endpoint += fmt.Sprintf("/%d", u.ID)
+				autoAuthorizeSpace = in.OrganizationID
+			}
+		}
+		return map[string]string{"mcp_endpoint": endpoint, "mode": auth.Mode, "header": auth.HeaderName, "auto_authorize_space": autoAuthorizeSpace, "session_auth": sessionAuth}, nil
 	case "list_space_credentials", "open_space_credentials":
 		cfg, err := s.Management.SpaceAuthentication(ctx, in.OrganizationID)
 		if err != nil {
 			return nil, err
 		}
-		canIssue := cfg.Mode == "ACCOUNT" && s.Management.Member(ctx, in.OrganizationID, u.ID)
+		canIssue := cfg.MemberAuthentication().Mode == "ACCOUNT" && s.Management.Member(ctx, in.OrganizationID, u.ID)
 		var token string
 		if action == "open_space_credentials" && canIssue {
 			token, err = s.Management.DefaultPersonalToken(ctx, in.OrganizationID, u)
@@ -482,6 +512,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if e != nil {
 			return nil, e
 		}
+		checks := s.Catalog.CheckSummaries()
 		out := []DatabaseView{}
 		for _, d := range ds {
 			org, e := s.Management.SourceOrganization(ctx, d.ID)
@@ -494,6 +525,9 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			v := s.DatabaseView(ctx, d)
 			v.Discovery = nil // Full snapshots are fetched only for the selected database.
 			if len(v.Permissions) > 0 {
+				if check, ok := checks[d.ID]; ok {
+					v.LastCheck = &DatabaseCheck{At: check.Attempted, Failed: check.Failures > 0}
+				}
 				out = append(out, v)
 			}
 		}
@@ -1071,7 +1105,13 @@ func (s *Service) readKnowledge(ctx context.Context, in Input, full, drafts bool
 	return out, nil
 }
 
+type DatabaseCheck struct {
+	At     time.Time `json:"at"`
+	Failed bool      `json:"failed"`
+}
+
 type DatabaseView struct {
+	LastCheck                      *DatabaseCheck           `json:"last_check,omitempty"`
 	Workbook                       bool                     `json:"workbook,omitempty"`
 	OrganizationID                 string                   `json:"organization_id"`
 	CanRemove                      bool                     `json:"can_remove"`
@@ -1099,6 +1139,9 @@ func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) Database
 		p = []string{}
 	}
 	capabilities := map[string]bool{"actions": d.WriteEnabled, "knowledge": d.KnowledgeAvailable(), "views": d.ViewsAvailable()}
+	if _, err := bi.Load(d.ID); err == nil {
+		capabilities["bi"] = true
+	}
 	if !s.Management.Can(ctx, u.ID, d.ID, "config.read") {
 		d.Views = nil
 		d.QueryViewID = ""

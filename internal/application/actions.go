@@ -444,10 +444,10 @@ func (s *Service) ActionResult(ctx context.Context, database, name, requestID st
 func (s *Service) confirmingAccount(ctx context.Context, database string, p actionPayload, password string) (management.BusinessAccount, error) {
 	if p.AuthSpace != "" {
 		provider, err := s.Management.SpaceAuthentication(ctx, p.AuthSpace)
-		if err != nil || provider == nil || provider.Mode == "NONE" || provider.Mode == "TOKEN" {
+		if err != nil || provider == nil {
 			return management.BusinessAccount{}, management.ErrDenied
 		}
-		accounts, err := s.Management.SpaceConnectorGrants(ctx, p.AuthSpace, *provider, password)
+		accounts, err := s.Management.SpaceConnectorGrants(ctx, p.AuthSpace, provider.MemberAuthentication(), password)
 		if err != nil {
 			return management.BusinessAccount{}, err
 		}

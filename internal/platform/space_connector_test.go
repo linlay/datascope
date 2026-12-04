@@ -7,11 +7,13 @@ import (
 	"datascope-server/internal/management"
 	"datascope-server/internal/mcpserver"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSpaceConnector(t *testing.T) {
@@ -397,5 +399,140 @@ func TestDirectoryTokenLifecycleAndSpaceDelegation(t *testing.T) {
 	must(t, f.m.DisableUser(f.ctx, f.reader.ID))
 	if _, err = f.m.DirectoryTokenGrants(f.ctx, org, third); err == nil {
 		t.Fatal("disabled user retained token")
+	}
+}
+
+func TestChatConnectorMemberAccess(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	org := management.LegacyOrganization
+	in := application.Input{OrganizationID: org}
+	endpoint := fmt.Sprintf("%s/spaces/%s/member/%d", env.resource, org, f.reader.ID)
+	other, err := f.m.SourceOrganization(f.ctx, "second")
+	must(t, err)
+	if _, err = f.app.Call(f.readerContext(), "space_chat_connector", application.Input{OrganizationID: other}); err == nil {
+		t.Fatal("nonmember received connector details")
+	}
+	for _, mode := range []string{"NONE", "TOKEN"} {
+		cfg := management.SpaceAuthentication{Mode: mode}
+		if mode == "TOKEN" {
+			cfg.AuthProvider = management.AuthProvider{ID: "key", Name: "Key", Type: "STATIC_TOKEN", Enabled: true}
+		}
+		must(t, f.m.SaveSpaceAuthentication(f.ctx, org, &cfg))
+		details, err := f.app.Call(f.readerContext(), "space_chat_connector", in)
+		must(t, err)
+		info := details.(map[string]string)
+		if info["mode"] != "ACCOUNT" || info["mcp_endpoint"] != endpoint || info["auto_authorize_space"] != org {
+			t.Fatal(info)
+		}
+		code, _ := request(t, http.DefaultClient, "POST", endpoint, nil)
+		if code != 401 {
+			t.Fatalf("%s anonymous access: %d", mode, code)
+		}
+		token, err := f.m.DefaultPersonalToken(f.ctx, org, f.reader)
+		must(t, err)
+		otherToken, err := f.m.DefaultPersonalToken(f.ctx, org, f.admin)
+		must(t, err)
+		req, err := http.NewRequest("POST", endpoint, nil)
+		must(t, err)
+		req.Header.Set("Authorization", "Bearer "+otherToken)
+		res, err := http.DefaultClient.Do(req)
+		must(t, err)
+		res.Body.Close()
+		if res.StatusCode != 401 {
+			t.Fatalf("another member token returned %d", res.StatusCode)
+		}
+		must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: f.reader.ID, DatabaseID: "default", BusinessUserID: 10, Permissions: []string{"query"}}))
+		session := connectMCP(t, endpoint, token)
+		out, err := callMCP(t, session, "query", map[string]any{"source_id": "default", "sql": "SELECT id FROM items ORDER BY id"})
+		must(t, err)
+		raw, _ := json.Marshal(out)
+		if out.IsError || !strings.Contains(string(raw), `"row_count":2`) {
+			t.Fatal(string(raw))
+		}
+		must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: f.reader.ID, DatabaseID: "default"}))
+		out, err = callMCP(t, session, "list_sources", map[string]any{})
+		must(t, err)
+		raw, _ = json.Marshal(out)
+		if strings.Contains(string(raw), "default") {
+			t.Fatal(string(raw))
+		}
+		session.Close()
+	}
+}
+
+func TestChatOAuthReusesLoginAndChecksLivePermissions(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	org := management.LegacyOrganization
+	var issuer string
+	subject := "employee"
+	userInfoCalls := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("discovery received credentials")
+			}
+			json.NewEncoder(w).Encode(map[string]string{"issuer": issuer, "userinfo_endpoint": issuer + "/userinfo"})
+		case "/userinfo":
+			userInfoCalls++
+			if r.Header.Get("Authorization") != "Bearer login-access" {
+				w.WriteHeader(401)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"sub": subject, "employee_id": 10})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer provider.Close()
+	issuer = provider.URL
+	must(t, f.m.SavePlatformOIDC(f.ctx, management.PlatformOIDCConfig{Issuer: issuer, ClientID: "web", Enabled: true}))
+	cfg := management.SpaceAuthentication{Mode: "OAUTH", AuthProvider: management.AuthProvider{ID: "enterprise", Name: "Enterprise", Type: "ENTERPRISE_OAUTH", Enabled: true, Issuer: issuer, UserInfoURL: issuer + "/userinfo", AuthorizeURL: issuer + "/authorize", TokenURL: issuer + "/token", ClientID: "space"}}
+	must(t, f.m.SaveSpaceAuthentication(f.ctx, org, &cfg))
+	_, err := f.m.DB.Exec("INSERT INTO OIDC_ACCOUNT(ISSUER_,SUBJECT_,USER_ID_) VALUES(?,?,?)", issuer, subject, f.reader.ID)
+	must(t, err)
+	v, err := f.app.Call(f.readerContext(), "space_chat_connector", application.Input{OrganizationID: org})
+	must(t, err)
+	details := v.(map[string]string)
+	if details["session_auth"] != "oauth" || details["mode"] != "ACCOUNT" || details["auto_authorize_space"] != org {
+		t.Fatal(details)
+	}
+	login := management.SessionCredentials{IDToken: "login-id", AccessToken: "login-access", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	altered := cfg
+	altered.UserInfoURL = issuer + "/other"
+	if _, err = f.m.ChatOAuthCredential(f.ctx, org, altered, f.reader, login); err == nil || userInfoCalls != 0 {
+		t.Fatal("untrusted UserInfo accepted")
+	}
+	bearer, err := f.m.ChatOAuthCredential(f.ctx, org, cfg, f.reader, login)
+	must(t, err)
+	if bearer == login.AccessToken {
+		t.Fatal("raw platform token returned")
+	}
+	if _, err = f.m.ChatOAuthGrants(f.ctx, org, cfg, f.admin.ID, bearer); err == nil {
+		t.Fatal("token crossed member boundary")
+	}
+	if _, err = f.m.ChatOAuthGrants(f.ctx, org, altered, f.reader.ID, bearer); err == nil {
+		t.Fatal("token crossed policy boundary")
+	}
+	session := connectMCP(t, details["mcp_endpoint"], bearer)
+	defer session.Close()
+	result, err := callMCP(t, session, "query", map[string]any{"source_id": "default", "sql": "SELECT id FROM items ORDER BY id"})
+	must(t, err)
+	data, _ := json.Marshal(result)
+	if result.IsError || !strings.Contains(string(data), `"row_count":2`) {
+		t.Fatal(string(data))
+	}
+	must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: f.reader.ID, DatabaseID: "default"}))
+	result, err = callMCP(t, session, "list_sources", map[string]any{})
+	must(t, err)
+	data, _ = json.Marshal(result)
+	if strings.Contains(string(data), "default") {
+		t.Fatal("revoked grant visible")
+	}
+	subject = "different-employee"
+	if _, err = f.m.ChatOAuthGrants(f.ctx, org, cfg, f.reader.ID, bearer); err == nil {
+		t.Fatal("changed UserInfo subject accepted")
 	}
 }

@@ -1,0 +1,156 @@
+.bi {
+  padding: 18px;
+  max-width: 1450px;
+  margin: auto;
+}
+.bi header,
+.bi-row,
+.bi footer,
+.bi-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.bi header,
+.bi-row {
+  justify-content: space-between;
+}
+.bi h1 {
+  font-size: 25px;
+  margin: 4px 0;
+}
+.bi h3 {
+  margin: 3px 0 12px;
+}
+.bi button,
+.bi input,
+.bi select {
+  font: inherit;
+  border: 1px solid var(--border-color, #cedad3);
+  color: inherit;
+  background: var(--panel-bg, Canvas);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.bi button {
+  cursor: pointer;
+}
+.bi button:disabled {
+  opacity: 0.45;
+}
+.bi button.primary {
+  background: #156a50;
+  color: white;
+}
+.bi-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 14px;
+  margin: 16px 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.bi aside,
+.bi article,
+.bi-canvas {
+  padding: 16px;
+  border: 1px solid var(--border-color, #cbd9d2);
+  border-radius: 9px;
+}
+.bi aside button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 8px 0;
+  cursor: grab;
+}
+.bi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bi article {
+  background: var(--panel-bg, Canvas);
+  min-width: 0;
+}
+.bi label {
+  display: block;
+  margin: 7px 0;
+}
+.bi footer {
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.bi-canvas {
+  background: #78977b10;
+  min-height: 360px;
+}
+.bi-wide {
+  grid-column: 1/-1;
+}
+.bi-drop {
+  border: 1px dashed #91af9a;
+  text-align: center;
+  padding: 20px;
+}
+.bi-number {
+  font-size: 34px;
+  color: #297956;
+}
+.bi-bar {
+  display: grid;
+  grid-template-columns: minmax(65px, 15%) 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  margin: 5px 0;
+}
+.bi-bar i {
+  background: #90a99825;
+  height: 14px;
+}
+.bi-bar b {
+  display: block;
+  height: 100%;
+  background: #4d9676;
+}
+.bi-bar[aria-pressed='true'] {
+  outline: 2px solid #268563;
+}
+.bi-scroll {
+  overflow: auto;
+}
+.bi table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+.bi th,
+.bi td {
+  padding: 6px 9px;
+  text-align: left;
+  border-bottom: 1px solid #88998c40;
+}
+.bi small {
+  display: block;
+}
+.bi-lines {
+  border-top: 2px solid #649879;
+  margin-top: 12px;
+  padding: 12px 0;
+}
+.bi [role='alert'] {
+  color: #b3452f;
+}
+@media (max-width: 800px) {
+  .bi-layout,
+  .bi-grid {
+    grid-template-columns: 1fr;
+  }
+  .bi header {
+    display: block;
+  }
+}

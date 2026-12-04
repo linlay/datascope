@@ -1,14 +1,19 @@
 .rel-root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   --rel-paper: var(--ant-color-bg-container, #fff);
   --rel-line: var(--ant-color-border, #cbd5e1);
   --rel-accent: var(--ant-color-primary, #1677ff);
   border: 1px solid var(--rel-line);
   border-radius: 8px;
   background: var(--rel-paper);
-  overflow: hidden;
+  overflow: auto;
 }
 .rel-toolbar,
 .rel-list {
+  flex: none;
   padding: 10px 14px;
 }
 .rel-toolbar {
@@ -20,7 +25,8 @@
 }
 .rel-body {
   display: flex;
-  min-height: 460px;
+  flex: 1 0 10rem;
+  min-height: 0;
   border-block: 1px solid var(--rel-line);
 }
 .rel-library,
@@ -29,8 +35,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 62vh;
-  min-height: 460px;
+  min-height: 0;
   overflow: auto;
   background: var(--rel-paper);
 }
@@ -63,8 +68,7 @@
 .rel-scroll {
   flex: 1;
   min-width: 0;
-  height: 62vh;
-  min-height: 460px;
+  min-height: 0;
   overflow: auto;
   background-image: radial-gradient(#8b9daf55 1px, transparent 1px);
   background-size: 18px 18px;
@@ -176,6 +180,8 @@
   gap: 7px;
 }
 .rel-list {
+  max-height: 22dvh;
+  overflow: auto;
   border-top: 1px solid var(--rel-line);
 }
 :root[data-theme='dark'] .rel-root {
@@ -189,20 +195,25 @@
 .rel-field[draggable='true']:hover i {
   background: var(--rel-accent);
 }
-@media (max-width: 850px) {
-  .rel-body {
-    flex-wrap: wrap;
+@media (max-width: 760px) {
+  .rel-root {
+    flex: none;
   }
+  .rel-body {
+    flex: none;
+    flex-direction: column;
+  }
+  .rel-library,
   .rel-editor {
-    width: 100%;
-    border-top: 1px solid var(--rel-line);
-    max-height: none;
-    min-height: 0;
+    width: auto;
+    border-inline: 0;
   }
   .rel-library {
-    width: 145px;
+    max-height: 24dvh;
+    border-bottom: 1px solid var(--rel-line);
   }
   .rel-scroll {
-    height: 460px;
+    flex: none;
+    height: 55dvh;
   }
 }

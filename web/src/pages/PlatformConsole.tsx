@@ -62,7 +62,7 @@ export function PlatformConsole({audit}:{audit:boolean}) {
  const enter=async(org:string,db='')=>{
   try {
    await managementCall('enter_platform_workspace',{organization_id:org,database_id:db});
-   navigate('database',undefined,{organization:org,database:db});
+   navigate(db?'database':'overview',undefined,{organization:org,database:db});
   } catch(e){setError((e as Error).message);}
  };
  return <Layout className="platform-shell">

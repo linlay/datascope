@@ -57,6 +57,9 @@ func TestDiscoveryAuthorizationAndDriftRecovery(t *testing.T) {
 	if len(views) != 1 || views[0].Discovery != nil {
 		t.Fatal("metadata leaked into query-only database catalog")
 	}
+	if check := views[0].LastCheck; check == nil || check.At.IsZero() || check.Failed {
+		t.Fatal("authorized reader did not receive the latest successful discovery check")
+	}
 	// Drift breaks strict policy coverage; table inspection still needs to work.
 	w, err := sql.Open("sqlite", f.st.Path())
 	must(t, err)

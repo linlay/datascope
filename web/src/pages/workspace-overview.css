@@ -1,0 +1,23 @@
+.ws-overview{max-width:1240px;margin:auto}
+.ws-banner{display:flex;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:clamp(24px,4vw,52px);border-radius:14px;background:linear-gradient(110deg,#173c49,#225758);color:white}
+.ws-banner h1{font-size:clamp(32px,4vw,52px);line-height:1.18;margin:7px 0 20px;letter-spacing:-.05em}
+.ws-banner small{color:#d5e9e4;font-weight:600}
+.ws-banner dl{display:flex;gap:clamp(16px,3vw,40px);margin:0;flex-wrap:wrap}
+.ws-banner dl div{display:flex;flex-direction:column-reverse;border-left:1px solid #749897;padding-left:14px}
+.ws-banner dd{font-size:clamp(30px,4vw,52px);line-height:1.15;font-variant-numeric:tabular-nums;margin:0}
+.ws-banner dt{color:#d5e9e4;font-size:13px}
+.ws-assets{margin-top:20px;padding:clamp(16px,2.5vw,32px);border:1px solid var(--border);background:var(--bg-base);border-radius:12px}
+.ws-assets header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.ws-assets h2{font-size:24px;margin:0}.ws-assets time{display:block;color:var(--muted);font-size:12px}
+.ws-tour{height:100%;overflow:auto;overscroll-behavior:contain;background:#12373d;color:#effaf5}
+.ws-tour-stage{position:sticky;top:0;min-height:100%;background:linear-gradient(130deg,#194b4e,#112d35);padding:clamp(18px,4vw,40px);display:flex;flex-direction:column;justify-content:center;gap:14px}
+.ws-tour-header,.ws-tour-stage nav{display:flex;gap:8px;flex-wrap:wrap}.ws-tour-header{justify-content:space-between;color:#c3dbd5}
+.ws-tour-stage nav .ant-btn{background:transparent;color:#deede5;border-color:#718d87}
+.ws-tour-stage nav .ant-btn[aria-current]{background:#cbeba1;color:#183e37;border-color:#cbeba1}
+.ws-tour-stage h2{font-size:clamp(25px,3vw,38px);letter-spacing:-.035em;line-height:1.2;margin:6px 0 0}
+.ws-tour-stage p{margin:0;color:#deede5;min-height:4.5em}
+.ws-tour-stage svg{width:100%;height:clamp(120px,32vh,300px);background:#11343a;border-radius:10px}
+.ws-tour-stage text{fill:#ebf8f2;font:16px sans-serif}.ws-tour-progress{height:3px;background:#476963}
+.ws-tour-progress i{display:block;background:#cbed94;height:100%;transform-origin:left}.ws-tour-stage small{color:#cbdfd7}
+.ws-tour-travel{height:180%}
+@media(max-height:540px){.ws-tour-stage{gap:4px;padding:10px}.ws-tour-stage p{min-height:0}.ws-tour-stage svg{height:23vh}}

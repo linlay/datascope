@@ -328,6 +328,7 @@ func (s *Store) ResetPassword(ctx context.Context, id int64, password string) er
 }
 
 type SessionCredentials struct {
+	ExpiresAt   int64  `json:"-"`
 	AccessToken string `json:"-"`
 	IDToken     string `json:"-"`
 }
@@ -405,6 +406,7 @@ func (s *Store) SessionIdentity(ctx context.Context, token, resource string) (Us
 	if e != nil || !u.Active || u.AuthVersion != r.Version {
 		return User{}, SessionCredentials{}, ErrDenied
 	}
+	r.credentials.ExpiresAt = r.Expires
 	return u, r.credentials, nil
 }
 func (s *Store) Logout(ctx context.Context, token string) error {

@@ -53,7 +53,7 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
   };
   const logout = () => {
     void platformRequest('/api/auth/logout', { method: 'POST', body: '{}' })
-      .then(() => setUser(undefined))
+      .then(() => { window.history.replaceState(window.history.state, '', '#/'); setUser(undefined); })
       .catch(e => setError(e.message));
   };
   if (loading) return <div style={{ padding: 80, textAlign: 'center' }}><Spin tip={t('正在检查登录状态')} /></div>;

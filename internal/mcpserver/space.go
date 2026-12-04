@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -46,11 +47,21 @@ func spaceToolAllowed(a management.BusinessAccount, d *catalog.Database, tool st
 	return slices.Contains(d.Tools, tool) && slices.Contains(a.Permissions, permission)
 }
 
-// A configured space has exactly one authentication path. A legacy profile
-// URL cannot bypass the space policy, even with a formerly valid credential.
+// The member endpoint always authenticates an individual. Other subpaths are invalid.
 func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Catalog, opts Options, rest, base string) {
-	org, _, profile := strings.Cut(rest, "/")
-	if profile || org == "" {
+	org, suffix, subpath := strings.Cut(rest, "/")
+	profile, id, bound := strings.Cut(suffix, "/")
+	var memberID int64
+	if bound {
+		parsed, err := strconv.ParseInt(id, 10, 64)
+		if err != nil || parsed <= 0 || strconv.FormatInt(parsed, 10) != id {
+			http.NotFound(w, r)
+			return
+		}
+		memberID = parsed
+	}
+	oauthMember := profile == "oauth-member" && bound
+	if (subpath && profile != "member" && !oauthMember) || org == "" {
 		http.NotFound(w, r)
 		return
 	}
@@ -66,10 +77,19 @@ func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Cat
 
 	w.Header().Set("Cache-Control", "private, no-store")
 	resource := strings.TrimRight(base, "/") + "/spaces/" + org
+	if subpath {
+		auth := p.MemberAuthentication()
+		p = &auth
+		resource += "/" + suffix
+		if oauthMember && auth.Mode != "OAUTH" || !oauthMember && bound && auth.Mode != "ACCOUNT" {
+			http.NotFound(w, r)
+			return
+		}
+	}
 	u, _ := url.Parse(resource)
 	metadata := u.Scheme + "://" + u.Host + "/.well-known/oauth-protected-resource" + u.Path
 	if strings.HasPrefix(r.URL.Path, "/.well-known/") {
-		if p.Mode != "OAUTH" {
+		if oauthMember || p.Mode != "OAUTH" {
 			http.NotFound(w, r)
 			return
 		}
@@ -85,9 +105,16 @@ func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Cat
 	if p.Mode == "TOKEN" && p.HeaderName != "" {
 		token = r.Header.Get(p.HeaderName)
 	}
-	accounts, err := c.Management.SpaceConnectorGrants(r.Context(), org, *p, token)
+	var accounts []management.BusinessAccount
+	if oauthMember {
+		accounts, err = c.Management.ChatOAuthGrants(r.Context(), org, *p, memberID, token)
+	} else if bound {
+		accounts, err = c.Management.MemberTokenGrants(r.Context(), org, token, memberID)
+	} else {
+		accounts, err = c.Management.SpaceConnectorGrants(r.Context(), org, *p, token)
+	}
 	if errors.Is(err, management.ErrDenied) {
-		if p.Mode == "OAUTH" {
+		if p.Mode == "OAUTH" && !oauthMember {
 			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+metadata+`"`)
 		} else {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="DataScope"`)

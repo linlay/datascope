@@ -1,7 +1,7 @@
 import { sha256 } from 'js-sha256';
 import type { buildConnectorZip } from './connectorZip';
 
-export type Archive = ReturnType<typeof buildConnectorZip>;
+export type Archive = ReturnType<typeof buildConnectorZip> & { memberSpace?: string; refreshMemberAuth?: boolean };
 type Operation = { operationId: string; kind: string; state: string; error?: { message: string } };
 type Session = { authSessionId: string; state: string; error?: {message: string}; nextAction: {
   type: string; url?: string; schema?: {fields: {key: string; label: string; required: boolean}[]};
@@ -38,7 +38,7 @@ export function packageDigest(files: Archive['files']) {
   return hash.hex();
 }
 
-export async function prepareChat(base: string, build: () => Archive, signal: AbortSignal, ask: Ask, progress: (s: string) => void) {
+export async function prepareChat(base: string, build: () => Archive | Promise<Archive>, signal: AbortSignal, ask: Ask, progress: (s: string) => void) {
   async function request<T>(path: string, method = 'GET', data?: object) {
     signal.throwIfAborted();
     const headers: Record<string,string> = {'X-DataScope-Client':'xiaojun'};
@@ -66,7 +66,7 @@ export async function prepareChat(base: string, build: () => Archive, signal: Ab
   }
   progress('正在检查连接器');
   const {chatURL} = await request<{chatURL:string}>('config');
-  const pkg = build(), path = 'connectors/' + encodeURIComponent(pkg.id);
+  const pkg = await build(), path = 'connectors/' + encodeURIComponent(pkg.id);
   let detail: Detail | undefined;
   try { detail = await request<Detail>(path) }
   catch (e) {
@@ -93,14 +93,21 @@ export async function prepareChat(base: string, build: () => Archive, signal: Ab
     if (!matches(detail)) throw new Error('安装结果与当前连接器不一致，请重试');
   }
   if (!detail) throw new Error('无法读取连接器');
-  if (!['not_required','self_managed','configured','verified'].includes(detail.authState)) {
+  if (pkg.refreshMemberAuth || !['not_required','self_managed','configured','verified'].includes(detail.authState)) {
     progress('正在授权连接器');
-    let session = detail.authSessions[0];
+    let session = detail.authSessions.find(item => ['queued','running','waiting_user'].includes(item.state));
     if (!session) session = await request<Session>(path + '/auth-sessions','POST',{serverKey:'main'});
     const authPath = 'connector-auth-sessions/' + encodeURIComponent(session.authSessionId);
     let opened = false;
     try {
       await poll(authPath, session, async s => {
+        if (pkg.memberSpace && ['form','open_url'].includes(s.nextAction.type)) {
+          const fields = s.nextAction.schema?.fields;
+          if (detail?.installation?.digest !== digest || s.nextAction.type !== 'form' ||
+              fields?.length !== 1 || fields[0].key !== 'BUSINESS_TOKEN')
+            throw new Error('连接器包校验失败');
+          return request<Session>(authPath + '/member-credentials','POST',{organization_id:pkg.memberSpace});
+        }
         if (s.nextAction.type === 'form') {
           const values = await ask(s.nextAction);
           return request<Session>(authPath + '/credentials','POST',{values});

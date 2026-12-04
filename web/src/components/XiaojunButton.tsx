@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Form, Input, Modal } from 'antd';
-import { appURL } from '../api';
-import { prepareChat, type Archive, type Ask } from '../xiaojun';
+import { ArrowRightOutlined, RobotOutlined } from '@ant-design/icons';
+import { Button, Form, Input, Modal } from 'antd';
+import { buildConnectorZip, type ConnectorOption } from '../connectorZip';
+import { appURL, managementCall } from '../api';
+import { prepareChat, type Ask } from '../xiaojun';
 import { useI18n } from '../ui/preferences';
 
 type Prompt = {
@@ -10,7 +12,7 @@ type Prompt = {
   cancel: () => void;
 };
 
-export function XiaojunButton({buildPackage}: {buildPackage: () => Archive}) {
+export function XiaojunButton({org}: {org: {id: string; name: string}}) {
   const t = useI18n();
   const running = useRef<AbortController>();
   const pending = useRef<Prompt>();
@@ -38,6 +40,11 @@ export function XiaojunButton({buildPackage}: {buildPackage: () => Archive}) {
       if (!controller.signal.aborted) setPrompt(undefined);
     });
     try {
+      const buildPackage = async () => {
+        const settings = await managementCall<ConnectorOption & {mcp_endpoint:string; auto_authorize_space?:string; session_auth?:string}>('space_chat_connector', {organization_id:org.id});
+        controller.signal.throwIfAborted();
+        return {...buildConnectorZip(org, new URL(settings.mcp_endpoint, window.location.origin), settings), memberSpace:settings.auto_authorize_space, refreshMemberAuth:settings.session_auth === 'oauth'};
+      };
       const url = await prepareChat(appURL('/api/xiaojun/'), buildPackage, controller.signal, ask, setStatus);
       if (!controller.signal.aborted) window.location.assign(url);
     } catch (e) {
@@ -50,8 +57,8 @@ export function XiaojunButton({buildPackage}: {buildPackage: () => Archive}) {
   }
 
   return <>
-    <Button type="primary" loading={!!status} onClick={() => void launch()}>{t(status || '去小君AI问')}</Button>
-    {error && <Alert type="error" title={error} />}
+    <Button className="xiaojun-launch" type="primary" icon={<RobotOutlined/>} loading={!!status} onClick={() => void launch()}>{t(status || '去小君AI问')}{!status && <ArrowRightOutlined/>}</Button>
+    <Modal open={!!error} title={t('去小君AI问')} footer={null} onCancel={()=>setError('')}><p role="alert">{error}</p></Modal>
     <Modal open={!!prompt} title={t('授权空间连接器')} onCancel={() => prompt?.cancel()}
       okText={t('提交')} onOk={() => form.submit()} footer={prompt?.action.type === 'open_url' ? null : undefined}>
       {prompt?.action.type === 'open_url'

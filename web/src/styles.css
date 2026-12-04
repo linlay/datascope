@@ -188,19 +188,17 @@ details > summary {
 .card-active {
   outline: 2px solid #1677ff;
 }
-.sql-workbench-scroll { overflow-x: auto; }
+.sql-workbench-scroll { container-type: inline-size; }
 .sql-workbench-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: auto auto;
   grid-auto-flow: column;
-  min-width: 1040px;
   gap: 12px;
   align-items: start;
 }
 .sql-pane { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span 2; gap: 12px; }
 .sql-pane > .ant-card { min-width: 0; }
-/* Keep each toolbar on one line; the workbench scrolls on narrow screens. */
 .sql-pane > .ant-card > .ant-card-head { min-height: 38px; padding: 0 10px; font-size: 14px; overflow-x: auto; }
 .sql-pane > .ant-card > .ant-card-head .ant-card-head-wrapper { flex-wrap: nowrap; gap: 8px; min-height: 38px; }
 .sql-pane > .ant-card > .ant-card-head .ant-card-head-title,
@@ -225,6 +223,13 @@ details > summary {
 .sql-result-summary .ant-typography { font-size: 12px; }
 .sql-editor { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 1.7; }
 .sql-preview { min-height: 240px; }
+@container (max-width: 1039px) {
+  .sql-workbench-grid { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
+  .sql-pane { grid-row: auto; grid-template-rows: auto auto; }
+  .sql-pane > .ant-card > .ant-card-head .ant-card-head-wrapper,
+  .sql-source-title, .sql-context { flex-wrap: wrap; }
+  .sql-source-title { min-width: 0; }
+}
 .sql-preview > .ant-empty { padding-top: 40px; }
 .sql-diff { max-height: 240px; overflow: auto; border: 0; border-radius: 6px; background: var(--code-bg); font-size: 12px; }
 .sql-diff-heading { padding: 8px 12px; color: var(--muted); border-bottom: 0; }
@@ -275,7 +280,7 @@ details > summary {
 .mcp-capability-section {display:flex;flex-direction:column;gap:12px;width:100%;}
 .mcp-tool-options {display:flex;flex-direction:column;gap:10px;width:100%;}
 .mcp-tool-option {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;}
-.mcp-tool-option > .ant-checkbox-wrapper {margin-inline-start:0;flex-shrink:0;}
+.mcp-tool-option > .ant-checkbox-wrapper {margin-inline-start:0;max-width:100%;white-space:normal;}
 .mcp-capability-description {flex:1 1 260px;}
 .mcp-current-address {display:flex;flex-wrap:wrap;gap:4px;}
 .mcp-current-address .mono {overflow-wrap:anywhere;}
@@ -694,7 +699,7 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
  .configuration-content .action-workspace,.configuration-content .knowledge-workspace,.configuration-split-row.ant-row { grid-template-columns:minmax(0,1fr); height:auto; }
  .configuration-content .action-workspace > .ant-card,.configuration-content .knowledge-workspace > .ant-card,.configuration-split-row > .ant-col > .ant-card { height:auto; min-height:240px; overflow:visible; }
  .configuration-content .action-list,.configuration-content .knowledge-list { max-height:240px; flex:auto; }
- .configuration-page { height:auto; }
+ .configuration-page { height:auto; min-height:min-content; }
  .database-basic-fields,.action-fields-grid,.knowledge-fields-grid,.auth-connection-fields { grid-template-columns:minmax(0,1fr); }
  .database-inline-field { grid-template-columns:minmax(0,1fr); gap:4px; }
  .query-form.ant-form .ant-row { flex-direction:column; }
@@ -734,8 +739,10 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
 .personal-file-toolbar {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px}
 .personal-file-toolbar h2 {margin:0}
 .personal-spacer {flex:1}
-.personal-file-list {width:min(1100px,100%);margin:30px auto;padding:0 16px}
-.personal-sheet-host {width:100%;border:0;height:calc(100dvh - 120px);min-height:360px}
+.personal-file-list {width:100%;box-sizing:border-box;margin:clamp(12px,2vw,30px) auto;padding:0 16px}
+.personal-files:has(> .personal-sheet-host) {height:100dvh;overflow:auto}
+.personal-files > .personal-sheet-host {flex:1 0 12rem;min-height:0}
+.personal-sheet-host {width:100%;border:0}
 .workbook-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin-bottom:8px;min-width:0}
 .workbook-picker {width:clamp(180px,22vw,280px);max-width:100%}
 .workbook-table-summary {display:flex;align-items:center;gap:8px;min-width:100px;flex:1 1 100px;font-size:12px;color:var(--muted)}
@@ -776,4 +783,52 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
  .workbook-drop-heading {align-items:flex-start;flex-direction:column;gap:4px}
  .workbook-drop-panel {padding:12px}
  .workbook-drop-target {padding:12px}
+}
+
+.app-shell .workspace-sidebar .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.workspace-navigation { flex: 1; min-height: 0; overflow: auto; }
+.workspace-footer {
+  flex: none;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+.workspace-footer .ant-btn { min-width: 0; justify-content: flex-start; }
+.workspace-footer .account-name { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+.ant-layout-sider-collapsed .workspace-footer .ant-btn { width: 100%; justify-content: center; }
+
+.app-header .xiaojun-launch.ant-btn {
+  flex: none;
+  margin-inline-start: auto;
+  height: 36px;
+  padding-inline: 8px 14px;
+  gap: 9px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 20px;
+  color: white;
+  background: linear-gradient(115deg, #164e79, #155d83 56%, #08696d);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), 0 2px 6px rgb(14 75 95 / 20%);
+}
+.app-header .xiaojun-launch.ant-btn:hover {
+  color: white;
+  background: linear-gradient(115deg, #205e92, #087c80);
+}
+.xiaojun-launch .ant-btn-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 17%);
+}
+.app-header.ant-layout-header { flex-wrap: nowrap; }
+.app-header > .workspace-selectors.ant-space { flex: 1; width: auto; }
+@media (max-width: 700px) {
+  .app-header > .workspace-selectors.ant-space { flex-wrap: nowrap; overflow-x: auto; }
+  .workspace-selectors > .ant-space-item { flex: none; }
 }

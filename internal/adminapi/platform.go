@@ -149,7 +149,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		ctx = guard.WithUser(audit.With(ctx, meta), u)
 		r = r.WithContext(ctx)
 		if strings.HasPrefix(r.URL.Path, xiaojunPrefix) {
-			xiaojun(w, r, credentials.IDToken, m, u.SystemAdmin)
+			xiaojun(w, r, credentials, m, u.SystemAdmin)
 			return
 		}
 		if r.URL.Path == personalFilesPath || strings.HasPrefix(r.URL.Path, personalFilesPath+"/") {
@@ -324,6 +324,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			writeJSON(w, 200, out)
 			return
 		}
+		if strings.HasPrefix(rest, "bi/") { biHandler(app,w,r,id,strings.TrimPrefix(rest,"bi/")); return }
 		if rest == "workbooks" || strings.HasPrefix(rest, "workbooks/") {
 			handleSourceWorkbooks(w, r, m, id, strings.TrimPrefix(rest, "workbooks"))
 			return

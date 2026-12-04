@@ -52,5 +52,5 @@ export function ViewFrame({ html, data, onCall, style }: { html: string; data?: 
   window.addEventListener('message', receive);
   return () => window.removeEventListener('message', receive);
  }, [channel]);
- return <iframe ref={frame} title="HTML 视图预览" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={document} onLoad={initialize} style={{ width: '100%', minHeight: 740, border: '1px solid var(--border-color, #dce5e1)', borderRadius: 12, background: '#f4f7f6', ...style }} />;
+ return <iframe ref={frame} title="HTML 视图预览" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={document} onLoad={initialize} style={{ width: '100%', height: '72dvh', boxSizing: 'border-box', border: '1px solid var(--border-color, #dce5e1)', borderRadius: 12, background: '#f4f7f6', ...style }} />;
 }

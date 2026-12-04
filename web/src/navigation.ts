@@ -1,11 +1,14 @@
 import { createContext, useContext, useEffect } from 'react';
 import { Modal } from 'antd';
 
-export type WorkspacePage = 'space-settings' | 'data-runs' | 'sources' | 'database' | 'ddl' | 'tables' | 'actions' | 'views' | 'knowledge' | 'knowledge-workbench' | 'action-workbench' | 'view-workbench' | 'sql-workbench' | 'table' | 'mcp' | 'audit';
+export type WorkspacePage = 'overview' | 'bi-edit' | 'bi-read' | 'space-settings' | 'data-runs' | 'sources' | 'database' | 'ddl' | 'tables' | 'actions' | 'views' | 'knowledge' | 'knowledge-workbench' | 'action-workbench' | 'view-workbench' | 'sql-workbench' | 'table' | 'mcp' | 'audit';
 export type Page = WorkspacePage | 'files' | 'platform' | 'platform-audit';
 export interface Route { page: Page; selection?: string; params: URLSearchParams }
 // Public paths describe the page's purpose; internal page keys remain stable.
 const pagePaths: Record<Page, string> = {
+ overview: 'workspace',
+ 'bi-edit': 'bi-editor',
+ 'bi-read': 'bi-reader',
  'space-settings': 'space-settings',
  files: 'files',
  platform: 'platform',
@@ -35,7 +38,7 @@ export function readRoute(hash = window.location.hash): Route {
  const params = new URLSearchParams(separator < 0 ? '' : hash.slice(separator + 1));
  const [rawPage, rawSelection] = path.split('/');
  let page = pages.find(page => pagePaths[page] === rawPage)
-  ?? (pages.includes(rawPage as Page) ? rawPage as Page : Object.prototype.hasOwnProperty.call(aliases, rawPage) ? aliases[rawPage] : 'database');
+  ?? (pages.includes(rawPage as Page) ? rawPage as Page : Object.prototype.hasOwnProperty.call(aliases, rawPage) ? aliases[rawPage] : 'overview');
  if (page === 'database' && params.get('tab') === 'audit') { page = 'audit'; params.delete('tab'); }
  let selection: string | undefined;
  try { selection = rawSelection ? decodeURIComponent(rawSelection) : undefined; } catch { /* An invalid bookmark falls back to the page's default selection. */ }

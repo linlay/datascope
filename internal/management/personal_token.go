@@ -35,7 +35,7 @@ func (s *Store) IssueDirectoryToken(ctx context.Context, org string, u User, nam
 	if err != nil {
 		return "", err
 	}
-	if cfg.Mode != "ACCOUNT" {
+	if cfg.MemberAuthentication().Mode != "ACCOUNT" {
 		return "", fmt.Errorf("此空间当前不接受个人 Token")
 	}
 	token := directoryPrefix + rand.Text()
@@ -65,7 +65,7 @@ func (s *Store) DefaultPersonalToken(ctx context.Context, org string, u User) (s
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS(
     SELECT 1 FROM ORGANIZATION O JOIN PLATFORM_USER U ON U.ID_=? AND U.ACTIVE_=1 AND U.AUTH_VERSION_=?
     LEFT JOIN SPACE_ONEID S ON S.ORG_=O.ID_
-    WHERE O.ID_=? AND COALESCE(json_extract(S.PROVIDER_, '$.mode'),'ACCOUNT')='ACCOUNT'
+    WHERE O.ID_=? AND COALESCE(json_extract(S.PROVIDER_, '$.mode'),'ACCOUNT') IN ('ACCOUNT','TOKEN','NONE')
       AND (O.OWNER_=U.ID_ OR EXISTS(SELECT 1 FROM ORG_MEMBER M WHERE M.ORG_=O.ID_ AND M.USER_=U.ID_)))`, u.ID, u.AuthVersion, org).Scan(&allowed)
 		if err != nil {
 			return err
@@ -119,6 +119,11 @@ func (s *Store) DefaultPersonalToken(ctx context.Context, org string, u User) (s
 }
 
 func (s *Store) DirectoryTokenGrants(ctx context.Context, org, token string) ([]BusinessAccount, error) {
+	return s.MemberTokenGrants(ctx, org, token, 0)
+}
+
+// MemberTokenGrants optionally binds a connector to one platform user.
+func (s *Store) MemberTokenGrants(ctx context.Context, org, token string, memberID int64) ([]BusinessAccount, error) {
 	u, err := scanUser(s.DB.QueryRowContext(ctx, selectUser+` WHERE u.ACTIVE_=1 AND EXISTS(SELECT 1 FROM DIRECTORY_TOKEN T WHERE T.USER_=u.ID_ AND T.VERSION_=u.AUTH_VERSION_ AND T.ORG_=? AND T.HASH_=? AND (T.EXPIRES_=0 OR T.EXPIRES_>unixepoch()))`, org, tokenHash(token)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrDenied
@@ -126,7 +131,7 @@ func (s *Store) DirectoryTokenGrants(ctx context.Context, org, token string) ([]
 	if err != nil {
 		return nil, err
 	}
-	if !s.Member(ctx, org, u.ID) {
+	if (memberID != 0 && memberID != u.ID) || !s.Member(ctx, org, u.ID) {
 		return nil, ErrDenied
 	}
 	a := BusinessAccount{ID: externalID("space-directory:"+org, fmt.Sprint(u.ID)), Username: u.Username, Name: u.Name, Active: true, AuthVersion: u.AuthVersion, AuthSpace: org}

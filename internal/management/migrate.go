@@ -15,6 +15,9 @@ func (s *Store) initSources() error {
 	if _, e := s.DB.Exec(`CREATE TABLE IF NOT EXISTS OAUTH_CLIENT(ID_ TEXT PRIMARY KEY,DATA_ TEXT NOT NULL);CREATE TABLE IF NOT EXISTS SOURCE_REGISTRY(DATABASE_ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,MCP_PATH_ TEXT NOT NULL UNIQUE,STATE_ TEXT NOT NULL DEFAULT 'ACTIVE');`); e != nil {
 		return e
 	}
+	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS bi_page(source TEXT PRIMARY KEY REFERENCES SOURCE_REGISTRY(DATABASE_ID_) ON DELETE CASCADE,revision INTEGER NOT NULL,version INTEGER NOT NULL,draft TEXT NOT NULL,published TEXT NOT NULL,previous TEXT NOT NULL)`); err != nil {
+		return err
+	}
 	var n int
 	if e := s.DB.QueryRow("SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='CONFIG_RECORD'").Scan(&n); e != nil {
 		return e
