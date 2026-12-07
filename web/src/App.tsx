@@ -1,3 +1,4 @@
+import { AuditAccess, WorkbookFreshness } from './components/QueryStatus';
 import { useAutoHideScrollbars } from './autoHideScrollbars';
 import { capabilityEnabled } from './components/CapabilitySwitch';
 import { DatabaseDocumentation } from './components/DatabaseDocumentation';
@@ -199,6 +200,8 @@ function Workspace({route}:{route:Route & {page:Page}}) {
          </div>
         </Layout.Sider>
         <Layout.Content className={`app-content${['tables', 'actions', 'knowledge', 'views', 'sources'].includes(activePage || '') ? ' configuration-content' : ''}`} key={activePage==='space-settings'?'space-settings':activePage==='audit'?'audit':dbID}>
+ <AuditAccess.Provider value={!!current && can('audit.read')}>
+ {current?.workbook && can('query') && ['bi-read','bi-edit','sql-workbench'].includes(activePage || '') && <WorkbookFreshness key={current.id} database={current.id} canInspect={can('raw_query')}/>}
  {activePage==='overview'&&loaded&&<Suspense fallback={<Spin/>}><WorkspaceOverview openChat={org ? ()=>chatButton.current?.click() : undefined} key={orgID} space={org ? t(org.name) : ''} assets={items} userID={user.id} admin={user.system_admin} refresh={refresh}/></Suspense>}
  {activePage==='space-settings'&&org&&<SpaceSettings key={org.id} org={org} initialSource={route.selection==='permissions'?current?.id:undefined} permissionsTab={route.selection==='permissions'} onSectionChange={permissions=>navigate('space-settings',permissions?'permissions':undefined,{organization:org.id,database:dbID})} reload={loadOrganization}/>}
  {activePage==='database'&&<DatabaseSettings key={current?.id} db={current} onPermissions={org&&(org.owner_id===user.id||user.system_admin)?()=>navigate('space-settings','permissions',{organization:org.id,database:current?.id}):undefined} onSaved={()=>void refresh()} onRemoved={id=>{
@@ -213,7 +216,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  {activePage==='data-runs'&&current&&<Suspense fallback={<Spin/>}><DataRunHistory key={current.id} db={current}/></Suspense>}
  {activePage==='ddl'&&current&&<Suspense fallback={<Spin/>}><DDLManagement db={current} onSaved={()=>void refresh()}/></Suspense>}
  {activePage==='audit'&&<AuditPage databases={items}/>}
- {(activePage==='bi-edit'||activePage==='bi-read')&&current&&<Suspense fallback={<Spin/>}><BI key={current.id+activePage} db={current.id} editor={activePage==='bi-edit'} canConfigure={canOpen('tables')} canRead={canOpen('bi-read')}/></Suspense>}
+ {(activePage==='bi-edit'||activePage==='bi-read')&&current&&<Suspense fallback={<Spin/>}><BI board={route.selection} key={current.id+activePage} db={current.id} editor={activePage==='bi-edit'} canConfigure={canOpen('tables')} canRead={canOpen('bi-read')}/></Suspense>}
  {activePage==='views'&&current&&<Suspense fallback={<Spin/>}><ViewManagement db={current} onSaved={()=>void refresh()}/></Suspense>}
  {activePage==='view-workbench'&&current&&<Suspense fallback={<Spin/>}><ViewWorkbench db={current} onSaved={()=>void refresh()}/></Suspense>}
  {activePage==='knowledge'&&current&&<Suspense fallback={<Spin/>}><KnowledgePage db={current} onSaved={()=>void refresh()}/></Suspense>}
@@ -231,7 +234,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
           {activePage === 'actions' && current && <Actions db={current} onSaved={()=>void refresh()}/> }
           {activePage === 'tables' && <QueryConfiguration key={dbID} id={dbID} onSaved={()=>{void refresh();}} />}
           {activePage === 'mcp' && <McpManagement id={dbID} onSaved={()=>{void refresh();}} />}
-        </Layout.Content>
+        </AuditAccess.Provider></Layout.Content>
         </Layout>
       </Layout>
       <Modal title={t('新增空间')} open={creatingSpace} confirmLoading={savingSpace} okText={t('新增空间')}

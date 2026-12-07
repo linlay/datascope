@@ -48,22 +48,24 @@ type Task struct {
 	LastRun     *Run           `json:"last_run,omitempty"`
 }
 type Run struct {
-	Script     string         `json:"script,omitempty"`
-	ID         string         `json:"id"`
-	TaskID     string         `json:"task_id"`
-	TaskName   string         `json:"task_name"`
-	Revision   int            `json:"revision"`
-	Actor      int64          `json:"actor"`
-	Trigger    string         `json:"trigger"`
-	Status     string         `json:"status"`
-	Started    time.Time      `json:"started"`
-	Finished   *time.Time     `json:"finished,omitempty"`
-	Read       int            `json:"read"`
-	Written    int64          `json:"written"`
-	Logs       []string       `json:"logs"`
-	Error      string         `json:"error,omitempty"`
-	Parameters map[string]any `json:"parameters"`
-	Checkpoint map[string]any `json:"checkpoint"`
+	StartCheckpoint     map[string]any `json:"start_checkpoint"`
+	AttemptedCheckpoint map[string]any `json:"attempted_checkpoint,omitempty"`
+	Script              string         `json:"script,omitempty"`
+	ID                  string         `json:"id"`
+	TaskID              string         `json:"task_id"`
+	TaskName            string         `json:"task_name"`
+	Revision            int            `json:"revision"`
+	Actor               int64          `json:"actor"`
+	Trigger             string         `json:"trigger"`
+	Status              string         `json:"status"`
+	Started             time.Time      `json:"started"`
+	Finished            *time.Time     `json:"finished,omitempty"`
+	Read                int            `json:"read"`
+	Written             int64          `json:"written"`
+	Logs                []string       `json:"logs"`
+	Error               string         `json:"error,omitempty"`
+	Parameters          map[string]any `json:"parameters"`
+	Checkpoint          map[string]any `json:"checkpoint"`
 }
 type Overview struct {
 	Connections []Connection `json:"connections"`

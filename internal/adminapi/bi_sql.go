@@ -29,7 +29,13 @@ func (v biSQLVisitor) Visit(n sql.Node) (sql.Visitor, sql.Node, error) {
 }
 func (v biSQLVisitor) VisitEnd(n sql.Node) (sql.Node, error) { return n, nil }
 
+type biQueryOrigin struct {
+	Board   string `json:"board"`
+	Version int    `json:"version"`
+	Widget  int    `json:"widget"`
+}
 type biSQLCard struct {
+	Origin *biQueryOrigin    `json:"origin,omitempty"`
 	Text   string            `json:"text,omitempty"`
 	Value  string            `json:"value,omitempty"`
 	Label  string            `json:"label,omitempty"`

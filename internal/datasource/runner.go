@@ -80,7 +80,7 @@ func (m *Manager) Start(ctx context.Context, owner, id string, actor int64, tria
 	if scheduled {
 		trigger = "schedule"
 	}
-	run := Run{ID: audit.ID(), TaskID: id, TaskName: task.Name, Revision: task.Revision, Actor: actor, Trigger: trigger, Status: "running", Started: time.Now().UTC(), Logs: []string{}, Parameters: parameters, Checkpoint: task.Checkpoint}
+	run := Run{ID: audit.ID(), TaskID: id, TaskName: task.Name, Revision: task.Revision, Actor: actor, Trigger: trigger, Status: "running", Started: time.Now().UTC(), Logs: []string{}, Parameters: parameters, StartCheckpoint: task.Checkpoint, Checkpoint: task.Checkpoint}
 	state, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		release()
@@ -404,6 +404,7 @@ func (m *Manager) execute(ctx context.Context, state *sql.DB, owner string, task
 				fail(errors.New("进度须为 JSON 对象"))
 			}
 			checkpoint = next
+			run.AttemptedCheckpoint = next
 		},
 	}
 	// JSON-backed arguments avoid exposing writable Go maps or host object types.

@@ -1,5 +1,6 @@
+import { RequestTrace } from './QueryStatus';
 import { Alert, Space, Tag, Typography } from 'antd';
-import { managementCall } from '../api';
+import { ApiError, managementCall } from '../api';
 import { useI18n } from '../ui/preferences';
 
 export interface Invocation<T> {
@@ -7,6 +8,8 @@ export interface Invocation<T> {
  elapsedMS: number;
  data?: T;
  error?: string;
+ database?:string;
+ requestID?:string;
 }
 
 // These calls simulate business tool workflows using platform authorization.
@@ -16,7 +19,7 @@ export async function invoke<T>(databaseID: string, operation: string, args: Rec
   const data = await managementCall<T>(operation, { database_id: databaseID, ...args });
   return { arguments: args, data, elapsedMS: Math.round(performance.now() - start) };
  } catch (error) {
-  return { arguments: args, error: (error as Error).message, elapsedMS: Math.round(performance.now() - start) };
+  return { arguments: args, database:databaseID, requestID:error instanceof ApiError?error.requestID:undefined, error: (error as Error).message, elapsedMS: Math.round(performance.now() - start) };
  }
 }
 
@@ -39,6 +42,6 @@ export function CallDetails({ invocation, failed = false }: { invocation: Invoca
    <Typography.Text type="secondary">{invocation.elapsedMS} ms</Typography.Text>
   </Space>
   <JsonData value={invocation.arguments} />
-  {invocation.error && <Alert type="error" showIcon title={invocation.error} />}
+  {invocation.error && <Alert type="error" showIcon title={invocation.error} description={invocation.database && <RequestTrace database={invocation.database} id={invocation.requestID}/>} />}
  </div>;
 }

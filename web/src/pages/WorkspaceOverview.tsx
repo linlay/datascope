@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Empty, Input, Select, Space, Table, Tag } from 'antd';
 import { BookOutlined, ReloadOutlined } from '@ant-design/icons';
-import type { Database } from '../api';
+import { managementCall, platformRequest, type KnowledgeSearch, type Database } from '../api';
 import { DatabaseIcon } from '../components/DatabaseIcon';
 import { navigate, type WorkspacePage } from '../navigation';
 import { usePreferences } from '../ui/preferences';
@@ -9,6 +9,8 @@ import WorkspaceTour from './WorkspaceTour';
 import './workspace-overview.css';
 
 type Props={openChat?:()=>void; space:string; assets:Database[]; userID:number; admin:boolean; refresh:()=>Promise<void>};
+type Content={page:WorkspacePage;source:string;id:string;title:string;kind:string};
+const contentKey=(item:Content)=>JSON.stringify([item.source,item.page,item.id]);
 function status(db:Database){return !db.last_check?'尚未检查':db.last_check.failed?'检查失败':'检查成功';}
 
 export default function WorkspaceOverview({openChat,space,assets,userID,admin,refresh}:Props){
@@ -21,6 +23,51 @@ export default function WorkspaceOverview({openChat,space,assets,userID,admin,re
   .sort((a,b)=>Number(!!b.last_check?.failed)-Number(!!a.last_check?.failed)||a.name.localeCompare(b.name,language));
  const go=(page:WorkspacePage,d:Database)=>navigate(page,undefined,{organization:d.organization_id,database:d.id});
  const can=(d:Database,p:string)=>admin||!!d.permissions?.includes(p);
+ const [browse,setBrowse]=useState(false),[content,setContent]=useState<Content[]>([]),[catalogError,setCatalogError]=useState(''),[loadingContent,setLoadingContent]=useState(false);
+ const [term,setTerm]=useState(''),[recentOnly,setRecentOnly]=useState(false);
+ const historyKey='datascope-content-'+userID+'-'+(assets[0]?.organization_id || space);
+ const [recent,setRecent]=useState<string[]>(()=>{
+  try {const keys=JSON.parse(localStorage.getItem(historyKey)||'[]');return Array.isArray(keys)?keys:[];}catch{return [];}
+ });
+ useEffect(()=>{
+  if(!browse)return;
+  const ac=new AbortController();
+  const load=async()=>{
+   setContent([]);setCatalogError('');setLoadingContent(true);
+   const found:Content[]=[],failed=new Set<string>();
+   for(const d of assets){
+    if(ac.signal.aborted)return;
+    const append=(page:WorkspacePage,id:string,title:string,kind:string)=>found.push({page,id,title,kind,source:d.id});
+    if(can(d,'config.read') && can(d,'view.write') && d.capabilities?.views)
+     d.views?.filter(v=>v.published).forEach(v=>append('view-workbench',v.id,v.name,'视图'));
+    if(can(d,'query') && d.capabilities?.bi)try {
+     const boards=await platformRequest<{id:string;title:string}[]>('/api/databases/'+encodeURIComponent(d.id)+'/bi/directory',{signal:ac.signal});
+     boards.forEach(b=>append('bi-read',b.id,b.title,'BI 看板'));
+    }catch{failed.add(d.name);}
+    if(can(d,'knowledge.read') && d.capabilities?.knowledge)try{
+     let cursor:string|undefined;const seen=new Set<string>();
+     do {
+      if(ac.signal.aborted)return;
+      const batch:KnowledgeSearch=await managementCall('search_knowledge',{database_id:d.id,keyword:'',cursor});
+      batch.items.forEach(k=>append('knowledge-workbench',k.id,k.name,'知识'));
+      cursor=batch.next_cursor;
+      if(cursor && seen.has(cursor))throw Error('重复游标');
+      if(cursor)seen.add(cursor);
+     }while(cursor);
+    }catch{failed.add(d.name);}
+   }
+   if(!ac.signal.aborted){setContent(found);setLoadingContent(false);setCatalogError([...failed].join('、'));}
+  };
+  void load();return ()=>ac.abort();
+ },[browse,assets,admin]);
+ const contentRows=content.filter(item=>(!recentOnly||recent.includes(contentKey(item))) && [item.title,item.kind,item.source].join(' ').toLowerCase().includes(term.trim().toLowerCase()));
+ if(recentOnly)contentRows.sort((a,b)=>recent.indexOf(contentKey(a))-recent.indexOf(contentKey(b)));
+ function openContent(item:Content){
+  const key=contentKey(item),next=[key,...recent.filter(k=>k!==key)].slice(0,30);
+  setRecent(next);try{localStorage.setItem(historyKey,JSON.stringify(next));}catch{}
+  navigate(item.page,item.id,{organization:assets.find(d=>d.id===item.source)?.organization_id,database:item.source,
+   ...(item.page==='view-workbench'?{mode:'business',published:'1'}:{})});
+ }
  function shortcut(d:Database){
   const choices:[boolean,WorkspacePage,string][]=[
    [!!d.workbook&&can(d,'raw_query'),'table','打开工作簿'],[can(d,'query'),'sql-workbench','查询数据'],
@@ -50,6 +97,15 @@ export default function WorkspaceOverview({openChat,space,assets,userID,admin,re
      {d.last_check?.failed&&can(d,'config.read')&&<Button size="small" type="link" onClick={()=>go('database',d)}>{t('排查连接')}</Button>}</div>},
     {title:'MCP',render:(_,d)=>t(d.mcp_enabled?'已启用':'未启用')},{title:t('操作'),render:(_,d)=>shortcut(d)}
    ]}/>
+  </section>
+  <section className="ws-assets"><header><h2>{t('已发布内容')}</h2><Button onClick={()=>setBrowse(v=>!v)}>{t(browse?'收起目录':'浏览目录')}</Button></header>
+   {browse && <><Space><Input allowClear placeholder={t('搜索看板、视图和知识')} value={term} onChange={e=>setTerm(e.target.value)}/>
+    <Button type={recentOnly?'primary':'default'} onClick={()=>setRecentOnly(v=>!v)}>{t('最近打开')}</Button></Space>
+    {catalogError && <p role="alert">{t('部分目录加载失败')} · {catalogError}</p>}
+    <Table<Content> loading={loadingContent} size="small" rowKey={contentKey} dataSource={contentRows} pagination={{pageSize:8,hideOnSinglePage:true}} columns={[
+     {title:t('名称'),render:(_,item)=><Button type="link" onClick={()=>openContent(item)}>{item.title}</Button>},
+     {title:t('类型'),render:(_,item)=>t(item.kind)},{title:t('数据源'),render:(_,item)=>assets.find(d=>d.id===item.source)?.name},
+    ]}/></>}
   </section>
   {tour&&<WorkspaceTour openChat={openChat} close={()=>setTour(false)}/>}
  </section>

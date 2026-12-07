@@ -1,3 +1,4 @@
+import { RequestTrace } from './QueryStatus';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Input, Modal, Select, Space, Typography } from 'antd';
 import { platformRequest, type ActionDescription, type ActionPreview, type Database, type ViewResource } from '../api';
@@ -31,10 +32,11 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
  useNavigationBlocker(false,t('请先核对上一请求的结果。新请求可能再次写入，不会自动重试上一请求。'),busy && attempted);
  const submitted = useRef(false);
  const active = useRef(true), pending = useRef(false);
- const post = <T,>(body: Record<string, unknown>, bearer = token) => platformRequest<T>(path, { method: 'POST', headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify(body) });
+ const trace=useRef('');
+ const post = <T,>(body: Record<string, unknown>, bearer = token) => platformRequest<T>(path, { method: 'POST', headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify(body) },id=>{trace.current=id;});
  const work = async (fn: () => Promise<void>) => {
   if (pending.current) return;
-  pending.current = true; setBusy(true); setError('');
+  pending.current = true; trace.current=''; setBusy(true); setError('');
   try { await fn(); } catch (e) { if (active.current) setError((e as Error).message); }
   finally { pending.current = false; if (active.current) setBusy(false); }
  };
@@ -89,6 +91,15 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
   const uri = resources.find(v => v.name === route.selection)?.uri || '';
   viewSequence.current++;setViewLoading(false);setViewURI(uri);setViewHTML('');setViewData(undefined);
  }, [viewWorkbench, route.selection, resources]);
+ const fromDirectory=viewWorkbench && route.params.get('published')==='1';
+ const directorySession=useRef<string>(),openedURI=useRef('');
+ useEffect(()=>{
+  if(!fromDirectory || !ready){directorySession.current=undefined;openedURI.current='';return;}
+  if(busy || directorySession.current===token)return;
+  directorySession.current=token;
+  openedURI.current='';
+  void loadViews();
+ },[fromDirectory,ready,token,busy]);
  const selectView = (uri: string) => {
   if (!viewWorkbench) { void openView(uri); return; }
   const item = resources.find(v => v.uri === uri);
@@ -101,6 +112,11 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
    const html = out.contents.find(c=>c.mimeType==='text/html')?.text; if (!html) throw new Error(t('资源未返回 HTML')); if(active.current && request === viewSequence.current){setViewData({input});setViewHTML(html);}
   }catch(e){if(active.current && request === viewSequence.current)setError((e as Error).message)}finally{if(active.current && request === viewSequence.current)setViewLoading(false)}
  };
+ useEffect(()=>{
+  if(!fromDirectory || !viewURI || busy || viewLoading || openedURI.current===viewURI)return;
+  openedURI.current=viewURI;
+  void openView(viewURI);
+ },[fromDirectory,viewURI,busy,viewLoading]);
  useEffect(()=>{
   if(viewsOnly||!ready||busy||attempted)return;
   const name=route.selection||'';
@@ -119,7 +135,7 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
     </>}
    </Space>
   </Card>
-  {error && <Alert type="error" showIcon title={error} />}
+  {error && <Alert type="error" showIcon title={error} description={<RequestTrace database={db.id} id={trace.current}/>} />}
   {viewsOnly && <Card size="small" title={t('Resources · 视图')} extra={<Button disabled={busy || !ready || viewLoading} loading={busy} onClick={()=>void loadViews()}>{t('获取视图列表')}</Button>}>
    <Space orientation="vertical" style={{width:'100%'}}>
     <Select aria-label={t('选择视图')} style={{width:'100%'}} value={viewURI||undefined} disabled={!ready||busy||viewLoading} placeholder={t('选择视图')} options={resources.map(v=>({value:v.uri,label:v.title||v.name}))} onChange={selectView} />
@@ -131,9 +147,9 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
   {!viewsOnly && <Card size="small" title={t('动作列表与参数')} extra={<Button disabled={busy || !ready || attempted} loading={busy} onClick={() => void load()}>{t('获取列表')}</Button>}>
    <Space orientation="vertical" style={{ width: '100%' }}>
     <Select aria-label={t('选择业务动作')} style={{ width: '100%' }} disabled={busy || attempted} value={detail?.name||route.selection} placeholder={t('选择业务动作')} options={actions.map(a => ({ value: a.name, label: `${a.title} (${a.name})` }))} onChange={name => void describe(name)} />
-    {detail && <><Typography.Paragraph>{detail.description}</Typography.Paragraph><JsonData value={detail.parameters} /><CodeEditor language="json" height="160px" value={args} readOnly={busy || attempted} onChange={setArgs} /><Typography.Text code>request_id: {requestID}</Typography.Text>
+    {detail && <><Typography.Paragraph>{detail.description}</Typography.Paragraph><JsonData value={detail.parameters} /><CodeEditor language="json" height="160px" value={args} readOnly={busy || attempted} onChange={setArgs} />{attempted ? <RequestTrace database={db.id} id={requestID}/> : <Typography.Text code>request_id: {requestID}</Typography.Text>}
      {(info?.mode === 'NONE' || info?.mode === 'TOKEN') && detail.confirm && <Alert type="warning" showIcon title={t('此动作需要本人确认，请使用业务账号、OAuth 或 OneID。匿名身份和共享 API Key 不能代签。')} />}
-     <Space wrap><Button danger type="primary" disabled={busy || !ready || attempted || (info?.mode === 'NONE' || info?.mode === 'TOKEN') && detail.confirm} onClick={execute}>{t('正式调用')}</Button><Button disabled={busy || !ready || !attempted} onClick={() => void lookup()}>{t('查询同一请求结果')}</Button><Button disabled={busy} onClick={reset}>{t('新请求')}</Button></Space>
+     <Space wrap><Button danger type="primary" disabled={busy || !ready || attempted || (info?.mode === 'NONE' || info?.mode === 'TOKEN') && detail.confirm} onClick={execute}>{t('正式调用')}</Button><Button type={attempted && (!result || result.status==='unknown')?'primary':'default'} disabled={busy || !ready || !attempted} onClick={() => void lookup()}>{t('查询同一请求结果')}</Button><Button disabled={busy} onClick={reset}>{t('新请求')}</Button></Space>
     </>}
    </Space>
   </Card>

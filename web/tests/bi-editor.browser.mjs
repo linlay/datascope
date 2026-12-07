@@ -752,3 +752,18 @@ test('enter SQL on a component, map a filter and preview the returned value', as
   assert.equal(published.widgets[1].query.value,'total');
   assert.deepEqual(published.widgets[1].query.params,{arg_region:'region'});
 });
+
+test('changing the default table preserves explicit bindings and SQL', async t => {
+  let saved;
+  const widgets=[chart,{kind:'kpi',table:'sales',binding:'count'},{kind:'kpi',binding:'count',query:{text:'SELECT COUNT(*) AS value FROM sales',value:'value'}}];
+  const page=await open(t,{table:'sales',editor:true,widgets,write:async(_op,body)=>{saved=body.page;}});
+  await page.getByRole('button',{name:'页面设置'}).click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByLabel('数据来源',{exact:true}).selectOption('');
+  await page.getByRole('button',{name:'保存草稿'}).click();
+  await page.getByText('草稿已保存',{exact:true}).waitFor();
+  assert.equal(saved.table,undefined);
+  assert.equal(saved.widgets.length,3);
+  assert.equal(saved.widgets[1].table,'sales');
+  assert.deepEqual(saved.widgets[2].query,widgets[2].query);
+});

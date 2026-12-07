@@ -58,6 +58,21 @@ func TestBISQLCardPreviewPublishAndReader(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("%d %s", status, raw)
 	}
+	query["origin"] = map[string]any{"board": "default", "version": 1, "widget": 2}
+	status, raw = request(t, admin, "POST", url+"linked/publish", map[string]any{"revision": 0, "page": page})
+	if status != 200 {
+		t.Fatal(status, string(raw))
+	}
+	status, raw = request(t, admin, "GET", url+"editor", nil)
+	if status != 200 || !strings.Contains(string(raw), "SQL card (linked)") {
+		t.Fatal(status, string(raw))
+	}
+	query["origin"] = map[string]any{"board": "default", "version": 99, "widget": 2}
+	status, raw = request(t, admin, "POST", url+"linked/save", map[string]any{"revision": 1, "page": page})
+	if status != 400 {
+		t.Fatal(status, string(raw))
+	}
+	delete(query, "origin")
 	status, raw = request(t, reader, "GET", url+"page", nil)
 	if status != 200 || strings.Contains(string(raw), "SELECT SUM") {
 		t.Fatal(status, string(raw))

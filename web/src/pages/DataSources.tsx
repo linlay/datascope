@@ -1,3 +1,4 @@
+import { incrementalScript } from '../incrementalImport';
 import { useEffect, useRef, useState } from 'react';
 import { PlusOutlined, ReloadOutlined, PlayCircleOutlined, DeleteOutlined, ClockCircleOutlined, HistoryOutlined, ApiOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Collapse, DatePicker, Descriptions, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tabs, Tag, Typography, message } from 'antd';
@@ -178,6 +179,11 @@ export default function DataSources({ db }: { db: Database }) {
       <Tabs activeKey={taskTab} onChange={value => setRouteParams({ taskTab: value }, false, true)} items={[
        { key: 'script', label: t('脚本'), children: <>
         <Form.Item label={<span className="configuration-label-text">{t('来源连接')}</span>} extra={<Button type="link" size="small" icon={<PlusOutlined />} onClick={() => editConnection()}>{t('新增外部连接')}</Button>}><Select mode="multiple" value={draft.sources} options={data.connections.map(c => ({ value: c.id, label: `${c.name} (${c.id})` }))} onChange={sources => patch({ sources })} /></Form.Item>
+        <Button disabled={busy || draft.sources.length!==1} onClick={()=>Modal.confirm({
+          title:t('使用增量导入模板？'),content:t('替换当前脚本和默认参数。目标表需要唯一键，来源记录每次修改都要推进游标。'),
+          onOk:()=>{const source=draft.sources[0];patch({script:incrementalScript(source,data.connections.find(c=>c.id===source)?.driver || '')});
+            setParameters(JSON.stringify({source_table:'source_rows',target_table:'target_rows',unique_key:'id',cursor:'updated_at',columns:['id','updated_at','value']},null,2));}
+        })}>{t('使用增量导入模板')}</Button>
         <div className="source-script-layout"><div><CodeEditor value={draft.script} onChange={script => patch({ script })} height="480px" readOnly={busy} /><Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>{t('所有转换、分页和写入逻辑均在 JS 中编写。目标表须预先存在。')}</Typography.Paragraph></div>
          <Collapse size="small" defaultActiveKey={['api']} items={[
           { key: 'api', label: t('脚本接口'), children: <div className="source-api-reference">

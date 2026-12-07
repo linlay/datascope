@@ -201,6 +201,7 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly body: Record<string, unknown>,
+    readonly requestID?: string,
   ) {
     super(message);
   }
@@ -315,7 +316,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
  if(response.status===401)window.dispatchEvent(new Event("platform-session-expired"));
     const message = typeof body.error === 'string' ? body.error : `${response.status} ${response.statusText}`;
-    throw new ApiError(message, response.status, body);
+    throw new ApiError(message, response.status, body,response.headers.get('X-Request-ID') || undefined);
   }
   return body as T;
 }
@@ -394,10 +395,12 @@ export function uploadWorkbooks<T>(path: string, files: File[], method = 'POST',
  for (const file of files) body.append('files', file);
  return platformRequest<T>(path, {method, body});
 }
-export async function platformRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function platformRequest<T>(path: string, init?: RequestInit, received?: (requestID:string)=>void): Promise<T> {
  const response=await fetch(appURL(path),{...init,credentials:'same-origin',headers:{...(init?.body instanceof FormData ? {} : {'Content-Type':'application/json'}),...init?.headers}});
+ const requestID=response.headers.get('X-Request-ID') || undefined;
+ if(requestID) received?.(requestID);
  const data=await response.json().catch(()=>({}));
- if(!response.ok){if(response.status===401&&!path.endsWith('/login'))window.dispatchEvent(new Event('platform-session-expired'));throw new ApiError(data.error||String(response.status),response.status,data);}
+ if(!response.ok){if(response.status===401&&!path.endsWith('/login'))window.dispatchEvent(new Event('platform-session-expired'));throw new ApiError(data.error||String(response.status),response.status,data,requestID);}
  return data as T;
 }
 export const managementCall=<T>(action:string,args:Record<string,unknown>={})=>platformRequest<T>('/api/management/call',{method:'POST',body:JSON.stringify({action,arguments:args})});

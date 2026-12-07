@@ -4,6 +4,7 @@ import { SeriesDisplay } from './BIAnalytics';
 import { BIChart } from './BIChart';
 
 export interface CardQuery {
+  origin?: {board:string;version:number;widget:number};
   text?: string;
   value?: string;
   label?: string;
@@ -38,7 +39,7 @@ export function SqlSettings({query,kind,controls,update}:{query:CardQuery;kind:K
   const names = parameterNames(sql);
   function edit(text:string,params=query.params ?? {}) {
     const tokens = new Set(parameterNames(text));
-    update({...query,text,params:Object.fromEntries(Object.entries(params).filter(([name])=>tokens.has(name)))});
+    update({...query,text,origin:text===query.text?query.origin:undefined,params:Object.fromEntries(Object.entries(params).filter(([name])=>tokens.has(name)))});
   }
   function insert() {
     if (!control?.id || !editor.current) return;

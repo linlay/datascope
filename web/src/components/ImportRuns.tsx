@@ -63,7 +63,9 @@ export function ImportRunDetails({ databaseID, runID, onClose }: { databaseID: s
    <Typography.Text strong>{t('运行日志')}</Typography.Text><pre className="source-run-log">{run.logs?.join('\n') || t('暂无日志')}</pre>
    <Collapse items={[
     { key: 'parameters', label: t('本次运行参数'), children: <pre>{JSON.stringify(run.parameters || {}, null, 2)}</pre> },
-    { key: 'checkpoint', label: t('运行进度'), children: <pre>{JSON.stringify(run.checkpoint || {}, null, 2)}</pre> },
+    { key: 'start', label: t('起始进度'), children: <pre>{run.start_checkpoint === undefined ? '—' : JSON.stringify(run.start_checkpoint || {}, null, 2)}</pre> },
+    { key: 'attempt', label: t('脚本申请的进度'), children: <pre>{JSON.stringify(run.attempted_checkpoint, null, 2) || '—'}</pre> },
+    { key: 'checkpoint', label: t('已提交进度'), children: <pre>{JSON.stringify(run.checkpoint || {}, null, 2)}</pre> },
     { key: 'script', label: t('本次执行脚本'), children: <CodeEditor readOnly value={run.script || ''} height="360px" /> },
    ]} />
   </Space>}

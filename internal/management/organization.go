@@ -127,6 +127,11 @@ func (s *Store) initOrganizations() error {
 	if err := s.migrateSourceWorkbookCollection(); err != nil {
 		return err
 	}
+	if _, err = s.DB.Exec(`CREATE TABLE IF NOT EXISTS workbook_sync_time(book TEXT PRIMARY KEY REFERENCES SOURCE_WORKBOOK(BOOK_) ON DELETE CASCADE, synced_at TEXT NOT NULL);
+ CREATE TRIGGER IF NOT EXISTS workbook_initial_sync AFTER INSERT ON SOURCE_WORKBOOK WHEN NEW.SYNC_ERROR_='' BEGIN INSERT OR REPLACE INTO workbook_sync_time VALUES(NEW.BOOK_,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END;
+ CREATE TRIGGER IF NOT EXISTS workbook_successful_sync AFTER UPDATE OF SHEETS_ ON SOURCE_WORKBOOK WHEN NEW.SYNC_ERROR_='' BEGIN INSERT OR REPLACE INTO workbook_sync_time VALUES(NEW.BOOK_,strftime('%Y-%m-%dT%H:%M:%fZ','now')); END;`); err != nil {
+		return err
+	}
 	var hasSchema bool
 	if err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('SOURCE_WORKBOOK') WHERE name='IMPORT_SCHEMA_')").Scan(&hasSchema); err != nil {
 		return err

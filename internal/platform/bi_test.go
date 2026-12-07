@@ -46,6 +46,21 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 	if ack := call(admin, "POST", "publish", map[string]any{"revision": 0, "page": doc}, 200); ack["revision"] != float64(1) || ack["version"] != float64(1) {
 		t.Fatalf("publish acknowledgement: %v", ack)
 	}
+	call(admin, "POST", "second/validate", map[string]any{"page": doc, "revision": 0}, 200)
+	call(admin, "POST", "second/save", map[string]any{"page": doc, "revision": 0}, 200)
+	code, body := request(t, reader, "GET", root+"directory", nil)
+	var boards []struct{ ID string }
+	must(t, json.Unmarshal(body, &boards))
+	if code != 200 || len(boards) != 1 || boards[0].ID != "default" {
+		t.Fatalf("draft leaked into directory: %s", body)
+	}
+	call(admin, "POST", "second/publish", map[string]any{"page": doc, "revision": 1}, 200)
+	call(admin, "GET", "second/snapshot?version=1", nil, 200)
+	call(reader, "GET", "second/snapshot?version=1", nil, 403)
+	call(admin, "POST", "second/restore", map[string]any{"restoreVersion": 1, "revision": 2}, 200)
+	if state := call(admin, "GET", "second/editor", nil, 200); len(state["versions"].([]any)) != 2 {
+		t.Fatal(state)
+	}
 	call(reader, "GET", "editor", nil, 403)
 	call(reader, "POST", "publish", map[string]any{"revision": 1, "page": doc}, 403)
 	run := map[string]any{"version": 1, "widget": 0, "operation": "value", "user_id": 20}

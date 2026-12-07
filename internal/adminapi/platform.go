@@ -52,6 +52,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			return
 		}
 		ctx := audit.With(r.Context(), audit.Metadata{RequestID: audit.From(r.Context()).RequestID, Source: "web", Tool: r.URL.Path})
+		w.Header().Set("X-Request-ID", audit.From(ctx).RequestID)
 		r = r.WithContext(ctx)
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/spaces/"); ok {
 			org, action, ok := strings.Cut(rest, "/")
@@ -331,6 +332,38 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			}
 			out, e := app.Call(ctx, action, in)
 			if e != nil {
+				platformError(w, e)
+				return
+			}
+			writeJSON(w, 200, out)
+			return
+		}
+		if rest == "freshness" && r.Method == "GET" {
+			if e := guard.Require(ctx, m, id, "query"); e != nil {
+				platformError(w, e)
+				return
+			}
+			rows, e := m.DB.QueryContext(ctx, `SELECT B.TITLE_,COALESCE(T.synced_at,''),S.SYNC_ERROR_!='' FROM SOURCE_WORKBOOK S JOIN PERSONAL_WORKBOOK B ON B.ID_=S.BOOK_ LEFT JOIN workbook_sync_time T ON T.book=S.BOOK_ WHERE S.SOURCE_=? ORDER BY B.TITLE_,B.ID_`, id)
+			if e != nil {
+				platformError(w, e)
+				return
+			}
+			defer rows.Close()
+			type item struct {
+				Title string `json:"title"`
+				At    string `json:"at"`
+				Stale bool   `json:"stale"`
+			}
+			out := []item{}
+			for rows.Next() {
+				var x item
+				if e = rows.Scan(&x.Title, &x.At, &x.Stale); e != nil {
+					platformError(w, e)
+					return
+				}
+				out = append(out, x)
+			}
+			if e = rows.Err(); e != nil {
 				platformError(w, e)
 				return
 			}

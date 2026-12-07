@@ -1,3 +1,4 @@
+import { RequestTrace } from '../components/QueryStatus';
 import { QueryRelationships } from '../components/QueryRelationships';
 import { useI18n } from '../ui/preferences';
 import { useEffect, useRef, useState } from 'react';
@@ -16,17 +17,18 @@ interface Outcome<T> {
   data?: T;
   error?: string;
   denied?: boolean;
+  requestID?:string;
 }
 
 function failure<T>(e: unknown): Outcome<T> {
   const err = e as ApiError;
-  return { error: err.message, denied: Boolean(err.body?.denied) };
+  return { error: err.message, requestID:err.requestID, denied: Boolean(err.body?.denied) };
 }
 
-function QueryOutput({ outcome, loading }: { outcome?: Outcome<QueryResult>; loading: boolean }) {
+function QueryOutput({ outcome, loading, database }: { database:string; outcome?: Outcome<QueryResult>; loading: boolean }) {
  const t=useI18n();
   if (!outcome) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={loading ? t("正在执行…") : t("执行后在这里查看结果")} />;
-  if (outcome.error) return <Alert type={outcome.denied ? 'warning' : 'error'} showIcon message={outcome.denied ? t("权限拒绝") : t("执行失败")} description={outcome.error} />;
+  if (outcome.error) return <Alert type={outcome.denied ? 'warning' : 'error'} showIcon message={outcome.denied ? t("权限拒绝") : t("执行失败")} description={<>{outcome.error}<RequestTrace database={database} id={outcome.requestID}/></>} />;
   const result = outcome.data!;
   return <ResultTable columns={result.columns} rows={result.rows} loading={loading} />;
 }
@@ -127,7 +129,7 @@ export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examp
             }} />
             <div><Space size={4}><Text>{t('绑定参数 JSON（可选）')}</Text><Tooltip trigger={['hover', 'focus']} title={t('SQL 使用 :arg_name，参数填写 {"arg_name":"值"}。仅接受文本、数字、布尔值或 null；身份和授权时间由服务端提供。')}><button type="button" className="help-tip" aria-label={t('{0}说明', { '0': t('绑定参数 JSON（可选）') })}><ExclamationCircleOutlined aria-hidden /></button></Tooltip></Space><Input.TextArea aria-label={t('绑定参数 JSON（可选）')} className="mono" rows={3} disabled={disabled} value={parameters} onChange={event => { setParameters(event.target.value); setRaw(undefined); setRewritten(undefined); setResult(undefined); }} /></div>
           </Card>
-          <Card size="small" title={t("原始结果")} extra={<ResultSummary outcome={raw} />}><QueryOutput outcome={raw} loading={action === 'raw'} /></Card>
+          <Card size="small" title={t("原始结果")} extra={<ResultSummary outcome={raw} />}><QueryOutput database={databaseID} outcome={raw} loading={action === 'raw'} /></Card>
         </section>
         <section className="sql-pane" aria-label={t("改写区域")}>
           <Card size="small" className="sql-source-card" title={t("改写后的 SQL")} extra={<Space size={6}>
@@ -142,7 +144,7 @@ export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examp
               <Segmented size="small" value={view} onChange={setView} options={[{ value: 'diff', label: 'Git diff' }, { value: 'sql', label: t("完整 SQL") }]} />
             </div>
             <div className="sql-preview">
-              {rewritten?.error ? <Alert type={rewritten.denied ? 'warning' : 'error'} showIcon message={rewritten.denied ? t("改写拒绝") : t("改写失败")} description={rewritten.error} /> : rewritten?.data ? <>
+              {rewritten?.error ? <Alert type={rewritten.denied ? 'warning' : 'error'} showIcon message={rewritten.denied ? t("改写拒绝") : t("改写失败")} description={<>{rewritten.error}<RequestTrace database={databaseID} id={rewritten.requestID}/></>} /> : rewritten?.data ? <>
                 {view === 'diff' ? <SqlDiff original={rewriteSource} rewritten={rewritten.data.rewritten_sql} /> : <SqlBlock sql={rewritten.data.rewritten_sql} maxHeight={240} format={false} />}
               </> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={action === 'preview' || action === 'execute' ? t("正在按员工权限改写…") : t("点击“改写”查看最终 SQL 与差异")} />}
             </div>
@@ -152,7 +154,7 @@ export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examp
             </Space>}
           </Card>
           <Card size="small" title={t("改写后结果 · 员工 #{0}", {"0":(userId)})} extra={<ResultSummary outcome={result} />}>
-            {!result && rewritten?.data ? <Alert type="info" showIcon message={t("SQL 已改写，尚未执行")} description={t("点击“执行”查看该员工权限范围内的结果。")} /> : <QueryOutput outcome={result} loading={action === 'execute'} />}
+            {!result && rewritten?.data ? <Alert type="info" showIcon message={t("SQL 已改写，尚未执行")} description={t("点击“执行”查看该员工权限范围内的结果。")} /> : <QueryOutput database={databaseID} outcome={result} loading={action === 'execute'} />}
           </Card>
         </section>
       </div>

@@ -15,7 +15,7 @@ func (s *Store) initSources() error {
 	if _, e := s.DB.Exec(`CREATE TABLE IF NOT EXISTS OAUTH_CLIENT(ID_ TEXT PRIMARY KEY,DATA_ TEXT NOT NULL);CREATE TABLE IF NOT EXISTS SOURCE_REGISTRY(DATABASE_ID_ TEXT PRIMARY KEY,NAME_ TEXT NOT NULL,MCP_PATH_ TEXT NOT NULL UNIQUE,STATE_ TEXT NOT NULL DEFAULT 'ACTIVE');`); e != nil {
 		return e
 	}
-	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS bi_page(source TEXT PRIMARY KEY REFERENCES SOURCE_REGISTRY(DATABASE_ID_) ON DELETE CASCADE,revision INTEGER NOT NULL,version INTEGER NOT NULL,draft TEXT NOT NULL,published TEXT NOT NULL,previous TEXT NOT NULL)`); err != nil {
+	if err := s.initBIBoards(); err != nil {
 		return err
 	}
 	var n int
@@ -108,4 +108,34 @@ func CopyLegacyState(old, new string) error {
 		}
 	}
 	return os.Rename(staged, new)
+}
+
+func (s *Store) initBIBoards() error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var legacy bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('bi_page') WHERE name='source') AND NOT EXISTS(SELECT 1 FROM pragma_table_info('bi_page') WHERE name='board')").Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy {
+		if _, err = tx.Exec("ALTER TABLE bi_page RENAME TO bi_page_legacy"); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS bi_page(source TEXT NOT NULL REFERENCES SOURCE_REGISTRY(DATABASE_ID_) ON DELETE CASCADE,board TEXT NOT NULL DEFAULT 'default',revision INTEGER NOT NULL,version INTEGER NOT NULL,draft TEXT NOT NULL,published TEXT NOT NULL,previous TEXT NOT NULL, PRIMARY KEY(source,board));
+ CREATE TABLE IF NOT EXISTS bi_history(source TEXT NOT NULL,board TEXT NOT NULL,version INTEGER NOT NULL, page TEXT NOT NULL, PRIMARY KEY(source,board,version), FOREIGN KEY(source,board) REFERENCES bi_page(source,board) ON DELETE CASCADE);
+ CREATE TRIGGER IF NOT EXISTS bi_first_version AFTER INSERT ON bi_page WHEN NEW.published!='null' BEGIN INSERT INTO bi_history VALUES(NEW.source,NEW.board,NEW.version,NEW.published); END;
+ CREATE TRIGGER IF NOT EXISTS bi_next_version AFTER UPDATE OF version ON bi_page WHEN NEW.version!=OLD.version AND NEW.published!='null' BEGIN INSERT INTO bi_history VALUES(NEW.source,NEW.board,NEW.version,NEW.published); END;`); err != nil {
+		return err
+	}
+	if legacy {
+		if _, err = tx.Exec(`INSERT INTO bi_page(source,revision,version,draft,published,previous) SELECT source,revision,version,draft,published,previous FROM bi_page_legacy;
+ INSERT INTO bi_history SELECT source,'default',version-1,previous FROM bi_page_legacy WHERE previous!='null' AND version>1; DROP TABLE bi_page_legacy;`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

@@ -95,7 +95,7 @@ func TestDataSourceImportRollbackCheckpointAndPermissions(t *testing.T) {
 	value, err := f.app.Call(f.ctx, "trial_import_task", application.Input{DatabaseID: "default", ID: task.ID})
 	must(t, err)
 	trial := awaitImport(t, f, value.(*datasource.Run).ID)
-	if trial.Status != "rolled_back" || trial.Read != 75 || trial.Written != 75 || countImported(t, f) != 0 {
+	if trial.AttemptedCheckpoint["lastId"] != float64(75) || len(trial.Checkpoint) != 0 || trial.Status != "rolled_back" || trial.Read != 75 || trial.Written != 75 || countImported(t, f) != 0 {
 		t.Fatalf("trial: %+v", trial)
 	}
 	value, err = f.app.Call(f.ctx, "run_import_task", application.Input{DatabaseID: "default", ID: task.ID})
@@ -108,7 +108,7 @@ func TestDataSourceImportRollbackCheckpointAndPermissions(t *testing.T) {
 	value, err = f.app.Call(f.ctx, "run_import_task", application.Input{DatabaseID: "default", ID: task.ID})
 	must(t, err)
 	run = awaitImport(t, f, value.(*datasource.Run).ID)
-	if run.Status != "succeeded" || run.Written != 0 || countImported(t, f) != 75 {
+	if run.Status != "succeeded" || run.StartCheckpoint["lastId"] != float64(75) || run.Written != 0 || countImported(t, f) != 75 {
 		t.Fatalf("replay: %+v", run)
 	}
 	// Config and history survive constructing a new runtime.

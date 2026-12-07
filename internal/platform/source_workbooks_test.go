@@ -138,6 +138,15 @@ func TestSourceWorkbookCollection(t *testing.T) {
 	}
 	var source application.DatabaseView
 	must(t, json.Unmarshal(send("POST", "/api/databases/import?name=Collection", 200, a, b, c, d), &source))
+	freshCode, freshData := request(t, client, "GET", srv.URL+"/api/databases/"+source.ID+"/freshness", nil)
+	var fresh []struct {
+		Title, At string
+		Stale     bool
+	}
+	must(t, json.Unmarshal(freshData, &fresh))
+	if freshCode != 200 || len(fresh) != 4 || fresh[0].At == "" || fresh[0].Stale {
+		t.Fatalf("freshness %d %s", freshCode, freshData)
+	}
 	base := "/api/databases/" + source.ID + "/workbooks"
 	code, data := request(t, client, "GET", srv.URL+base, nil)
 	var books []struct {

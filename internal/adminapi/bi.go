@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -166,9 +167,6 @@ func validateBI(src biSources, p biPage, required map[int]bool) error {
 		needed := required == nil || required[index]
 		if w.Query == nil && needed && err != nil {
 			return err
-		}
-		if p.Table == "" && w.Table != "" {
-			return errors.New("组件选表需要表模式看板")
 		}
 		if w.Query != nil {
 			if w.Kind == "filter" || w.Kind == "date" || (w.Kind != "kpi" && w.Kind != "table" && !biGrouped(w.Kind)) {
@@ -340,10 +338,10 @@ type biState struct {
 	Published *biPage `json:"published,omitempty"`
 }
 
-func biRead(app *application.Service, r *http.Request, id string) (biState, error) {
+func biRead(app *application.Service, r *http.Request, id, board string) (biState, error) {
 	var s biState
 	var draft, pub string
-	e := app.Management.DB.QueryRowContext(r.Context(), "SELECT revision,version,draft,published FROM bi_page WHERE source=?", id).Scan(&s.Revision, &s.Version, &draft, &pub)
+	e := app.Management.DB.QueryRowContext(r.Context(), "SELECT revision,version,draft,published FROM bi_page WHERE source=? AND board=?", id, board).Scan(&s.Revision, &s.Version, &draft, &pub)
 	if errors.Is(e, sql.ErrNoRows) {
 		return s, nil
 	}
@@ -358,9 +356,20 @@ func biRead(app *application.Service, r *http.Request, id string) (biState, erro
 	migrateBIDateGrain(s.Published)
 	return s, e
 }
+
+var boardID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
 func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request, id, action string) {
 	ctx := r.Context()
-	edit := action == "editor" || action == "save" || action == "publish" || action == "restore"
+	board := "default"
+	if prefix, op, ok := strings.Cut(action, "/"); ok {
+		if !boardID.MatchString(prefix) {
+			http.NotFound(w, r)
+			return
+		}
+		board, action = prefix, op
+	}
+	edit := action == "validate" || action == "snapshot" || action == "editor" || action == "save" || action == "publish" || action == "restore"
 	perm := "query"
 	if edit {
 		perm = "view.write"
@@ -392,7 +401,35 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			return
 		}
 	}
-	state, err := biRead(app, r, id)
+	if action == "directory" && r.Method == "GET" {
+		entries, e := biBoards(app, r, id, false)
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		writeJSON(w, 200, entries)
+		return
+	}
+	if action == "snapshot" && r.Method == "GET" {
+		version, err := strconv.Atoi(r.URL.Query().Get("version"))
+		if err != nil || version < 1 {
+			http.Error(w, "无效版本", 400)
+			return
+		}
+		var page string
+		err = app.Management.DB.QueryRowContext(ctx, "SELECT page FROM bi_history WHERE source=? AND board=? AND version=?", id, board, version).Scan(&page)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			platformError(w, err)
+			return
+		}
+		writeJSON(w, 200, json.RawMessage(page))
+		return
+	}
+	state, err := biRead(app, r, id, board)
 	if err != nil {
 		platformError(w, err)
 		return
@@ -417,6 +454,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			for index, card := range p.Widgets {
 				if !edit && card.Query != nil {
 					p.Widgets[index].Query.Text = ""
+					p.Widgets[index].Query.Origin = nil
 				}
 				used[p.tableFor(card)] = true
 			}
@@ -429,8 +467,55 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			ds.Metrics = public(ds.Metrics)
 			available = append(available, ds)
 		}
+		boards, e := biBoards(app, r, id, edit)
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		versions := []int{}
+		if edit {
+			rows, e := app.Management.DB.QueryContext(ctx, "SELECT version FROM bi_history WHERE source=? AND board=? ORDER BY version DESC", id, board)
+			if e != nil {
+				platformError(w, e)
+				return
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var v int
+				if e = rows.Scan(&v); e != nil {
+					platformError(w, e)
+					return
+				}
+				versions = append(versions, v)
+			}
+			if e = rows.Err(); e != nil {
+				platformError(w, e)
+				return
+			}
+		}
+		var consumers []string
+		if edit {
+			rows, e := app.Management.DB.QueryContext(ctx, `SELECT DISTINCT json_extract(b.published,'$.title') || ' (' || b.board || ')' FROM bi_page b,json_each(b.published,'$.widgets') card WHERE b.source=? AND json_extract(card.value,'$.query.origin.board')=? ORDER BY 1`, id, board)
+			if e != nil {
+				platformError(w, e)
+				return
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var title string
+				if e = rows.Scan(&title); e != nil {
+					platformError(w, e)
+					return
+				}
+				consumers = append(consumers, title)
+			}
+			if e = rows.Err(); e != nil {
+				platformError(w, e)
+				return
+			}
+		}
 		writeJSON(w, 200, map[string]any{
-			"dateName": m.DateName, "hasDate": m.SupportsDates(), "hasSeries": strings.Contains(m.Group, "{series}"),
+			"consumers": consumers, "boards": boards, "versions": versions, "dateName": m.DateName, "hasDate": m.SupportsDates(), "hasSeries": strings.Contains(m.Group, "{series}"),
 			"hasOptions": strings.TrimSpace(m.Options) != "", "hasDetails": strings.TrimSpace(m.Details) != "", "hasLines": strings.TrimSpace(m.Lines) != "",
 			"modelWarning": modelWarning, "datasets": available, "state": state, "name": m.Name, "filter": m.Filter,
 			"dimensions": public(m.Dimensions), "metrics": public(m.Metrics),
@@ -441,10 +526,11 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		http.NotFound(w, r)
 		return
 	}
-	if edit && (action == "save" || action == "publish" || action == "restore") {
+	if edit && (action == "validate" || action == "save" || action == "publish" || action == "restore") {
 		var in struct {
-			Revision int
-			Page     biPage
+			Revision       int
+			RestoreVersion int
+			Page           biPage
 		}
 		if !decode(w, r, &in) {
 			return
@@ -456,13 +542,30 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		if action != "restore" {
 			migrateBIDateGrain(&in.Page)
 			_, _, e := src.resolve(in.Page.Table)
-			if e != nil {
+			if e != nil && (in.Page.Table != "" || len(in.Page.Widgets) == 0) {
 				platformError(w, e)
 				return
 			}
 			if err = validateBI(src, in.Page, nil); err != nil {
 				platformError(w, err)
 				return
+			}
+			for _, card := range in.Page.Widgets {
+				if card.Query == nil || card.Query.Origin == nil {
+					continue
+				}
+				ref := card.Query.Origin
+				var raw string
+				err = app.Management.DB.QueryRowContext(ctx, `SELECT page FROM bi_history WHERE source=? AND board=? AND version=?`, id, ref.Board, ref.Version).Scan(&raw)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					platformError(w, err)
+					return
+				}
+				var source biPage
+				if err != nil || json.Unmarshal([]byte(raw), &source) != nil || ref.Widget < 0 || ref.Widget >= len(source.Widgets) || source.Widgets[ref.Widget].Kind != card.Kind || source.Widgets[ref.Widget].Query == nil || source.Widgets[ref.Widget].Query.Text != card.Query.Text {
+					platformError(w, errors.New("复用的 SQL 与指定发布版本不一致，请重新选择查询"))
+					return
+				}
 			}
 			previous := state.Draft
 			if previous == nil {
@@ -477,6 +580,10 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 				return
 			}
 		}
+		if action == "validate" {
+			writeJSON(w, 200, in.Page)
+			return
+		}
 		draft, _ := json.Marshal(in.Page)
 		pub := "null"
 		if state.Published != nil {
@@ -485,19 +592,25 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		}
 		var res sql.Result
 		switch {
+		case action == "restore" && in.RestoreVersion > 0:
+			var snapshot string
+			err = app.Management.DB.QueryRowContext(ctx, "SELECT page FROM bi_history WHERE source=? AND board=? AND version=?", id, board, in.RestoreVersion).Scan(&snapshot)
+			if err == nil {
+				res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET previous=published,published=?,draft=?,revision=revision+1,version=version+1 WHERE source=? AND board=? AND revision=?", snapshot, snapshot, id, board, in.Revision)
+			}
 		case action == "restore":
-			res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET published=previous,draft=previous,previous=published,revision=revision+1,version=version+1 WHERE source=? AND revision=? AND previous!='null'", id, in.Revision)
+			res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET published=previous,draft=previous,previous=published,revision=revision+1,version=version+1 WHERE source=? AND board=? AND revision=? AND previous!='null'", id, board, in.Revision)
 		case state.Revision == 0:
 			version := 0
 			if action == "publish" {
 				pub = string(draft)
 				version = 1
 			}
-			res, err = app.Management.DB.ExecContext(ctx, "INSERT INTO bi_page(source,revision,version,draft,published,previous) VALUES(?,1,?,?,?,'null') ON CONFLICT(source) DO NOTHING", id, version, string(draft), pub)
+			res, err = app.Management.DB.ExecContext(ctx, "INSERT INTO bi_page(source,board,revision,version,draft,published,previous) VALUES(?,?,1,?,?,?,'null') ON CONFLICT(source,board) DO NOTHING", id, board, version, string(draft), pub)
 		case action == "publish":
-			res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET revision=revision+1,version=version+1,previous=published,published=?,draft=? WHERE source=? AND revision=?", string(draft), string(draft), id, in.Revision)
+			res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET revision=revision+1,version=version+1,previous=published,published=?,draft=? WHERE source=? AND board=? AND revision=?", string(draft), string(draft), id, board, in.Revision)
 		default:
-			res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET revision=revision+1,draft=? WHERE source=? AND revision=?", string(draft), id, in.Revision)
+			res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET revision=revision+1,draft=? WHERE source=? AND board=? AND revision=?", string(draft), id, board, in.Revision)
 		}
 		if err != nil {
 			platformError(w, err)
@@ -891,4 +1004,31 @@ func biExecute(ctx context.Context, app *application.Service, d *catalog.Databas
 	}
 	defer release()
 	return svc.QueryWithParameters(ctx, query, bid, limit, params)
+}
+
+type biBoardEntry struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Version int    `json:"version"`
+}
+
+func biBoards(app *application.Service, r *http.Request, id string, edit bool) ([]biBoardEntry, error) {
+	query := "SELECT board,json_extract(published,'$.title'),version FROM bi_page WHERE source=? AND published!='null' ORDER BY 2,board"
+	if edit {
+		query = "SELECT board,json_extract(draft,'$.title'),version FROM bi_page WHERE source=? ORDER BY 2,board"
+	}
+	rows, err := app.Management.DB.QueryContext(r.Context(), query, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []biBoardEntry{}
+	for rows.Next() {
+		var row biBoardEntry
+		if err = rows.Scan(&row.ID, &row.Title, &row.Version); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
 }

@@ -14,7 +14,7 @@ export interface ImportRun {
  script?: string;
  id: string; task_id: string; task_name: string; revision: number; actor: number; trigger: string; status: string;
  started: string; finished?: string; read: number; written: number; logs: string[]; error?: string;
- parameters?: Record<string, unknown>; checkpoint?: Record<string, unknown>;
+ parameters?: Record<string, unknown>; start_checkpoint?: Record<string,unknown> | null; attempted_checkpoint?: Record<string,unknown>; checkpoint?: Record<string, unknown>;
 }
 export interface SourceOverview { connections: SourceConnection[]; tasks: ImportTask[]; runs: ImportRun[] }
 export const sourceCall = <T,>(database: string, action: string, args: Record<string, unknown> = {}) =>
