@@ -238,6 +238,8 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
   const [selection, selectWidget] = useState<string>();
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [drag, setDrag] = useState<{ kind: Kind; from?: number }>();
+  const [dropSlot, setDropSlot] = useState<number>();
   const canvas = useRef<HTMLElement>(null);
   const scrollPositions = useRef<{ element: Element; top: number }[]>([]);
   function inspect(id?: string) {
@@ -465,14 +467,57 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
     ws.splice(to, 0, w);
     change({ ...page, widgets: ws });
   }
-  function drop(e: React.DragEvent, index: number) {
+  function startDrag(e: React.DragEvent, kind: Kind, from?: number) {
+    e.dataTransfer.effectAllowed = from === undefined ? 'copy' : 'move';
+    if (from === undefined) e.dataTransfer.setData('bi-kind', kind);
+    else e.dataTransfer.setData('bi-index', String(from));
+    setDrag({ kind, from });
+    setDropSlot(undefined);
+  }
+  function finishDrag() {
+    setDropSlot(undefined);
+    setDrag(undefined);
+  }
+  function locateSlot(e: React.DragEvent<HTMLElement>) {
+    const grid = e.currentTarget.querySelector<HTMLElement>(':scope > .bi-grid')!;
+    const pointer = e.target as Element;
+    if (pointer.closest('.bi-placeholder') && dropSlot !== undefined) return dropSlot;
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>(':scope > article'));
+    let slot = page.widgets.length;
+    let nearest = Infinity;
+    for (const [i, card] of cards.entries()) {
+      if (card.dataset.dragSource === 'true') continue;
+      const rect = card.getBoundingClientRect();
+      const dx = Math.max(rect.left - e.clientX, 0, e.clientX - rect.right);
+      const dy = Math.max(rect.top - e.clientY, 0, e.clientY - rect.bottom);
+      const distance = dx * dx + dy * dy;
+      if (distance >= nearest) continue;
+      nearest = distance;
+      // Half-width cards share a row. Full-width cards stack vertically.
+      const horizontal = rect.width < grid.clientWidth * 0.75;
+      const after = dy > 0 ? e.clientY >= rect.bottom
+        : horizontal ? e.clientX >= rect.left + rect.width / 2 : e.clientY >= rect.top + rect.height / 2;
+      slot = i + Number(after);
+    }
+    if (e.clientY > grid.getBoundingClientRect().bottom) return page.widgets.length;
+    return slot;
+  }
+  function previewDrop(e: React.DragEvent<HTMLElement>) {
+    if (!drag || locked) return;
     e.preventDefault();
-    e.stopPropagation();
-    if (locked) return;
-    const kind = e.dataTransfer.getData('bi-kind') as Kind;
-    const source = e.dataTransfer.getData('bi-index');
-    if (kind) add(kind, index);
-    else if (source !== '') move(Number(source), index);
+    e.dataTransfer.dropEffect = drag.from === undefined ? 'copy' : 'move';
+    setDropSlot(locateSlot(e));
+  }
+  function drop(e: React.DragEvent<HTMLElement>) {
+    if (!drag || locked) return;
+    e.preventDefault();
+    const slot = dropSlot ?? locateSlot(e);
+    if (drag.from === undefined) add(drag.kind, slot);
+    else {
+      const destination = slot > drag.from ? slot - 1 : slot;
+      if (destination !== drag.from) move(drag.from, destination);
+    }
+    finishDrag();
   }
   function bind(
     index: number,
@@ -522,7 +567,7 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
         (k === 'date' && !canDate)
       }
       draggable
-      onDragStart={(e) => e.dataTransfer.setData('bi-kind', k)}
+      onDragStart={e => startDrag(e, k)} onDragEnd={finishDrag}
       onClick={() => add(k)}
     >
       <WidgetIcon kind={k} /> {labels[k]}
@@ -850,7 +895,10 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
               </div>
             </aside>
             <section className="bi-canvas" ref={canvas}
-              onDragOver={e => e.preventDefault()} onDrop={e => drop(e, page.widgets.length)}
+              onDragOver={previewDrop} onDrop={drop}
+              onDragLeave={e => {
+                if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDropSlot(undefined);
+              }}
               onClick={e => { if (e.target === e.currentTarget) inspect(); }}>
               <div className="bi-row"><h3>看板画布</h3>
                 <button onClick={() => inspect()}>页面设置</button>
@@ -858,23 +906,31 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
               <div className="bi-grid">
                 {page.widgets.map((w, i) => (
                   <article key={w.id} className={grouped(w.kind) || w.kind === 'table' ? 'bi-wide' : ''}
+                    style={{ order: i * 2 + 1 }}
+                    data-drag-source={drag?.from === i && dropSlot !== undefined}
                     data-selected={selected === w}
                     data-target={selected?.kind === 'filter' && w !== selected && w.kind !== 'date' && (!selected.targets || selected.targets.includes(w.id!))}
-                    onClick={() => inspect(w.id)} onDrop={e => drop(e, i)}>
+                    onClick={() => inspect(w.id)}>
                     <div className="bi-row">
                       <button className="bi-pick" aria-pressed={selected === w}
                         aria-label={'配置' + labels[w.kind] + ' ' + (i + 1)}>
                         <WidgetIcon kind={w.kind} /> {labels[w.kind]}
                       </button>
                       <button draggable title="拖动排序" aria-label="拖动排序"
-                        onDragStart={e => e.dataTransfer.setData('bi-index', String(i))}><HolderOutlined /></button>
+                        onDragStart={e => startDrag(e, w.kind, i)} onDragEnd={finishDrag}><HolderOutlined /></button>
                     </div>
                     {bindingProblem(w) ? <p role="alert">{bindingProblem(w)}</p>
                       : <WidgetSample kind={w.kind} widget={w} model={m} dataset={ds} />}
                   </article>
                 ))}
+                {drag && dropSlot !== undefined && (
+                  <div className={'bi-placeholder' + (grouped(drag.kind) || drag.kind === 'table' ? ' bi-wide' : '')}
+                    style={{ order: dropSlot * 2 }}>
+                    <WidgetIcon kind={drag.kind} /> 松开放置{labels[drag.kind]}
+                  </div>
+                )}
               </div>
-              {!page.widgets.length && <div className="bi-drop"><AppstoreAddOutlined /> 从组件库点击或拖入组件，开始搭建看板</div>}
+              {!page.widgets.length && dropSlot === undefined && <div className="bi-drop"><AppstoreAddOutlined /> 从组件库点击或拖入组件，开始搭建看板</div>}
             </section>
             <aside className="bi-inspector" data-open={panelOpen} aria-label="配置面板">
               <div className="bi-row"><h3>{selected ? labels[selected.kind] + '设置' : '页面设置'}</h3>
@@ -1147,21 +1203,15 @@ function WidgetView({
       <h3>
         <WidgetIcon kind={w.kind} /> {title}
       </h3>
-      {!unavailable && type === 'filter' && w.binding === 'option' && (
-        <label>
-          检索候选{' '}
-          <input placeholder="名称或编码" value={search} onChange={(e) => setSearch(e.target.value)} />
-        </label>
-      )}
       {unavailable ? <p>{unavailable}</p> : type === 'filter' ? (
-        <>
-          <LinkedFilter title={title || '筛选'} index={i}
-            rows={term === search ? rows.map(r => ({ key: w.binding === 'option' ? r.id : r.group_id, label: w.binding === 'option' ? r.label : label(r.label) })) : []} />
-          {term !== search || (!ans?.data && !ans?.error) ? <p role="status">查询中…</p>
-            : ans?.error ? <p role="alert">{ans.error}</p>
-            : !rows.length ? <p>{term ? '没有匹配的候选值' : '暂无匹配数据'}</p>
-            : ans?.data?.truncated && <small>{w.binding === 'option' ? '仅列出部分候选，输入名称可缩小范围。' : '仅显示部分候选值。'}</small>}
-        </>
+        <LinkedFilter title={title || '筛选'} index={i}
+          rows={term === search ? rows.map(r => ({ key: w.binding === 'option' ? r.id : r.group_id, label: w.binding === 'option' ? r.label : label(r.label) })) : []}
+          status={term !== search || (!ans?.data && !ans?.error) ? <small role="status">查询中…</small>
+            : ans?.error ? <small role="alert">{ans.error}</small>
+            : !rows.length ? <small>{term ? '没有匹配的候选值' : '暂无匹配数据'}</small>
+            : ans?.data?.truncated && <small>{w.binding === 'option' ? '仅列出部分候选，输入名称可缩小范围。' : '仅显示部分候选值。'}</small>}>
+          {w.binding === 'option' && <input type="search" aria-label="检索候选" placeholder="搜索名称或编码" value={search} onChange={e => setSearch(e.target.value)} />}
+        </LinkedFilter>
       ) : warning ? (
         <p>{warning} 请为饼图选择记录数或合计指标。</p>
       ) : ans?.error ? (
@@ -1389,25 +1439,48 @@ function LinkedFilter({
   index,
   rows,
   children,
+  status,
 }: {
   title: string;
   index: number;
+  status?: React.ReactNode;
   children?: React.ReactNode;
   rows: { key: LinkedValue; label: LinkedValue }[];
 }) {
   const { choices, select } = useContext(Links);
   const own = choices.filter(c => c.widget === index);
+  const details = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (details.current && !details.current.contains(event.target as Node)) details.current.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [open]);
+  const selection = own.length ? own[0].label + (own.length > 1 ? ' +' + (own.length - 1) : '') : '全部';
   const options = new Map(rows.map(r => [r.key, String(r.label ?? '空值') || '（空字符串）']));
   for (const c of own) if (!options.has(c.value)) options.set(c.value, c.label);
   const labelCounts = new Map<string, number>();
   for (const label of options.values()) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
   return (
-    <details className="bi-multiselect">
-      <summary aria-label={title}>{own.length ? '已选 ' + own.length + ' 项' : '全部'}</summary>
-      {children}
-      <div role="group" aria-label={title}>
+    <details className="bi-multiselect" ref={details} onToggle={e => setOpen(e.currentTarget.open)}
+      onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+      onKeyDown={e => {
+        if (e.key === 'Escape' && e.currentTarget.open) {
+          e.stopPropagation();
+          e.currentTarget.open = false;
+          e.currentTarget.querySelector('summary')?.focus();
+        }
+      }}>
+      <summary aria-label={title + ' · ' + selection}><span>{selection}</span></summary>
+      <div className="bi-filter-panel">
+        {children}
+        {own.length > 0 && <div className="bi-filter-actions"><span>已选 {own.length} 项</span>
+          <button type="button" onClick={() => select(index, undefined, '')}>清空选择</button></div>}
         {own.length >= 100 && <small role="status">每个筛选器最多选择 100 项，请先取消部分选择。</small>}
-        {own.length > 0 && <button onClick={() => select(index, undefined, '')}>清空选择</button>}
+        <div className="bi-filter-options" role="group" aria-label={title}>
         {[...options].map(([value, label]) => {
           const checked = own.some(c => c.value === value);
           const caption = (labelCounts.get(label) ?? 0) > 1
@@ -1417,6 +1490,8 @@ function LinkedFilter({
               onChange={() => select(index, value, caption, true)} /> {caption}
           </label>;
         })}
+        </div>
+        {status}
       </div>
     </details>
   );
@@ -1564,18 +1639,16 @@ function TableChartWidget({db,w,i,dataset,version,draft}: TableWidgetProps) {
         <WidgetIcon kind={w.kind} /> {title}
       </h3>
       {w.kind === 'filter' ? (
-        <>
-          <LinkedFilter title={title || '筛选'} index={i}
-            rows={search === term ? (data?.rows ?? []).map(r => ({ key: r.label, label: label(r.label) })) : []}>
-            <label>检索候选 <input type="search" value={search} placeholder="输入关键词"
-              onChange={e => setSearch(e.target.value)} /></label>
-          </LinkedFilter>
-          {search !== term ? <p role="status">查询中…</p>
-            : result?.error ? <p role="alert">{result.error}</p>
-            : !data ? <p role="status">查询中…</p>
-            : !data.rows?.length ? <p>{term ? '没有匹配的候选值' : '暂无匹配数据'}</p>
-            : data.truncated && <small>仅显示部分候选值，可输入关键词缩小范围。</small>}
-        </>
+        <LinkedFilter title={title || '筛选'} index={i}
+          rows={search === term ? (data?.rows ?? []).map(r => ({ key: r.label, label: label(r.label) })) : []}
+          status={search !== term ? <small role="status">查询中…</small>
+            : result?.error ? <small role="alert">{result.error}</small>
+            : !data ? <small role="status">查询中…</small>
+            : !data.rows?.length ? <small>{term ? '没有匹配的候选值' : '暂无匹配数据'}</small>
+            : data.truncated && <small>仅显示部分候选值，可输入关键词缩小范围。</small>}>
+          <input type="search" aria-label="检索候选" value={search} placeholder="搜索候选值"
+            onChange={e => setSearch(e.target.value)} />
+        </LinkedFilter>
       ) : warning ? (
         <p>{warning} 请为饼图选择记录数或合计指标。</p>
       ) : result?.error ? (
