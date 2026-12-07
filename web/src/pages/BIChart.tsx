@@ -1,6 +1,7 @@
+import { seriesColor } from './biColors';
 type ChartRow = Record<string, string | number | null>;
 type Format = (value: number) => string;
-const colors = ['#347d77', '#bc7943', '#6373a5', '#9b526d', '#748746', '#558cb1', '#987b43', '#80719e'];
+
 
 export function BIChart({ kind, rows, truncated, format = value => value.toLocaleString() }: {
   kind: 'pie' | 'line';
@@ -21,12 +22,12 @@ export function BIChart({ kind, rows, truncated, format = value => value.toLocal
     const stops = points.map((p, i) => {
       const start = end;
       end += (p.value ?? 0) / total * 100;
-      return colors[i % colors.length] + ' ' + start + '% ' + end + '%';
+      return seriesColor(i) + ' ' + start + '% ' + end + '%';
     });
     return <div className="bi-pie">
       <div className="bi-pie-disc" aria-hidden="true" style={{ background: 'conic-gradient(' + stops.join(',') + ')' }} />
       <ul>{points.map((p, i) => <li key={i}>
-        <i aria-hidden="true" style={{ background: colors[i % colors.length] }} />
+        <i aria-hidden="true" style={{ background: seriesColor(i) }} />
         <span>{p.label}</span><strong>{p.value === null ? '—' : format(p.value)}</strong>
         <small>{p.value === null ? '—' : (100 * p.value / total).toLocaleString(undefined, { maximumFractionDigits: 1 }) + '%'}</small>
       </li>)}</ul>

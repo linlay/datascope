@@ -25,6 +25,7 @@ type biWidget struct {
 	Metric  string `json:"metric,omitempty"`
 }
 type biPage struct {
+	Theme   string     `json:"theme,omitempty"`
 	Table   string     `json:"table,omitempty"`
 	Title   string     `json:"title"`
 	Widgets []biWidget `json:"widgets"`
@@ -42,6 +43,11 @@ func biGrouped(kind string) bool {
 	return kind == "pivot" || kind == "chart" || kind == "pie" || kind == "line" || kind == "ranking" || kind == "summary"
 }
 func validateBI(m bi.Model, p biPage) error {
+	switch p.Theme {
+	case "", "default", "ocean", "amber", "night":
+	default:
+		return errors.New("无效的看板主题")
+	}
 	if strings.TrimSpace(p.Title) == "" || len([]rune(p.Title)) > 80 || len(p.Widgets) > 16 {
 		return errors.New("请输入页面标题，最多添加 16 个组件")
 	}
@@ -53,7 +59,8 @@ func validateBI(m bi.Model, p biPage) error {
 			if p.Table != "" {
 				_, valid = biFind(m.Dimensions, w.Binding)
 			} else {
-				valid = w.Binding == "option"
+				_, valid = biFind(m.Dimensions, w.Binding)
+				valid = valid || w.Binding == "option"
 			}
 		case "date":
 			if p.Table != "" {
@@ -87,10 +94,15 @@ func validateBI(m bi.Model, p biPage) error {
 			}
 			valid = valid && hasDate
 		}
-		if !valid || w.Kind != "kpi" && seen[w.Kind] {
+		unique := w.Kind
+		if w.Kind == "filter" {
+			unique = "filter:" + w.Binding
+		}
+		singleton := w.Kind == "date" || w.Kind == "table" || w.Kind == "filter"
+		if !valid || singleton && seen[unique] {
 			return errors.New("无效或重复的组件绑定")
 		}
-		seen[w.Kind] = true
+		seen[unique] = true
 	}
 	return nil
 }
@@ -261,6 +273,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	var in struct {
 		Start       string
 		End         string
+		Selections  []biSelection
 		FilterValue *string
 		GroupValue  *string
 		NullGroup   bool
@@ -367,11 +380,23 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	if !hasFilter {
 		in.Option = 0
 	}
+	linked, option, err := biLinkedConditions(m, ds, *p, in.Widget, in.Selections, params)
+	if err != nil {
+		platformError(w, err)
+		return
+	}
+	if in.Selections != nil {
+		in.Option = option
+		in.Group = 0
+		in.FilterValue = nil
+		in.GroupValue = nil
+		in.NullGroup = false
+	}
 	var query string
 	limit := 200
 	if ds != nil {
 		var filters map[string]any
-		query, filters, err = biTableQuery(*ds, page, in.Widget, in.Operation, in.FilterValue, in.GroupValue, in.NullGroup, dateCondition)
+		query, filters, err = biTableQuery(*ds, page, in.Widget, in.Operation, in.FilterValue, in.GroupValue, in.NullGroup, dateCondition, linked)
 		for k, v := range filters {
 			params[k] = v
 		}
@@ -381,19 +406,22 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		}
 	} else {
 		switch {
-		case widget.Kind == "filter" && in.Operation == "options":
+		case widget.Kind == "filter" && widget.Binding == "option" && in.Operation == "options":
 			query = m.Options
 			params["arg_search"] = in.Search
 			limit = 40
-		case (widget.Kind == "kpi" || biGrouped(widget.Kind)) && in.Operation == "value":
+		case (widget.Kind == "filter" && widget.Binding != "option" && in.Operation == "options") || (widget.Kind == "kpi" || biGrouped(widget.Kind)) && in.Operation == "value":
 			metricID := widget.Metric
 			if widget.Kind == "kpi" {
 				metricID = widget.Binding
 			}
 			metric, _ := biFind(m.Metrics, metricID)
+			if widget.Kind == "filter" {
+				metric.Expr = "COUNT(*)"
+			}
 			groupBy := ""
 			key, label := "0", "'合计'"
-			if biGrouped(widget.Kind) {
+			if biGrouped(widget.Kind) || widget.Kind == "filter" {
 				dim, _ = biFind(m.Dimensions, widget.Binding)
 				key, label = dim.Expr, dim.Label
 				groupBy = " GROUP BY " + key + ", " + label
@@ -406,7 +434,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 				}
 				if widget.Series != "" {
 					groupBy += " ORDER BY group_id, series"
-				} else if widget.Kind == "line" {
+				} else if widget.Kind == "line" || widget.Kind == "filter" {
 					groupBy += " ORDER BY group_id"
 				} else {
 					groupBy += " ORDER BY value DESC, group_id"
@@ -435,7 +463,28 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			platformError(w, errors.New("组件不支持该操作"))
 			return
 		}
-		if in.Operation != "options" {
+		if strings.Contains(query, "{linked_filters}") {
+			clause := ""
+			if len(linked) > 0 {
+				clause = " AND " + strings.Join(linked, " AND ")
+			}
+			query = strings.ReplaceAll(query, "{linked_filters}", clause)
+		} else if len(linked) > 0 {
+			// Older templates expose one group parameter. Evaluate all predicates in its dimension slot.
+			if strings.Contains(query, "{dimension}") {
+				dim.Expr = "CASE WHEN " + strings.Join(linked, " AND ") + " THEN 1 ELSE 0 END"
+				in.Group = 1
+			} else if widget.Kind == "filter" && widget.Binding == "option" {
+				// Legacy option SQL has its own table scope; it can still list its original candidates.
+				for _, sel := range in.Selections {
+					delete(params, fmt.Sprintf("arg_link_%d", sel.Widget))
+				}
+			} else {
+				platformError(w, errors.New("专用模型查询缺少联动条件占位符"))
+				return
+			}
+		}
+		if in.Operation != "options" || widget.Binding != "option" {
 			query = strings.ReplaceAll(query, "{dimension}", dim.Expr)
 			params["arg_option"] = float64(in.Option)
 			params["arg_group"] = float64(in.Group)

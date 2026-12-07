@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,7 +31,7 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 		must(t, json.Unmarshal(data, &out))
 		return out
 	}
-	doc := map[string]any{"title": "Test", "widgets": []map[string]string{{"kind": "kpi", "binding": "count"}}}
+	doc := map[string]any{"theme": "ocean", "title": "Test", "widgets": []map[string]string{{"kind": "kpi", "binding": "count"}}}
 	preview := map[string]any{"draft": doc, "widget": 0, "operation": "value", "user_id": 10}
 	call(reader, "POST", "preview", preview, 403)
 	if got := call(admin, "POST", "preview", preview, 200)["rows"].([]any)[0].(map[string]any)["value"]; got != float64(1) {
@@ -49,17 +50,23 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 		t.Fatalf("wrong reader scope: %v", result)
 	}
 	doc["title"] = "Revised"
+	doc["theme"] = "night"
 	call(admin, "POST", "save", map[string]any{"revision": 1, "page": doc}, 200)
 	state := call(reader, "GET", "page", nil, 200)["state"].(map[string]any)
-	if state["draft"] != nil || state["published"].(map[string]any)["title"] != "Test" {
+	if state["draft"] != nil || state["published"].(map[string]any)["title"] != "Test" || state["published"].(map[string]any)["theme"] != "ocean" {
 		t.Fatal(state)
 	}
+	saved := call(admin, "GET", "editor", nil, 200)["state"].(map[string]any)
+	if saved["draft"].(map[string]any)["theme"] != "night" {
+		t.Fatal(saved)
+	}
+	call(admin, "POST", "preview", map[string]any{"widget": 0, "operation": "value", "draft": map[string]any{"title": "Bad", "theme": "invalid", "widgets": doc["widgets"]}}, 400)
 	call(admin, "POST", "publish", map[string]any{"revision": 1, "page": doc}, 409)
 	call(admin, "POST", "publish", map[string]any{"revision": 2, "page": doc}, 200)
 	call(reader, "POST", "run", run, 409)
 	call(admin, "POST", "restore", map[string]any{"revision": 3}, 200)
 	state = call(reader, "GET", "page", nil, 200)["state"].(map[string]any)
-	if state["published"].(map[string]any)["title"] != "Test" {
+	if state["published"].(map[string]any)["title"] != "Test" || state["published"].(map[string]any)["theme"] != "ocean" {
 		t.Fatal(state)
 	}
 	t.Setenv("DATASCOPE_BI_MODEL", "")
@@ -77,6 +84,17 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 		{"kind": "summary", "binding": "name", "metric": "avg:owner_id"},
 		{"kind": "pie", "binding": "name", "metric": "count"}, {"kind": "line", "binding": "name", "metric": "count", "series": "owner_id"},
 		{"kind": "date", "binding": "event_date", "grain": "month"}, {"kind": "pivot", "binding": "name", "series": "event_date", "metric": "distinct:owner_id"}}}
+	widgets := free["widgets"].([]map[string]string)
+	free["widgets"] = append(widgets,
+		map[string]string{"kind": "chart", "binding": "name", "metric": "count"},
+		map[string]string{"kind": "filter", "binding": "event_date"},
+		map[string]string{"kind": "pivot", "binding": "event_date", "series": "name", "metric": "count"},
+		map[string]string{"kind": "summary", "binding": "event_date", "metric": "count"})
+	for _, duplicate := range []int{0, 3, 8} {
+		bad := append([]map[string]string(nil), free["widgets"].([]map[string]string)...)
+		bad = append(bad, widgets[duplicate])
+		call(admin, "POST", "preview", map[string]any{"draft": map[string]any{"title": "Bad", "table": "items", "widgets": bad}, "widget": 1, "operation": "value"}, 400)
+	}
 	editor := call(admin, "GET", "editor", nil, 200)
 	if len(editor["datasets"].([]any)) != 1 {
 		t.Fatalf("expected registered table: %v", editor["datasets"])
@@ -128,6 +146,29 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 		}
 	}
 	call(reader, "POST", "run", map[string]any{"version": 4, "widget": 1, "operation": "value", "start": "bad", "end": "2026-01-31"}, 400)
+	selections := []map[string]any{{"widget": 2, "value": 10}, {"widget": 10, "value": "one"}, {"widget": 11, "value": "2025-01-01"}}
+	linked := func(i int, op string, choices []map[string]any) []any {
+		return data(i, op, map[string]any{"selections": choices})
+	}
+	if got := linked(1, "value", selections)[0].(map[string]any)["value"]; got != float64(0) {
+		t.Fatal("intersection", got)
+	}
+	if got := linked(12, "grandTotal", selections[:2])[0].(map[string]any)["value"]; got != float64(1) {
+		t.Fatal("pivot after clearing date", got)
+	}
+	if rows := linked(10, "value", selections); len(rows) != 1 || rows[0].(map[string]any)["label"] != "three" {
+		t.Fatal("chart excludes its own selection", rows)
+	}
+	if rows := linked(11, "options", selections); len(rows) != 1 || rows[0].(map[string]any)["label"] != "2026-01-31 23:59:59" {
+		t.Fatal("cascaded options", rows)
+	}
+	if rows := linked(3, "rows", selections[:1]); len(rows) != 2 {
+		t.Fatal("remaining chart filter", rows)
+	}
+	if rows := linked(3, "rows", []map[string]any{{"widget": 2, "value": 20}}); len(rows) != 0 {
+		t.Fatal("reader row scope", rows)
+	}
+	call(reader, "POST", "run", map[string]any{"version": 4, "widget": 1, "operation": "value", "selections": []map[string]any{{"widget": 1, "value": 10}}}, 400)
 	free["table"] = "unknown"
 	call(admin, "POST", "preview", map[string]any{"draft": free, "widget": 1, "operation": "value"}, 400)
 
@@ -147,6 +188,27 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 		rows := call(admin, "POST", "preview", map[string]any{"draft": draft, "widget": 1, "operation": op, "start": "2026-01-01", "end": "2026-01-31"}, 200)["rows"].([]any)
 		if len(rows) != 1 || rows[0].(map[string]any)["value"] != float64(1) {
 			t.Fatal(op, rows)
+		}
+	}
+	draft["widgets"] = append(draft["widgets"].([]map[string]string),
+		map[string]string{"kind": "chart", "binding": "owner", "metric": "count"},
+		map[string]string{"kind": "chart", "binding": "month", "metric": "count"},
+		map[string]string{"kind": "filter", "binding": "month"})
+	for _, mode := range []string{"legacy", "linked"} {
+		if mode == "linked" {
+			model["group"] = strings.Replace(model["group"].(string), "{date_range}", "{date_range}{linked_filters}", 1)
+			raw, err = json.Marshal(model)
+			must(t, err)
+			must(t, os.WriteFile(file, raw, 0600))
+		}
+		for _, tc := range []struct {
+			i  int
+			op string
+		}{{2, "value"}, {1, "grandTotal"}, {5, "options"}} {
+			rows := call(admin, "POST", "preview", map[string]any{"draft": draft, "widget": tc.i, "operation": tc.op, "selections": []map[string]any{{"widget": 3, "value": 20}, {"widget": 4, "value": 202601}}}, 200)["rows"].([]any)
+			if len(rows) != 1 || rows[0].(map[string]any)["value"] != float64(1) {
+				t.Fatal(mode, tc, rows)
+			}
 		}
 	}
 

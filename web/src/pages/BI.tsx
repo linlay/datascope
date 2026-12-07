@@ -18,10 +18,12 @@ import {
 import { DateControls, SeriesDisplay } from './BIAnalytics';
 import { defaultRange, priorRange, type DateRange } from './biPeriods';
 import { BIChart } from './BIChart';
+import { mockResult, sampleDataset } from './biMock';
 import './bi.css';
 
-type Kind = 'date' | 'pivot' | 'filter' | 'kpi' | 'chart' | 'ranking' | 'summary' | 'pie' | 'line' | 'table';
-interface Widget {
+export type Kind =
+  'date' | 'pivot' | 'filter' | 'kpi' | 'chart' | 'ranking' | 'summary' | 'pie' | 'line' | 'table';
+export interface Widget {
   kind: Kind;
   binding: string;
   metric?: string;
@@ -30,7 +32,10 @@ interface Widget {
   preset?: string;
   grain?: string;
 }
+const themes = { default: '跟随控制台', ocean: '海蓝', amber: '暖砂', night: '深夜' };
+type Theme = keyof typeof themes;
 interface Page {
+  theme?: Theme;
   table?: string;
   title: string;
   widgets: Widget[];
@@ -41,7 +46,7 @@ interface Choice {
   unit?: string;
   dateEligible?: boolean;
 }
-interface Dataset {
+export interface Dataset {
   id: string;
   name: string;
   dimensions: Choice[];
@@ -60,7 +65,7 @@ interface Model {
   state: { revision: number; version: number; draft?: Page; published?: Page };
 }
 type Row = Record<string, string | number | null>;
-interface Result {
+export interface Result {
   rows: Row[];
   columns: string[];
   truncated: boolean;
@@ -107,23 +112,58 @@ function WidgetIcon({ kind }: { kind: Kind }) {
     </span>
   );
 }
-function WidgetSample({ kind, empty = false }: { kind: Kind; empty?: boolean }) {
+const MockSource = createContext<((request: object) => Result) | undefined>(undefined);
+
+function WidgetSample({
+  kind,
+  widget,
+  model,
+  dataset,
+  empty = false,
+}: {
+  kind: Kind;
+  widget?: Widget;
+  model?: Model;
+  dataset?: Dataset;
+  empty?: boolean;
+}) {
+  const source = dataset ?? sampleDataset;
+  const w = widget ?? {
+    kind,
+    binding: kind === 'kpi' ? 'count' : 'region',
+    metric: 'count',
+    series: kind === 'pivot' ? 'channel' : undefined,
+  };
+  const range = defaultRange(w.preset);
+  const result = (request: object) =>
+    mockResult(
+      w,
+      dataset ??
+        (model ? { ...sampleDataset, dimensions: model.dimensions, metrics: model.metrics } : source),
+      request,
+      !!model && !dataset,
+    );
   return (
     <figure className="bi-sample" data-kind={kind}>
-      <div aria-hidden="true" className="bi-sketch">
-        {kind === 'pivot' ? (
-          <PartitionOutlined />
-        ) : kind === 'date' ? (
-          <CalendarOutlined />
-        ) : kind === 'pie' ? (
-          <PieChartOutlined />
-        ) : kind === 'line' ? (
-          <LineChartOutlined />
-        ) : (
-          Array.from({ length: kind === 'table' || kind === 'summary' ? 9 : 3 }, (_, i) => <i key={i} />)
-        )}
+      <figcaption>{empty ? '暂无匹配数据 · 以下为模拟示例' : '模拟数据'}</figcaption>
+      <div className="bi-mock-body" ref={(el) => el?.setAttribute('inert', '')}>
+        <MockSource.Provider value={result}>
+          <Links.Provider value={{ choices: [], select: () => {} }}>
+            <DateContext.Provider value={{ range, change: () => {} }}>
+              {kind === 'date' ? (
+                <DateWidget
+                  key={w.preset}
+                  field={dataset?.dimensions.find((d) => d.id === w.binding)?.name ?? model?.dateName}
+                />
+              ) : model && !dataset ? (
+                <WidgetView db="" model={model} w={w} i={0} />
+              ) : (
+                <TableWidget db="" dataset={source} w={w} i={0} version={0} />
+              )}
+            </DateContext.Provider>
+          </Links.Provider>
+        </MockSource.Provider>
       </div>
-      <figcaption>{empty ? '暂无匹配数据' : '样式示意'}</figcaption>
     </figure>
   );
 }
@@ -211,6 +251,13 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
   const canDate = ds ? dateFields.length > 0 : !!m.hasDate;
   const hasSeries = config.dimensions.length > 1 && (!!ds || m.hasSeries);
   const hasDate = page.widgets.some((w) => w.kind === 'date');
+  const filterFields = ds?.dimensions ?? [
+    { id: 'option', name: m.filter },
+    ...m.dimensions.filter((d) => d.id !== 'option'),
+  ];
+  const filterAvailable = (id: string, index = -1) =>
+    !page.widgets.some((w, i) => i !== index && w.kind === 'filter' && w.binding === id);
+  const nextFilter = filterFields.find((d) => filterAvailable(d.id));
   function switchTable(table: string) {
     if (page.widgets.length && !confirm('切换数据来源会清空当前画布的组件，继续吗？')) return;
     change({ ...page, table: table || undefined, widgets: [] });
@@ -223,14 +270,22 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
       (kind === 'date' && !canDate)
     )
       return;
-    if (kind !== 'kpi' && page.widgets.some((w) => w.kind === kind)) {
+    if (page.widgets.length >= 16) {
+      msg('画布最多添加 16 个组件');
+      return;
+    }
+    if (kind === 'filter' && !nextFilter) {
+      msg('每个字段只能添加一个筛选器');
+      return;
+    }
+    if ((kind === 'date' || kind === 'table') && page.widgets.some((w) => w.kind === kind)) {
       msg('此组件已在画布中');
       return;
     }
     const w: Widget = {
       kind,
       binding: {
-        filter: ds ? ds.dimensions[0].id : 'option',
+        filter: nextFilter?.id ?? '',
         date: ds
           ? ((dateFields.find((c) => /date|time|日期|时间/i.test(c.id)) ?? dateFields[0])?.id ?? '')
           : 'date',
@@ -288,7 +343,14 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
             ? '需要两个可用维度和支持系列的模型'
             : undefined
       }
-      disabled={!usable || (k === 'pivot' && !hasSeries) || (k === 'date' && !canDate)}
+      disabled={
+        !usable ||
+        page.widgets.length >= 16 ||
+        (k === 'filter' && !nextFilter) ||
+        ((k === 'table' || k === 'date') && page.widgets.some((w) => w.kind === k)) ||
+        (k === 'pivot' && !hasSeries) ||
+        (k === 'date' && !canDate)
+      }
       draggable
       onDragStart={(e) => e.dataTransfer.setData('bi-kind', k)}
       onClick={() => add(k)}
@@ -297,7 +359,10 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
     </button>
   ));
   return (
-    <main className={`bi${preview ? ' bi-preview-open' : ''}${expanded ? ' bi-expanded' : ''}`}>
+    <main
+      data-bi-theme={(editor ? page.theme : m.state.published?.theme) || 'default'}
+      className={`bi${preview ? ' bi-preview-open' : ''}${expanded ? ' bi-expanded' : ''}`}
+    >
       <header>
         <div>
           <small>
@@ -400,6 +465,19 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
                   onChange={(e) => change({ ...page, title: e.target.value })}
                 />
               </label>
+              <label>
+                看板主题{' '}
+                <select
+                  value={page.theme || 'default'}
+                  onChange={(e) => change({ ...page, theme: e.target.value as Theme })}
+                >
+                  {Object.entries(themes).map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="bi-grid">
                 {page.widgets.map((w, i) => (
                   <article key={i} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, i)}>
@@ -416,22 +494,19 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
                         <HolderOutlined />
                       </button>
                     </div>
-                    <WidgetSample kind={w.kind} />
-                    {w.kind === 'filter' &&
-                      (ds ? (
-                        <label>
-                          筛选字段{' '}
-                          <select value={w.binding} onChange={(e) => bind(i, 'binding', e.target.value)}>
-                            {ds.dimensions.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : (
-                        <p>绑定「{m.filter}」，影响图、卡和明细。</p>
-                      ))}
+                    <WidgetSample kind={w.kind} widget={w} model={m} dataset={ds} />
+                    {w.kind === 'filter' && (
+                      <label>
+                        筛选字段{' '}
+                        <select value={w.binding} onChange={(e) => bind(i, 'binding', e.target.value)}>
+                          {filterFields.map((c) => (
+                            <option key={c.id} value={c.id} disabled={!filterAvailable(c.id, i)}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {w.kind === 'date' && (
                       <>
                         {ds ? (
@@ -576,7 +651,8 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
                   关闭预览
                 </button>
                 <span role="status">
-                  {JSON.stringify(page) !== JSON.stringify(preview.page) && '草稿有更新'}
+                  {JSON.stringify({ ...page, theme: undefined }) !==
+                    JSON.stringify({ ...preview.page, theme: undefined }) && '草稿有更新'}
                 </span>
               </div>
               {preview.page.widgets.length ? (
@@ -602,12 +678,21 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
   );
 }
 
+type LinkedValue = string | number | null;
+type LinkedChoice = { widget: number; value: LinkedValue; label: string };
+const Links = createContext<{
+  choices: LinkedChoice[];
+  select: (widget: number, value: LinkedValue | undefined, label: string, toggle?: boolean) => void;
+}>({ choices: [], select: () => {} });
 function useResult(db: string, input: object | null, draft?: Page) {
   const { range } = useContext(DateContext);
-  const body = JSON.stringify(input && { ...range, ...input });
+  const { choices } = useContext(Links);
+  const mock = useContext(MockSource);
+  const selections = choices.map(({ widget, value }) => ({ widget, value }));
+  const body = JSON.stringify(input && { ...range, ...input, selections });
   const [answer, set] = useState<{ key: string; data?: Result; error?: string }>();
   useEffect(() => {
-    if (body === 'null') return;
+    if (mock || body === 'null') return;
     const ac = new AbortController();
     api<Result>(db, draft ? 'preview' : 'run', { ...JSON.parse(body), draft }, ac.signal)
       .then((data) => {
@@ -617,7 +702,8 @@ function useResult(db: string, input: object | null, draft?: Page) {
         if (!ac.signal.aborted) set({ key: body, error: e.message });
       });
     return () => ac.abort();
-  }, [db, body, draft]);
+  }, [db, body, draft, mock]);
+  if (mock && input) return { key: body, data: mock(input), error: undefined };
   return answer?.key === body ? answer : undefined;
 }
 const DateContext = createContext<{ range?: DateRange; change: (range: DateRange) => void }>({
@@ -626,6 +712,17 @@ const DateContext = createContext<{ range?: DateRange; change: (range: DateRange
 function Reader(props: { db: string; model: Model; page: Page; preview?: boolean }) {
   const date = props.page.widgets.find((w) => w.kind === 'date');
   const [range, change] = useState(() => defaultRange(date?.preset));
+  const [choices, setChoices] = useState<LinkedChoice[]>([]);
+  function select(widget: number, value: LinkedValue | undefined, label: string, toggle = false) {
+    setChoices((previous) => {
+      const keep = previous.filter((c) => c.widget !== widget);
+      if (value === undefined || (toggle && previous.some((c) => c.widget === widget && c.value === value)))
+        return keep;
+      return [...keep, { widget, value, label }].sort((a, b) => a.widget - b.widget);
+    });
+  }
+  const dims =
+    props.model.datasets.find((d) => d.id === props.page.table)?.dimensions ?? props.model.dimensions;
   const reader = props.page.table ? (
     <TableReader key={date && range.start + range.end} {...props} />
   ) : props.model.dimensions.length ? (
@@ -634,7 +731,24 @@ function Reader(props: { db: string; model: Model; page: Page; preview?: boolean
     <p role="alert">此页面依赖专用数据模型。请恢复模型配置，或在编辑页选择数据表重新绑定。</p>
   );
   return (
-    <DateContext.Provider value={{ range: date ? range : undefined, change }}>{reader}</DateContext.Provider>
+    <DateContext.Provider value={{ range: date ? range : undefined, change }}>
+      <Links.Provider value={{ choices, select }}>
+        {choices.length > 0 && (
+          <div className="bi-actions" aria-label="当前筛选条件">
+            {choices.map((c) => {
+              const w = props.page.widgets[c.widget];
+              const field = dims.find((d) => d.id === w.binding)?.name ?? props.model.filter;
+              return (
+                <button key={c.widget} onClick={() => select(c.widget, undefined, '')} title="清除此条件">
+                  {labels[w.kind]} {c.widget + 1} · {field}：{c.label} ×
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {reader}
+      </Links.Provider>
+    </DateContext.Provider>
   );
 }
 function DateWidget({ field }: { field?: string }) {
@@ -659,29 +773,17 @@ function ModelReader({
   page: Page;
   preview?: boolean;
 }) {
-  const [option, select] = useState(0),
-    [group, groupBy] = useState({ id: 0, label: '' });
   return (
     <>
       <p className="bi-context">
         {preview ? '草稿预览' : '发布版 v' + model.state.version}　·　当前平台账号绑定的业务身份　
-        {group.id > 0 && <button onClick={() => groupBy({ id: 0, label: '' })}>{group.label} ×</button>}
       </p>
       <div className="bi-grid">
         {page.widgets.map((w, i) =>
           w.kind === 'date' ? (
             <DateWidget key={i} field={model.dateName} />
           ) : (
-            <WidgetView
-              key={i}
-              draft={preview ? page : undefined}
-              {...{ db, model, w, i, option, group: group.id }}
-              onOption={(v) => {
-                select(v);
-                groupBy({ id: 0, label: '' });
-              }}
-              onGroup={(id, label) => groupBy(group.id === id ? { id: 0, label: '' } : { id, label })}
-            />
+            <WidgetView key={i} draft={preview ? page : undefined} {...{ db, model, w, i }} />
           ),
         )}
       </div>
@@ -694,28 +796,22 @@ function WidgetView({
   model,
   w,
   i,
-  option,
-  group,
-  onOption,
-  onGroup,
 }: {
   draft?: Page;
   db: string;
   model: Model;
   w: Widget;
   i: number;
-  option: number;
-  group: number;
-  onOption: (v: number) => void;
-  onGroup: (v: number, label: string) => void;
 }) {
   const [search, setSearch] = useState(''),
     [term, setTerm] = useState(''),
-    [pick, setPick] = useState(''),
     [cursor, setCursor] = useState<{ key: string; ids: number[] }>({ key: '', ids: [0] }),
     [expanded, expand] = useState<{ key: string; id: number }>();
   const { range } = useContext(DateContext);
-  const key = JSON.stringify([option, group, range]),
+  const { choices, select } = useContext(Links);
+  const own = choices.find((c) => c.widget === i);
+  const onGroup = (key: LinkedValue, label: string) => select(i, key, label, true);
+  const key = JSON.stringify([choices, range]),
     ids = cursor.key === key ? cursor.ids : [0],
     after = ids[ids.length - 1],
     rowKey = key + '/' + after;
@@ -731,14 +827,12 @@ function WidgetView({
       : {
           ...base,
           operation: type === 'table' ? 'rows' : 'value',
-          option,
-          group: grouped(type) ? 0 : group,
           after: type === 'table' ? after : 0,
         };
   const ans = useResult(db, request, draft),
     lines = useResult(
       db,
-      expanded?.key === rowKey ? { ...base, operation: 'lines', option, group, order: expanded.id } : null,
+      expanded?.key === rowKey ? { ...base, operation: 'lines', order: expanded.id } : null,
       draft,
     );
   const metric = model.metrics.find((c) => c.id === (grouped(w.kind) ? w.metric : w.binding)),
@@ -752,7 +846,7 @@ function WidgetView({
   const title = {
     pivot: '数据透视表 · ' + metric?.name,
     date: '日期范围',
-    filter: model.filter + '筛选',
+    filter: (w.binding === 'option' ? model.filter : dim?.name) + '筛选',
     pie: (dim?.name || '') + ' · ' + metric?.name,
     line: (dim?.name || '') + ' · ' + metric?.name,
     ranking: (dim?.name || '') + ' · ' + metric?.name + '排名',
@@ -766,7 +860,7 @@ function WidgetView({
       <h3>
         <WidgetIcon kind={w.kind} /> {title}
       </h3>
-      {type === 'filter' && (
+      {type === 'filter' && w.binding === 'option' && (
         <label>
           检索候选{' '}
           <input placeholder="名称或编码" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -791,43 +885,31 @@ function WidgetView({
           {w.series &&
             (ans.data.rows.length ? (
               <SeriesWidget
+                selected={own?.value}
                 db={db}
                 request={request}
                 draft={draft}
                 w={w}
                 data={ans.data}
                 format={number}
-                onPick={(r) => onGroup(Number(r.group_id), String(r.label))}
+                onPick={(r) => onGroup(r.group_id, String(r.label))}
               />
             ) : (
-              <WidgetSample kind={w.kind} empty />
+              <WidgetSample kind={w.kind} widget={w} model={model} empty />
             ))}
           {type === 'filter' && (
             <>
-              <select
-                aria-label={model.filter}
-                value={option}
-                onChange={(e) => {
-                  setPick(e.target.selectedOptions[0].text);
-                  onOption(Number(e.target.value));
-                }}
-              >
-                <option value={0}>全部{model.filter}</option>
-                {option > 0 && !rows.some((r) => Number(r.id) === option) && (
-                  <option value={option}>{pick}</option>
-                )}
-                {rows.map((r) => (
-                  <option key={Number(r.id)} value={Number(r.id)}>
-                    {String(r.label)}
-                  </option>
-                ))}
-              </select>
+              <LinkedFilter
+                title={title || '筛选'}
+                index={i}
+                rows={rows.map((r) => ({ key: w.binding === 'option' ? r.id : r.group_id, label: r.label }))}
+              />
               {ans.data.truncated && <small>仅列出部分候选，输入名称可缩小范围。</small>}
             </>
           )}
           {type === 'kpi' &&
             (rows[0]?.value == null ? (
-              <WidgetSample kind={type} empty />
+              <WidgetSample kind={type} widget={w} model={model} empty />
             ) : (
               <strong className="bi-number">{number(rows[0].value)}</strong>
             ))}
@@ -836,10 +918,11 @@ function WidgetView({
             (rows.length ? (
               <BIChart kind={type} rows={rows} truncated={ans.data.truncated} format={number} />
             ) : (
-              <WidgetSample kind={type} empty />
+              <WidgetSample kind={type} widget={w} model={model} empty />
             ))}
           {(type === 'ranking' || type === 'summary') && (
             <GroupedResult
+              emptySample={<WidgetSample kind={type} widget={w} model={model} empty />}
               kind={type}
               rows={rows}
               dimension={dim?.name}
@@ -848,16 +931,16 @@ function WidgetView({
             />
           )}
           {(type === 'filter' || type === 'chart') && !w.series && !rows.length && (
-            <WidgetSample kind={type} empty />
+            <WidgetSample kind={type} widget={w} model={model} empty />
           )}
           {type === 'chart' && !w.series && (
             <>
               {rows.map((r) => (
                 <button
                   className="bi-bar"
-                  key={Number(r.group_id)}
-                  aria-pressed={group === r.group_id}
-                  onClick={() => onGroup(Number(r.group_id), String(r.label))}
+                  key={JSON.stringify(r.group_id)}
+                  aria-pressed={own?.value === r.group_id}
+                  onClick={() => onGroup(r.group_id, String(r.label))}
                 >
                   <span>{String(r.label)}</span>
                   <i>
@@ -876,7 +959,11 @@ function WidgetView({
           {grouped(type) && ans.data.truncated && <small>分组结果已截断</small>}
           {type === 'table' && (
             <>
-              <Grid data={ans.data} open={(id) => expand({ key: rowKey, id })} />
+              <Grid
+                data={ans.data}
+                emptySample={<WidgetSample kind="table" widget={w} model={model} empty />}
+                open={(id) => expand({ key: rowKey, id })}
+              />
               <footer>
                 <button disabled={ids.length === 1} onClick={() => setCursor({ key, ids: ids.slice(0, -1) })}>
                   上一页
@@ -917,19 +1004,21 @@ function WidgetView({
   );
 }
 function GroupedResult({
+  emptySample,
   kind,
   rows,
   dimension,
   metric,
   format = (v) => Number(v).toLocaleString(),
 }: {
+  emptySample: React.ReactNode;
   kind: 'ranking' | 'summary';
   rows: Row[];
   dimension?: string;
   metric?: string;
   format?: (value: unknown) => string;
 }) {
-  if (!rows.length) return <WidgetSample kind={kind} empty />;
+  if (!rows.length) return emptySample;
   if (kind === 'ranking')
     return (
       <ol className="bi-ranking">
@@ -962,7 +1051,15 @@ function GroupedResult({
     </div>
   );
 }
-function Grid({ data, open }: { data: Result; open?: (id: number) => void }) {
+function Grid({
+  data,
+  open,
+  emptySample,
+}: {
+  data: Result;
+  emptySample?: React.ReactNode;
+  open?: (id: number) => void;
+}) {
   const cols = data.columns.filter((c) => c !== 'row_id');
   return (
     <div className="bi-scroll">
@@ -994,12 +1091,50 @@ function Grid({ data, open }: { data: Result; open?: (id: number) => void }) {
           ))}
         </tbody>
       </table>
-      {!data.rows.length && <WidgetSample kind="table" empty />}
+      {!data.rows.length && (emptySample ?? <p>暂无匹配数据</p>)}
     </div>
   );
 }
 
-type TableSelection = { value: string | null } | undefined;
+function LinkedFilter({
+  title,
+  index,
+  rows,
+}: {
+  title: string;
+  index: number;
+  rows: { key: LinkedValue; label: LinkedValue }[];
+}) {
+  const { choices, select } = useContext(Links);
+  const own = choices.find((c) => c.widget === index);
+  const options = rows.map((r) => ({
+    key: JSON.stringify(r.key),
+    label: String(r.label ?? '空值') || '（空字符串）',
+  }));
+  const value = own ? JSON.stringify(own.value) : '';
+  if (own && !options.some((o) => o.key === value)) options.unshift({ key: value, label: own.label });
+  return (
+    <select
+      aria-label={title}
+      value={value}
+      onChange={(e) =>
+        select(
+          index,
+          e.target.value ? JSON.parse(e.target.value) : undefined,
+          e.target.selectedOptions[0].text,
+        )
+      }
+    >
+      <option value="">全部</option>
+      {options.map((o) => (
+        <option key={o.key} value={o.key}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function TableReader({
   db,
   model,
@@ -1011,15 +1146,12 @@ function TableReader({
   page: Page;
   preview?: boolean;
 }) {
-  const [filter, selectFilter] = useState<string>(),
-    [group, selectGroup] = useState<TableSelection>();
   const dataset = model.datasets.find((ds) => ds.id === page.table);
   if (!dataset) return <p role="alert">数据表或开放字段已变更，请由页面作者重新核对绑定。</p>;
   return (
     <>
       <p className="bi-context">
         {dataset.name}　·　{preview ? '草稿预览' : '发布版 v' + model.state.version}　·　本人权限
-        {group && <button onClick={() => selectGroup(undefined)}>清除分组：{group.value ?? '空值'} ×</button>}
       </p>
       <div className="bi-grid">
         {page.widgets.map((w, i) =>
@@ -1028,14 +1160,9 @@ function TableReader({
           ) : (
             <TableWidget
               key={i}
-              {...{ db, w, i, dataset, filter, group }}
+              {...{ db, w, i, dataset }}
               version={model.state.version}
               draft={preview ? page : undefined}
-              onFilter={(v) => {
-                selectFilter(v);
-                selectGroup(undefined);
-              }}
-              onGroup={(v) => selectGroup(group?.value === v ? undefined : { value: v })}
             />
           ),
         )}
@@ -1048,34 +1175,21 @@ function TableWidget({
   w,
   i,
   dataset,
-  filter,
-  group,
   version,
   draft,
-  onFilter,
-  onGroup,
 }: {
   db: string;
   w: Widget;
   i: number;
   dataset: Dataset;
-  filter?: string;
-  group: TableSelection;
   version: number;
   draft?: Page;
-  onFilter: (v: string | undefined) => void;
-  onGroup: (v: string | null) => void;
 }) {
   const op = w.kind === 'table' ? 'rows' : w.kind === 'filter' ? 'options' : 'value';
-  const linked = w.kind === 'table' || w.kind === 'kpi';
-  const request = {
-    widget: i,
-    version,
-    operation: op,
-    filterValue: w.kind === 'filter' ? undefined : filter,
-    groupValue: linked ? group?.value : undefined,
-    nullGroup: linked && group?.value === null,
-  };
+  const { choices, select } = useContext(Links);
+  const own = choices.find((c) => c.widget === i);
+  const onGroup = (value: LinkedValue) => select(i, value, String(value ?? '空值'), true);
+  const request = { widget: i, version, operation: op };
   const result = useResult(db, request, draft);
   const dim = dataset.dimensions.find((c) => c.id === w.binding)?.name;
   const metric = dataset.metrics.find((c) => c.id === (grouped(w.kind) ? w.metric : w.binding))?.name;
@@ -1111,45 +1225,39 @@ function TableWidget({
           {w.series &&
             (data.rows.length ? (
               <SeriesWidget
+                selected={own?.value}
                 db={db}
                 request={request}
                 draft={draft}
                 w={w}
                 data={data}
-                onPick={(r) => onGroup(r.label == null ? null : String(r.label))}
+                onPick={(r) => onGroup(r.label)}
               />
             ) : (
-              <WidgetSample kind={w.kind} empty />
+              <WidgetSample kind={w.kind} widget={w} dataset={dataset} empty />
             ))}
           {w.kind === 'filter' && (
-            <select
-              aria-label={title}
-              value={filter === undefined ? '' : JSON.stringify(filter)}
-              onChange={(e) => onFilter(e.target.value === '' ? undefined : JSON.parse(e.target.value))}
-            >
-              <option value="">全部</option>
-              {data.rows.map((r) => (
-                <option key={String(r.label)} value={JSON.stringify(String(r.label))}>
-                  {String(r.label) || '（空字符串）'}
-                </option>
-              ))}
-            </select>
+            <LinkedFilter
+              title={title || '筛选'}
+              index={i}
+              rows={data.rows.map((r) => ({ key: r.label, label: r.label }))}
+            />
           )}
           {w.kind === 'kpi' &&
             (data.rows[0]?.value == null ? (
-              <WidgetSample kind="kpi" empty />
+              <WidgetSample kind="kpi" widget={w} dataset={dataset} empty />
             ) : (
               <strong className="bi-number">{Number(data.rows[0].value).toLocaleString()}</strong>
             ))}
           {w.kind === 'chart' &&
             !w.series &&
             data.rows.map((r) => {
-              const v = r.label == null ? null : String(r.label);
+              const v = r.label;
               return (
                 <button
                   key={JSON.stringify(v)}
                   className="bi-bar"
-                  aria-pressed={group?.value === v}
+                  aria-pressed={own?.value === v}
                   onClick={() => onGroup(v)}
                 >
                   <span>{v ?? '空值'}</span>
@@ -1161,17 +1269,23 @@ function TableWidget({
               );
             })}
           {(w.kind === 'filter' || w.kind === 'chart') && !w.series && !data.rows.length && (
-            <WidgetSample kind={w.kind} empty />
+            <WidgetSample kind={w.kind} widget={w} dataset={dataset} empty />
           )}
           {!w.series &&
             (w.kind === 'pie' || w.kind === 'line') &&
             (data.rows.length ? (
               <BIChart kind={w.kind} rows={data.rows} truncated={data.truncated} />
             ) : (
-              <WidgetSample kind={w.kind} empty />
+              <WidgetSample kind={w.kind} widget={w} dataset={dataset} empty />
             ))}
           {(w.kind === 'ranking' || w.kind === 'summary') && (
-            <GroupedResult kind={w.kind} rows={data.rows} dimension={dim} metric={metric} />
+            <GroupedResult
+              emptySample={<WidgetSample kind={w.kind} widget={w} dataset={dataset} empty />}
+              kind={w.kind}
+              rows={data.rows}
+              dimension={dim}
+              metric={metric}
+            />
           )}
           {w.kind === 'table' && (
             <div className="bi-scroll">
@@ -1193,7 +1307,7 @@ function TableWidget({
                   ))}
                 </tbody>
               </table>
-              {!data.rows.length && <WidgetSample kind="table" empty />}
+              {!data.rows.length && <WidgetSample kind="table" widget={w} dataset={dataset} empty />}
             </div>
           )}
           {data.truncated && <small>已达到返回上限，仅展示部分结果。</small>}
@@ -1238,6 +1352,7 @@ function Comparison({
   );
 }
 function SeriesWidget({
+  selected,
   db,
   request,
   draft,
@@ -1246,6 +1361,7 @@ function SeriesWidget({
   format = (v) => v.toLocaleString(),
   onPick,
 }: {
+  selected?: LinkedValue;
   db: string;
   request: object;
   draft?: Page;
@@ -1264,6 +1380,7 @@ function SeriesWidget({
   if (pivot && (!row?.data || !column?.data || !grand?.data)) return <p>正在查询合计…</p>;
   return (
     <SeriesDisplay
+      selected={selected}
       kind={w.kind}
       rows={data.rows}
       totals={pivot ? [row!.data!.rows, column!.data!.rows, grand!.data!.rows] : undefined}

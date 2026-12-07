@@ -29,9 +29,9 @@ func biGroupField(ds bi.Dataset, page biPage, binding string) string {
 }
 
 // Page bindings have already been checked against the current source policy.
-func biTableQuery(ds bi.Dataset, page biPage, index int, operation string, filter, group *string, nullGroup bool, dateCondition string) (string, map[string]any, error) {
+func biTableQuery(ds bi.Dataset, page biPage, index int, operation string, filter, group *string, nullGroup bool, dateCondition string, linked []string) (string, map[string]any, error) {
 	params := map[string]any{}
-	conditions := []string{}
+	conditions := append([]string{}, linked...)
 	if dateCondition != "" {
 		conditions = append(conditions, dateCondition)
 	}
@@ -48,6 +48,7 @@ func biTableQuery(ds bi.Dataset, page biPage, index int, operation string, filte
 		case c.Kind == "filter" && w.Kind != "filter" && filter != nil:
 			conditions = append(conditions, field+" = :arg_filter")
 			params["arg_filter"] = *filter
+			filter = nil // Legacy scalar requests address the first configured filter.
 		case c.Kind == "chart" && (w.Kind == "kpi" || w.Kind == "table"):
 			field = biGroupField(ds, page, c.Binding)
 			if nullGroup {
@@ -56,6 +57,8 @@ func biTableQuery(ds bi.Dataset, page biPage, index int, operation string, filte
 				conditions = append(conditions, field+" = :arg_group")
 				params["arg_group"] = *group
 			}
+			group = nil
+			nullGroup = false
 		}
 	}
 	tail := " FROM " + ds.From

@@ -1,3 +1,4 @@
+import { seriesColor } from './biColors';
 import { defaultRange, type DateRange } from './biPeriods';
 import { useState } from 'react';
 
@@ -43,15 +44,17 @@ export function DateControls({
 
 type Row = Record<string, string | number | null>;
 type Value = Row[string];
-const palette = ['#347d77', '#b1703a', '#666fa8', '#a54f73', '#648244', '#437fad', '#946a46', '#84639b'];
+
 const label = (v: Value) => String(v ?? '空值');
 export function SeriesDisplay({
+  selected,
   kind,
   rows,
   totals,
   format,
   onPick,
 }: {
+  selected?: Value;
   kind: string;
   rows: Row[];
   totals?: Row[][];
@@ -130,7 +133,7 @@ export function SeriesDisplay({
       <div className="bi-series-legend">
         {columns.map((s, j) => (
           <span key={JSON.stringify(s)}>
-            <i style={{ background: palette[j % palette.length] }} />
+            <i style={{ background: seriesColor(j) }} />
             {label(series.get(s)!)}
           </span>
         ))}
@@ -152,7 +155,7 @@ export function SeriesDisplay({
           ))}
           <line x1={left} x2={width} y1={y(0)} y2={y(0)} stroke="currentColor" opacity=".3" />
           {columns.map((s, j) => {
-            const color = palette[j % palette.length],
+            const color = seriesColor(j),
               bw = (0.78 * band) / columns.length;
             let path = '',
               gap = true;
@@ -178,6 +181,9 @@ export function SeriesDisplay({
                     height={Math.max(1, Math.abs(top - y(0)))}
                     fill={color}
                     role="button"
+                    aria-pressed={selected === g}
+                    stroke={selected === g ? 'currentColor' : undefined}
+                    strokeWidth={selected === g ? 2 : undefined}
                     tabIndex={0}
                     aria-label={label(r.label) + ' ' + label(r.series) + ' ' + display(r.value)}
                     onClick={() => onPick(r)}
