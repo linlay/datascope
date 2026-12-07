@@ -23,7 +23,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function open(t, { table, editor, widgets, query, write, capabilities = {}, metrics = dataset.metrics, dimensions = dataset.dimensions }) {
+async function open(t, { table, editor, widgets, query, write, configure = false, capabilities = {}, metrics = dataset.metrics, dimensions = dataset.dimensions }) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   t.after(() => page.close());
   const doc = { title: 'Initial', table, widgets };
@@ -42,7 +42,7 @@ async function open(t, { table, editor, widgets, query, write, capabilities = {}
       await route.fulfill({ json: Array.isArray(rows) ? { rows, columns: Object.keys(rows[0] ?? {}), truncated: false } : rows });
     }
   });
-  await page.goto(base + (editor ? '?edit' : ''));
+  await page.goto(base + (editor ? '?edit' + (configure ? '&configure' : '') : ''));
   return page;
 }
 
@@ -202,7 +202,7 @@ test('date range and per-chart grains can be edited independently', async t => {
   await (await inspectCard(page, 2)).getByLabel('缺失值处理').selectOption('connect');
   assert.equal(await (await inspectCard(page, 1)).getByLabel('分组粒度').inputValue(), 'day');
   assert.equal(await (await inspectCard(page, 0)).getByLabel('分组粒度').count(), 0);
-  await (await inspectCard(page, 0)).getByRole('button', { name: '移除' }).click();
+  await page.locator('.bi-canvas > .bi-grid > article').nth(0).getByRole('button', { name: '移除' }).click();
   await page.getByRole('button', { name: '保存草稿' }).click();
   await page.getByText('草稿已保存', { exact: true }).waitFor();
   assert.deepEqual(writes[0].map(w => [w.grain,w.axis,w.missing]), [['day',undefined,undefined],['year','time','connect']]);
@@ -234,10 +234,11 @@ test('custom filter targets survive reorder and deletion without selecting new c
     { kind: 'filter', binding: 'region' }, { kind: 'kpi', binding: 'count' }, { kind: 'kpi', binding: 'count' }],
     write: async (_op, body) => writes.push(body.page.widgets) });
   const cards = page.locator('.bi-canvas > .bi-grid > article');
+  await (await inspectCard(page, 0)).locator('.bi-link-settings summary').click();
   await (await inspectCard(page, 0)).locator('select[aria-label="作用范围"]').selectOption('custom');
   const targets = (await inspectCard(page, 0)).locator('.bi-scope input');
   await targets.nth(1).uncheck();
-  await (await inspectCard(page, 2)).getByRole('button', { name: '前移' }).click();
+  await page.locator('.bi-canvas > .bi-grid > article').nth(2).getByRole('button', { name: '前移' }).click();
   await inspectCard(page, 0);
   assert.equal(await targets.nth(0).isChecked(), false);
   assert.equal(await targets.nth(1).isChecked(), true);
@@ -247,7 +248,7 @@ test('custom filter targets survive reorder and deletion without selecting new c
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await page.getByText('草稿已保存', { exact: true }).waitFor();
   assert.deepEqual(writes[0][0].targets, [writes[0][2].id]);
-  await (await inspectCard(page, 2)).getByRole('button', { name: '移除' }).click();
+  await page.locator('.bi-canvas > .bi-grid > article').nth(2).getByRole('button', { name: '移除' }).click();
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   await page.getByText('草稿已保存', { exact: true }).waitFor();
   assert.deepEqual(writes[1][0].targets, []);
@@ -470,7 +471,7 @@ test('undo and redo restore chart bindings, removed cards and saved draft state'
   await settings.getByLabel('分组维度').selectOption('channel');
   await page.getByRole('button',{name:'保存草稿',exact:true}).click();
   await page.getByText('草稿已保存',{exact:true}).waitFor();
-  await settings.getByRole('button',{name:'移除'}).click();
+  await page.locator('.bi-canvas > .bi-grid > article').first().getByRole('button',{name:'移除'}).click();
   assert.equal(await page.locator('.bi-canvas .bi-pick').count(),0);
   await page.getByRole('button',{name:'撤销',exact:true}).click();
   await page.getByText('已回到保存状态').waitFor();
@@ -638,6 +639,7 @@ test('author binds a second table and maps a dashboard filter to its column', as
     widgets:[{kind:'filter',binding:'region',id:'area'},{kind:'kpi',binding:'count',id:'total'}],
     capabilities:{datasets:[dataset,payments]}, write:async (_,input) => { saved=input.page; }});
   await (await inspectCard(page,1)).getByLabel('组件数据表').selectOption('payments');
+  await (await inspectCard(page,0)).locator('.bi-link-settings summary').click();
   const mapping = (await inspectCard(page,0)).getByRole('group',{name:'目标字段映射'}).getByRole('combobox');
   assert.equal(await mapping.inputValue(),'inherit');
   await mapping.selectOption('field:payment_region');
@@ -669,4 +671,84 @@ test('widget width can vary between charts and persists in preview and publicati
     assert.ok(full > half && half > quarter);
     assert.ok(Math.abs(full - (2 * half + 12)) < 1 && Math.abs(half - (2 * quarter + 12)) < 1);
   }
+});
+
+test('card edge previews and commits one undoable resize; card toolbar acts on its own widget', async t => {
+  const page = await open(t, { editor: true, table: 'sales',
+    widgets: [{ ...chart, width: 'quarter' }, { ...chart, kind: 'line', width: 'half' }], query: () => [] });
+  const cards = page.locator('.bi-canvas > .bi-grid > article');
+  const handle = cards.first().getByRole('button', { name: '调整组件宽度' });
+  const box = await handle.boundingBox();
+  const original = await cards.first().boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + original.width + 12, y, { steps: 8 });
+  await cards.first().locator('.bi-width-preview').getByText('1/2 行').waitFor();
+  await page.mouse.up();
+  assert.equal(await cards.first().locator('.bi-width-preview').count(), 0);
+  assert.equal(await (await inspectCard(page, 0)).getByLabel('组件宽度').inputValue(), 'half');
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  assert.equal(await (await inspectCard(page, 0)).getByLabel('组件宽度').inputValue(), 'quarter');
+  await handle.press('ArrowRight');
+  assert.equal(await (await inspectCard(page, 0)).getByLabel('组件宽度').inputValue(), 'half');
+  await cards.first().getByRole('button', { name: '后移' }).click();
+  await cards.first().getByRole('button', { name: '配置折线图 1' }).waitFor();
+  await cards.first().getByRole('button', { name: '移除' }).click();
+  assert.equal(await cards.count(), 1);
+  await cards.first().getByRole('button', { name: '配置柱状图 1' }).waitFor();
+});
+
+test('editor shortcuts preserve the draft from inline rename through preview and publication', async t => {
+  const writes = [];
+  const page = await open(t, { editor: true, configure: true, table: 'sales',
+    dimensions: [{ id: 'region', name: 'Region', dataType: 'TEXT', role: 'dimension', defaultAggregation: 'distinct' }],
+    widgets: [{ ...chart, kind: 'line', id: 'trend', width: 'half', metric: 'distinct:region', missing: 'connect' }],
+    metrics: [{ id: 'distinct:region', name: 'Region去重数', aggregation: 'distinct' }],
+    query: () => [], write: (op, input) => writes.push([op, input.page]) });
+  const title = page.locator('h1 button');
+  await title.click();
+  await page.getByRole('textbox', { name: '修改看板标题' }).fill('Discard me');
+  await page.keyboard.press('Escape');
+  assert.equal((await title.textContent()).trim(), 'Initial');
+  await title.click();
+  await page.getByRole('textbox', { name: '修改看板标题' }).fill('Region dashboard');
+  await page.keyboard.press('Enter');
+  const settings = await inspectCard(page, 0);
+  await settings.getByText('Region · TEXT · 维度').waitFor();
+  await settings.getByText('可用聚合：去重数').waitFor();
+  assert.equal(await settings.getByRole('link', { name: /查看字段配置/ }).getAttribute('href'),
+    '#/query-configuration/sales?database=fixture&field=region');
+  const kind = settings.getByLabel('图表类型');
+  assert.equal(await kind.locator('option[value=pie]').isDisabled(), true);
+  await kind.selectOption('chart');
+  await page.getByRole('button', { name: '预览草稿' }).click();
+  await page.getByRole('button', { name: '保存草稿' }).click();
+  await page.getByText('草稿已保存', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '发布页面' }).click();
+  await page.getByRole('button', { name: '查看发布版' }).waitFor();
+  assert.deepEqual(writes.map(([op]) => op), ['save', 'publish']);
+  for (const [, draft] of writes) {
+    assert.equal(draft.title, 'Region dashboard');
+    assert.deepEqual(draft.widgets[0], { id: 'trend', kind: 'chart', binding: 'region', metric: 'distinct:region', width: 'half' });
+  }
+});
+
+test('enter SQL on a component, map a filter and preview the returned value', async t=>{
+  let published;
+  const page=await open(t,{table:'sales',editor:true,widgets:[
+    {id:'region',kind:'filter',binding:'region'},{id:'sales-kpi',kind:'kpi',binding:'count'}],
+    write:async (_op,input)=>{published=input.page;},
+    query:input=>input.operation==='sql'?[{total:123}]:[{label:'East'}]});
+  const panel=await inspectCard(page,1);
+  await panel.getByLabel('查询方式').selectOption('sql');
+  await panel.getByLabel('只读 SQL').fill('SELECT COUNT(*) AS total FROM sales WHERE region=:arg_region');
+  await panel.getByLabel(':arg_region',{exact:true}).selectOption('region');
+  await panel.getByLabel('指标结果列').fill('total');
+  await page.getByRole('button',{name:'预览草稿'}).click();
+  await page.locator('.bi-preview-panel').getByText('123',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'返回编辑'}).click();
+  await Promise.all([page.waitForResponse(r=>r.url().endsWith('/bi/publish')),page.getByRole('button',{name:'发布页面',exact:true}).click()]);
+  assert.equal(published.widgets[1].query.value,'total');
+  assert.deepEqual(published.widgets[1].query.params,{arg_region:'region'});
 });

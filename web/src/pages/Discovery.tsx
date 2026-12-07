@@ -47,6 +47,11 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
   setActive(selected);
   if(selected!==route.selection)selectResource(selected,true);
  },[db,route.selection]);
+ const linkedColumn=active===route.selection ? route.params.get('field') : null;
+ const hasLinkedColumn=!!db?.discovery?.tables.find(table=>table.name===active)?.columns.some(c=>c.name===linkedColumn);
+ useEffect(()=>{
+  if(hasLinkedColumn&&!graph) document.getElementById('discovery-linked-column')?.scrollIntoView({block:'center'});
+ },[active,linkedColumn,hasLinkedColumn,graph]);
  const accept = (d:Database) => {
   setDB(d);setDirty(false);setRemoteChanged(false);
  };
@@ -161,7 +166,7 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
      <Space wrap><Checkbox disabled={busy||!can('policy.write')||!policy} checked={policy?.columns==null} onChange={e=>setPolicy(current.name,{columns:e.target.checked?null:current.columns.map(c=>c.name)})}>{t("包含未来新增字段")}</Checkbox><Button size="small" disabled={busy||!can('policy.write')} onClick={()=>setPolicy(current.name,{columns:current.columns.map(c=>c.name)})}>{t("选择当前全部字段")}</Button></Space>
      <Table<Column> key={`columns:${current.name}`} rowKey="name" size="small" dataSource={current.columns} pagination={false} scroll={{x:870}} columns={[
       {title:t("开放"),width:60,render:(_,c)=><Checkbox aria-label={t("开放字段 {0}", {"0":(c.name)})} disabled={busy||!can('policy.write')} checked={policy?.columns==null||policy.columns.includes(c.name)} onChange={e=>{const cols=policy?.columns??current.columns.map(col=>col.name);setPolicy(current.name,{columns:e.target.checked?[...cols,c.name]:cols.filter(n=>n!==c.name)})}}/>},
-      {title:t("字段 / 类型"),width:175,render:(_,c)=><><Text code>{c.name}</Text>{c.primary_key&&<Tag color="gold">{t("主键")}</Tag>}<div><Text type="secondary">{c.type}{c.not_null?t(" · 非空"):''}</Text></div></>},
+      {title:t("字段 / 类型"),width:175,render:(_,c)=><><Text id={c.name===linkedColumn?'discovery-linked-column':undefined} mark={c.name===linkedColumn} code>{c.name}</Text>{c.primary_key&&<Tag color="gold">{t("主键")}</Tag>}<div><Text type="secondary">{c.type}{c.not_null?t(" · 非空"):''}</Text></div></>},
       {title:t("脱敏规则"),width:280,render:(_,c)=><MaskingControl column={c} disabled={busy||!can('policy.write')} onChange={masking=>setMasking(current.name,c.name,masking)} onPreview={()=>setMaskingEditor({table:current.name,column:c})}/>},
       {title:t('名称与说明'),render:(_,c)=>{
        const displayName=annotation?.columns?.[c.name]?.display_name;

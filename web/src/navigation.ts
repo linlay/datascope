@@ -51,7 +51,7 @@ export function readRoute(hash = window.location.hash): Route {
  return { page, selection, params };
 }
 
-function routeHash(route: Route) {
+export function routeHash(route: Route) {
  const query = route.params.toString();
  return `#/${pagePaths[route.page]}${route.selection ? `/${encodeURIComponent(route.selection)}` : ''}${query ? `?${query}` : ''}`;
 }

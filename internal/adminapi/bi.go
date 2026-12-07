@@ -1,8 +1,11 @@
 package adminapi
 
 import (
+	"context"
 	"database/sql"
 	"datascope-server/internal/bi"
+	"datascope-server/internal/catalog"
+	"datascope-server/internal/service"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,8 +20,9 @@ import (
 )
 
 type biWidget struct {
-	Width string `json:"width,omitempty"`
-	Table string `json:"table,omitempty"`
+	Query *biSQLCard `json:"query,omitempty"`
+	Width string     `json:"width,omitempty"`
+	Table string     `json:"table,omitempty"`
 	// Field overrides on this card, keyed by the originating filter or date control ID.
 	Fields      map[string]string `json:"filterFields,omitempty"`
 	Sort        string            `json:"sort,omitempty"`
@@ -68,6 +72,17 @@ func (src biSources) resolve(table string) (bi.Model, *bi.Dataset, error) {
 // Cross-table predicates require an explicit field mapping, even for namesakes.
 func (p biPage) linkedField(source, target biWidget) string {
 	if !source.appliesTo(target.ID) {
+		return ""
+	}
+	if source.Query != nil {
+		return ""
+	}
+	if target.Query != nil {
+		for name, id := range target.Query.Params {
+			if source.ID == id {
+				return name
+			}
+		}
 		return ""
 	}
 	if field, ok := target.Fields[source.ID]; ok {
@@ -149,11 +164,28 @@ func validateBI(src biSources, p biPage, required map[int]bool) error {
 		table := p.tableFor(w)
 		m, _, err := src.resolve(table)
 		needed := required == nil || required[index]
-		if needed && err != nil {
+		if w.Query == nil && needed && err != nil {
 			return err
 		}
 		if p.Table == "" && w.Table != "" {
 			return errors.New("组件选表需要表模式看板")
+		}
+		if w.Query != nil {
+			if w.Kind == "filter" || w.Kind == "date" || (w.Kind != "kpi" && w.Kind != "table" && !biGrouped(w.Kind)) {
+				return errors.New("此组件不支持自定义 SQL")
+			}
+			if w.Kind == "table" && seen["table"] {
+				return errors.New("明细表重复")
+			}
+			if w.Kind == "table" {
+				seen["table"] = true
+			}
+			if required == nil {
+				if _, _, err := w.Query.compile(src, p, index, nil, "", ""); err != nil {
+					return fmt.Errorf("第 %d 个组件：%w", index+1, err)
+				}
+			}
+			continue
 		}
 		for id, field := range w.Fields {
 			source, exists := byID[id]
@@ -282,7 +314,7 @@ func validatePieChanges(src biSources, page biPage, previous *biPage) error {
 		}
 	}
 	for _, w := range page.Widgets {
-		if w.Kind != "pie" {
+		if w.Kind != "pie" || w.Query != nil {
 			continue
 		}
 		m, _, _ := src.resolve(page.tableFor(w))
@@ -374,7 +406,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		public := func(src []bi.Choice) []bi.Choice {
 			out := make([]bi.Choice, len(src))
 			for i, c := range src {
-				out[i] = bi.Choice{ID: c.ID, Name: c.Name, Unit: c.Unit, Role: c.Role, DefaultAggregation: c.DefaultAggregation, Format: c.Format, LegacyOnly: c.LegacyOnly, Aggregation: c.Aggregation, DateEligible: c.DateEligible}
+				out[i] = bi.Choice{ID: c.ID, Name: c.Name, Unit: c.Unit, DataType: c.DataType, Role: c.Role, DefaultAggregation: c.DefaultAggregation, Format: c.Format, LegacyOnly: c.LegacyOnly, Aggregation: c.Aggregation, DateEligible: c.DateEligible}
 			}
 			return out
 		}
@@ -382,7 +414,10 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		used := map[string]bool{}
 		if p := state.Published; p != nil {
 			used[p.Table] = true
-			for _, card := range p.Widgets {
+			for index, card := range p.Widgets {
+				if !edit && card.Query != nil {
+					p.Widgets[index].Query.Text = ""
+				}
 				used[p.tableFor(card)] = true
 			}
 		}
@@ -522,7 +557,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		return
 	}
 	m, ds, err := src.resolve(p.tableFor(p.Widgets[in.Widget]))
-	if err != nil {
+	if err != nil && p.Widgets[in.Widget].Query == nil {
 		platformError(w, err)
 		return
 	}
@@ -546,6 +581,27 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	}
 	if err = validateBI(src, *p, required); err != nil {
 		platformError(w, err)
+		return
+	}
+	if card := p.Widgets[in.Widget]; card.Query != nil {
+		if in.Operation != "sql" {
+			platformError(w, errors.New("SQL 组件操作无效"))
+			return
+		}
+		query, params, e := card.Query.compile(src, *p, in.Widget, in.Selections, in.Start, in.End)
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		result, e := biExecute(ctx, app, d, id, query, biGroupLimit, params)
+		if e == nil {
+			e = card.Query.checkResult(card.Kind, result.QueryResult)
+		}
+		if e != nil {
+			platformError(w, e)
+			return
+		}
+		writeJSON(w, 200, result.QueryResult)
 		return
 	}
 	// Resolve pivot totals from the underlying metric, including averages and distinct counts.
@@ -797,19 +853,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			return
 		}
 	}
-	u, _ := guard.User(ctx)
-	bid, err := app.Management.BusinessID(ctx, u.ID, id)
-	if err != nil {
-		platformError(w, fmt.Errorf("%w：请为当前平台账号绑定本库业务身份", management.ErrDenied))
-		return
-	}
-	svc, release, _, err := app.Catalog.AcquireQuery(ctx, d)
-	if err != nil {
-		platformError(w, err)
-		return
-	}
-	defer release()
-	result, err := svc.QueryWithParameters(ctx, query, bid, limit, params)
+	result, err := biExecute(ctx, app, d, id, query, limit, params)
 	if err != nil {
 		platformError(w, err)
 		return
@@ -833,4 +877,18 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		}
 	}
 	writeJSON(w, 200, result.QueryResult)
+}
+
+func biExecute(ctx context.Context, app *application.Service, d *catalog.Database, id, query string, limit int, params map[string]any) (*service.Result, error) {
+	u, _ := guard.User(ctx)
+	bid, err := app.Management.BusinessID(ctx, u.ID, id)
+	if err != nil {
+		return nil, fmt.Errorf("%w：请为当前平台账号绑定本库业务身份", management.ErrDenied)
+	}
+	svc, release, _, err := app.Catalog.AcquireQuery(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return svc.QueryWithParameters(ctx, query, bid, limit, params)
 }

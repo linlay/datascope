@@ -216,7 +216,25 @@
   min-height: 5rem; border: 2px dashed var(--bi-accent); border-radius: 12px;
   color: var(--bi-ink); background: color-mix(in srgb, var(--bi-accent) 10%, var(--bi-surface));
 }
-.bi-canvas > .bi-grid > article { cursor: pointer; }
+.bi-canvas > .bi-grid > article { position: relative; cursor: pointer; }
+.bi-canvas > .bi-grid > article[data-drag-source='true'] { position: absolute; }
+.bi-card-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.bi .bi-card-tools button {
+  display: grid; place-items: center; padding: 0; width: 26px; height: 26px;
+  border: 0; background: transparent; color: inherit;
+}
+.bi .bi-card-tools button:enabled:hover { background: color-mix(in srgb, var(--bi-accent) 10%, transparent); color: var(--bi-accent); }
+.bi .bi-card-tools button[draggable] { cursor: grab; }
+.bi .bi-resize {
+  display: none; position: absolute; z-index: 1; right: -1px; top: 50%; transform: translateY(-50%);
+  width: 20px; height: 36px; padding: 0; place-items: center;
+  color: var(--bi-accent); cursor: ew-resize; touch-action: none; user-select: none;
+}
+@container bi (min-width: 420px) { .bi .bi-resize { display: grid; } }
+.bi-width-preview {
+  position: absolute; right: 24px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  border-radius: 5px; padding: 2px 6px; color: var(--bi-ink); background: var(--bi-surface); border: 1px solid var(--bi-border);
+}
 .bi-canvas article[data-target='true'] { border: 1px dashed var(--bi-accent); }
 .bi-canvas article[data-selected='true'] { outline: 2px solid var(--bi-accent); outline-offset: -1px; }
 .bi .bi-pick { border: 0; padding: 0; background: transparent; font-weight: 600; }
@@ -407,3 +425,10 @@
 .bi-filter-options label:hover, .bi-filter-options label:has(:checked) { background: color-mix(in srgb, var(--bi-accent) 9%, transparent); }
 .bi-filter-options input { accent-color: var(--bi-accent); }
 .bi-scope { max-height: 16rem; overflow: auto; }
+
+.bi .bi-title-edit { padding: 0; border: 0; background: transparent; text-align: start; font-weight: inherit; }
+.bi-title-edit .anticon { font-size: .6em; color: var(--bi-accent); }
+.bi h1 input { width: 100%; max-width: 28em; box-sizing: border-box; }
+.bi-field-info, .bi-link-settings { padding: 8px; border: 1px solid var(--bi-border); border-radius: 6px; margin: 8px 0; }
+.bi-field-info a { color: var(--bi-accent); font-size: .85em; }
+.bi-link-settings summary { cursor: pointer; }

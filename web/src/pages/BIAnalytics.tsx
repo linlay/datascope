@@ -71,7 +71,7 @@ export function SeriesDisplay({
   rows: Row[];
   totals?: Row[][];
   format: (value: number) => string;
-  onPick: (row: Row) => void;
+  onPick?: (row: Row) => void;
 }) {
   const [showValues, setShowValues] = useState(false);
   const groups = new Map<Value, Value>(),
@@ -190,13 +190,13 @@ export function SeriesDisplay({
               if (kind === 'chart')
                 return (
                   <g key={i}
-                    role="button"
-                    aria-pressed={selected === g}
-                    tabIndex={0}
+                    role={onPick ? "button" : undefined}
+                    aria-pressed={onPick ? selected === g : undefined}
+                    tabIndex={onPick ? 0 : undefined}
                     aria-label={labelGroup(r.label) + ' ' + labelSeries(r.series) + ' ' + display(r.value)}
-                    onClick={() => onPick(r)}
+                    onClick={onPick && (() => onPick(r))}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
+                      if (onPick && (e.key === 'Enter' || e.key === ' ')) {
                         e.preventDefault();
                         onPick(r);
                       }

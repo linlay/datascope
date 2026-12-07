@@ -84,7 +84,7 @@ func Datasets(d *catalog.Database) []Dataset {
 			if c.PrimaryKey {
 				ds.DetailKey = append(ds.DetailKey, expr)
 			}
-			ds.Dimensions = append(ds.Dimensions, Choice{ID: c.Name, Name: name, Expr: expr, Role: field.Role, DefaultAggregation: field.DefaultAggregation, Format: field.Format, DateEligible: field.Role == "date", LegacyDate: c.CanBindBIDate(), NativeDate: c.NativeBIDate()})
+			ds.Dimensions = append(ds.Dimensions, Choice{ID: c.Name, Name: name, Expr: expr, DataType: c.Type, Role: field.Role, DefaultAggregation: field.DefaultAggregation, Format: field.Format, DateEligible: field.Role == "date", LegacyDate: c.CanBindBIDate(), NativeDate: c.NativeBIDate()})
 			ds.Metrics = append(ds.Metrics, Choice{ID: "distinct:" + c.Name, Aggregation: "distinct", Name: name + "去重数", Expr: "COUNT(DISTINCT " + expr + ")"})
 			if c.NumericBIField() {
 				for _, stat := range []struct{ id, name, fn string }{

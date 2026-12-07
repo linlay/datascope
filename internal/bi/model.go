@@ -10,6 +10,7 @@ import (
 
 // Models are installed by the operator. Page authors select stable binding IDs.
 type Choice struct {
+	DataType           string `json:"dataType,omitempty"`
 	Role               string `json:"role,omitempty"`
 	DefaultAggregation string `json:"defaultAggregation,omitempty"`
 	Format             string `json:"format,omitempty"`

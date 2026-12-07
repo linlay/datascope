@@ -22,6 +22,11 @@ func (r *Rewriter) validateColumns(sel *sql.SelectStatement) error {
 	_, err := (columnChecker{r}).selectColumns(sel, nil, nil)
 	return err
 }
+
+// ProjectedColumns verifies references and resolves the result names for a restricted schema.
+func ProjectedColumns(sel *sql.SelectStatement, columns map[string][]string) ([]string, error) {
+	return (columnChecker{&Rewriter{Columns: columns}}).selectColumns(sel, nil, nil)
+}
 func (c columnChecker) selectColumns(sel *sql.SelectStatement, inherited map[string][]string, outer []columnSource) ([]string, error) {
 	ctes := maps.Clone(inherited)
 	if ctes == nil {

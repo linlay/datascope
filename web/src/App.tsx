@@ -213,7 +213,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
  {activePage==='data-runs'&&current&&<Suspense fallback={<Spin/>}><DataRunHistory key={current.id} db={current}/></Suspense>}
  {activePage==='ddl'&&current&&<Suspense fallback={<Spin/>}><DDLManagement db={current} onSaved={()=>void refresh()}/></Suspense>}
  {activePage==='audit'&&<AuditPage databases={items}/>}
- {(activePage==='bi-edit'||activePage==='bi-read')&&current&&<Suspense fallback={<Spin/>}><BI key={current.id+activePage} db={current.id} editor={activePage==='bi-edit'}/></Suspense>}
+ {(activePage==='bi-edit'||activePage==='bi-read')&&current&&<Suspense fallback={<Spin/>}><BI key={current.id+activePage} db={current.id} editor={activePage==='bi-edit'} canConfigure={canOpen('tables')} canRead={canOpen('bi-read')}/></Suspense>}
  {activePage==='views'&&current&&<Suspense fallback={<Spin/>}><ViewManagement db={current} onSaved={()=>void refresh()}/></Suspense>}
  {activePage==='view-workbench'&&current&&<Suspense fallback={<Spin/>}><ViewWorkbench db={current} onSaved={()=>void refresh()}/></Suspense>}
  {activePage==='knowledge'&&current&&<Suspense fallback={<Spin/>}><KnowledgePage db={current} onSaved={()=>void refresh()}/></Suspense>}
