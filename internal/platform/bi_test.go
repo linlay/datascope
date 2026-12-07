@@ -1,6 +1,7 @@
 package platform_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -63,10 +64,19 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 	}
 	t.Setenv("DATASCOPE_BI_MODEL", "")
 	call(reader, "GET", "page", nil, 200)
-	_, err := f.c.Discover(f.ctx, "default")
+	source, err := sql.Open("sqlite", filepath.Join(f.dir, "business.sqlite"))
+	must(t, err)
+	_, err = source.Exec(`ALTER TABLE items ADD COLUMN event_date TEXT; UPDATE items SET event_date = CASE WHEN id=3 THEN '2025-01-01' ELSE '2026-01-31 23:59:59' END`)
+	must(t, err)
+	must(t, source.Close())
+	_, err = f.c.Discover(f.ctx, "default")
 	must(t, err)
 	free := map[string]any{"table": "items", "title": "Items", "widgets": []map[string]string{
-		{"kind": "filter", "binding": "name"}, {"kind": "kpi", "binding": "count"}, {"kind": "chart", "binding": "owner_id", "metric": "count"}, {"kind": "table", "binding": "rows"}}}
+		{"kind": "filter", "binding": "name"}, {"kind": "kpi", "binding": "count"}, {"kind": "chart", "binding": "owner_id", "metric": "count"}, {"kind": "table", "binding": "rows"},
+		{"kind": "ranking", "binding": "name", "metric": "distinct:name"},
+		{"kind": "summary", "binding": "name", "metric": "avg:owner_id"},
+		{"kind": "pie", "binding": "name", "metric": "count"}, {"kind": "line", "binding": "name", "metric": "count", "series": "owner_id"},
+		{"kind": "date", "binding": "event_date", "grain": "month"}, {"kind": "pivot", "binding": "name", "series": "event_date", "metric": "distinct:owner_id"}}}
 	editor := call(admin, "GET", "editor", nil, 200)
 	if len(editor["datasets"].([]any)) != 1 {
 		t.Fatalf("expected registered table: %v", editor["datasets"])
@@ -92,7 +102,52 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 	if got := data(3, "rows", map[string]any{"groupValue": "20"}); len(got) != 0 {
 		t.Fatal(got)
 	}
+	for _, index := range []int{4, 5, 6, 7} {
+		rows := data(index, "value", map[string]any{"filterValue": "one"})
+		if len(rows) != 1 || rows[0].(map[string]any)["label"] != "one" || rows[0].(map[string]any)["value"] == nil {
+			t.Fatalf("filtered grouped widget %d: %v", index, rows)
+		}
+	}
+	january := map[string]any{"start": "2026-01-01", "end": "2026-01-31"}
+	if rows := data(1, "value", january); rows[0].(map[string]any)["value"] != float64(1) {
+		t.Fatal(rows)
+	}
+	if rows := data(0, "options", january); len(rows) != 1 || rows[0].(map[string]any)["label"] != "one" {
+		t.Fatal(rows)
+	}
+	if rows := data(7, "value", january); len(rows) != 1 || rows[0].(map[string]any)["series"] != float64(10) {
+		t.Fatal(rows)
+	}
+	if row := data(9, "value", january)[0].(map[string]any); row["series"] != "2026-01" {
+		t.Fatal(row)
+	}
+	for _, op := range []string{"value", "rowTotal", "columnTotal", "grandTotal"} {
+		rows := data(9, op, nil)
+		if len(rows) == 0 || rows[0].(map[string]any)["value"] != float64(1) {
+			t.Fatalf("%s: %v", op, rows)
+		}
+	}
+	call(reader, "POST", "run", map[string]any{"version": 4, "widget": 1, "operation": "value", "start": "bad", "end": "2026-01-31"}, 400)
 	free["table"] = "unknown"
 	call(admin, "POST", "preview", map[string]any{"draft": free, "widget": 1, "operation": "value"}, 400)
+
+	// The same series and date contract also works with an operator-supplied model.
+	model := map[string]any{
+		"database": "default", "date_field": "event_date", "date_name": "Date",
+		"dimensions": []map[string]string{{"id": "owner", "expr": "owner_id", "label": "owner_id"}, {"id": "month", "expr": "CAST(REPLACE(SUBSTR(event_date,1,7),'-','') AS INTEGER)", "label": "SUBSTR(event_date,1,7)"}},
+		"metrics":    []map[string]string{{"id": "count", "expr": "COUNT(*)"}},
+		"group":      "SELECT {key} AS group_id,{label} AS label,{metric} AS value{series} FROM items WHERE :arg_option=0 AND (:arg_group=0 OR {dimension}=:arg_group){date_range}{group_by}",
+	}
+	raw, err := json.Marshal(model)
+	must(t, err)
+	must(t, os.WriteFile(file, raw, 0600))
+	t.Setenv("DATASCOPE_BI_MODEL", file)
+	draft := map[string]any{"title": "Monthly", "widgets": []map[string]string{{"kind": "date", "binding": "date"}, {"kind": "pivot", "binding": "month", "series": "owner", "metric": "count"}, {"kind": "kpi", "binding": "count", "compare": "year"}}}
+	for _, op := range []string{"value", "rowTotal", "columnTotal", "grandTotal"} {
+		rows := call(admin, "POST", "preview", map[string]any{"draft": draft, "widget": 1, "operation": op, "start": "2026-01-01", "end": "2026-01-31"}, 200)["rows"].([]any)
+		if len(rows) != 1 || rows[0].(map[string]any)["value"] != float64(1) {
+			t.Fatal(op, rows)
+		}
+	}
 
 }

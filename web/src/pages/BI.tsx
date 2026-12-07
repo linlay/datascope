@@ -1,13 +1,34 @@
 import { platformRequest } from '../api';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { navigate } from '../navigation';
+import {
+  CalendarOutlined,
+  PartitionOutlined,
+  BarChartOutlined,
+  PieChartOutlined,
+  LineChartOutlined,
+  FilterOutlined,
+  FundOutlined,
+  OrderedListOutlined,
+  TableOutlined,
+  ProfileOutlined,
+  HolderOutlined,
+  AppstoreAddOutlined,
+} from '@ant-design/icons';
+import { DateControls, SeriesDisplay } from './BIAnalytics';
+import { defaultRange, priorRange, type DateRange } from './biPeriods';
+import { BIChart } from './BIChart';
 import './bi.css';
 
-type Kind = 'filter' | 'kpi' | 'chart' | 'table';
+type Kind = 'date' | 'pivot' | 'filter' | 'kpi' | 'chart' | 'ranking' | 'summary' | 'pie' | 'line' | 'table';
 interface Widget {
   kind: Kind;
   binding: string;
   metric?: string;
+  series?: string;
+  compare?: string;
+  preset?: string;
+  grain?: string;
 }
 interface Page {
   table?: string;
@@ -18,6 +39,7 @@ interface Choice {
   id: string;
   name: string;
   unit?: string;
+  dateEligible?: boolean;
 }
 interface Dataset {
   id: string;
@@ -26,6 +48,9 @@ interface Dataset {
   metrics: Choice[];
 }
 interface Model {
+  hasSeries?: boolean;
+  hasDate?: boolean;
+  dateName?: string;
   modelWarning?: string;
   datasets: Dataset[];
   name: string;
@@ -40,7 +65,68 @@ interface Result {
   columns: string[];
   truncated: boolean;
 }
-const labels: Record<Kind, string> = { filter: '筛选器', kpi: '指标卡', chart: '柱状图', table: '明细表' };
+const labels: Record<Kind, string> = {
+  date: '日期范围',
+  pivot: '数据透视表',
+  filter: '筛选器',
+  kpi: '指标卡',
+  chart: '柱状图',
+  pie: '饼图',
+  line: '折线图',
+  ranking: '排行榜',
+  summary: '分组汇总表',
+  table: '明细表',
+};
+const icons = {
+  date: CalendarOutlined,
+  pivot: PartitionOutlined,
+  filter: FilterOutlined,
+  kpi: FundOutlined,
+  chart: BarChartOutlined,
+  pie: PieChartOutlined,
+  line: LineChartOutlined,
+  ranking: OrderedListOutlined,
+  summary: ProfileOutlined,
+  table: TableOutlined,
+};
+function grouped(kind: Kind) {
+  return (
+    kind === 'pivot' ||
+    kind === 'chart' ||
+    kind === 'pie' ||
+    kind === 'line' ||
+    kind === 'ranking' ||
+    kind === 'summary'
+  );
+}
+function WidgetIcon({ kind }: { kind: Kind }) {
+  const Icon = icons[kind];
+  return (
+    <span className="bi-widget-icon" data-kind={kind} aria-hidden="true">
+      <Icon />
+    </span>
+  );
+}
+function WidgetSample({ kind, empty = false }: { kind: Kind; empty?: boolean }) {
+  return (
+    <figure className="bi-sample" data-kind={kind}>
+      <div aria-hidden="true" className="bi-sketch">
+        {kind === 'pivot' ? (
+          <PartitionOutlined />
+        ) : kind === 'date' ? (
+          <CalendarOutlined />
+        ) : kind === 'pie' ? (
+          <PieChartOutlined />
+        ) : kind === 'line' ? (
+          <LineChartOutlined />
+        ) : (
+          Array.from({ length: kind === 'table' || kind === 'summary' ? 9 : 3 }, (_, i) => <i key={i} />)
+        )}
+      </div>
+      <figcaption>{empty ? '暂无匹配数据' : '样式示意'}</figcaption>
+    </figure>
+  );
+}
 const blank = (): Page => ({ title: '销售分析', widgets: [] });
 async function api<T>(db: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
   return platformRequest<T>('/api/databases/' + encodeURIComponent(db) + '/bi/' + path, {
@@ -50,7 +136,11 @@ async function api<T>(db: string, path: string, body?: object, signal?: AbortSig
   });
 }
 export default function BI({ db, editor }: { db: string; editor: boolean }) {
-  const [previewing, setPreviewing] = useState(false);
+  const [preview, setPreview] = useState<{ page: Page; revision: number }>();
+  const [expanded, setExpanded] = useState(false);
+  function refreshPreview() {
+    setPreview((previous) => ({ page, revision: (previous?.revision ?? 0) + 1 }));
+  }
   const [m, setModel] = useState<Model>(),
     [page, setPage] = useState<Page>(blank),
     [error, fail] = useState(''),
@@ -117,12 +207,22 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
   const ds = m.datasets.find((t) => t.id === page.table);
   const config = ds ?? m;
   const usable = !!config.dimensions.length && (!page.table || !!ds);
+  const dateFields = ds?.dimensions.filter((c) => c.dateEligible) || [];
+  const canDate = ds ? dateFields.length > 0 : !!m.hasDate;
+  const hasSeries = config.dimensions.length > 1 && (!!ds || m.hasSeries);
+  const hasDate = page.widgets.some((w) => w.kind === 'date');
   function switchTable(table: string) {
     if (page.widgets.length && !confirm('切换数据来源会清空当前画布的组件，继续吗？')) return;
     change({ ...page, table: table || undefined, widgets: [] });
   }
   function add(kind: Kind, index = page.widgets.length) {
-    if (!(kind in labels) || !usable) return;
+    if (
+      !Object.prototype.hasOwnProperty.call(labels, kind) ||
+      !usable ||
+      (kind === 'pivot' && !hasSeries) ||
+      (kind === 'date' && !canDate)
+    )
+      return;
     if (kind !== 'kpi' && page.widgets.some((w) => w.kind === kind)) {
       msg('此组件已在画布中');
       return;
@@ -131,12 +231,21 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
       kind,
       binding: {
         filter: ds ? ds.dimensions[0].id : 'option',
+        date: ds
+          ? ((dateFields.find((c) => /date|time|日期|时间/i.test(c.id)) ?? dateFields[0])?.id ?? '')
+          : 'date',
+        pivot: config.dimensions[0].id,
         chart: config.dimensions[0].id,
+        pie: config.dimensions[0].id,
+        line: config.dimensions[0].id,
+        summary: config.dimensions[0].id,
+        ranking: config.dimensions[0].id,
         kpi: config.metrics[0].id,
         table: 'rows',
       }[kind],
     };
-    if (kind === 'chart') w.metric = config.metrics[0].id;
+    if (kind === 'pivot') w.series = config.dimensions[1].id;
+    if (grouped(kind)) w.metric = config.metrics[0].id;
     const widgets = [...page.widgets];
     widgets.splice(index, 0, w);
     change({ ...page, widgets });
@@ -156,11 +265,39 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
     if (kind) add(kind, index);
     else if (source !== '') move(Number(source), index);
   }
-  function bind(index: number, field: 'binding' | 'metric', id: string) {
-    change({ ...page, widgets: page.widgets.map((w, i) => (i === index ? { ...w, [field]: id } : w)) });
+  function bind(
+    index: number,
+    field: 'binding' | 'metric' | 'series' | 'compare' | 'preset' | 'grain',
+    id: string,
+  ) {
+    const widgets = page.widgets.map((w, i) => {
+      if (i !== index) return w;
+      const updated = { ...w, [field]: id };
+      if (field === 'binding' && w.series === id) updated.series = w.kind === 'pivot' ? w.binding : '';
+      return updated;
+    });
+    change({ ...page, widgets });
   }
+  const libraryButtons = (Object.keys(labels) as Kind[]).map((k) => (
+    <button
+      key={k}
+      title={
+        k === 'date' && !canDate
+          ? '需要开放的日期字段或 ISO 日期文本字段'
+          : k === 'pivot' && !hasSeries
+            ? '需要两个可用维度和支持系列的模型'
+            : undefined
+      }
+      disabled={!usable || (k === 'pivot' && !hasSeries) || (k === 'date' && !canDate)}
+      draggable
+      onDragStart={(e) => e.dataTransfer.setData('bi-kind', k)}
+      onClick={() => add(k)}
+    >
+      <WidgetIcon kind={k} /> {labels[k]}
+    </button>
+  ));
   return (
-    <main className="bi">
+    <main className={`bi${preview ? ' bi-preview-open' : ''}${expanded ? ' bi-expanded' : ''}`}>
       <header>
         <div>
           <small>
@@ -169,9 +306,7 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
           <h1>{editor ? 'BI 编辑页' : m.state.published?.title || 'BI 阅读页'}</h1>
         </div>
         <div className="bi-actions">
-          {previewing ? (
-            <button onClick={() => setPreviewing(false)}>返回编辑</button>
-          ) : editor ? (
+          {editor ? (
             <>
               <button
                 disabled={busy || !page.widgets.length}
@@ -181,9 +316,11 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
               >
                 清空画布
               </button>
-              <button disabled={busy || !page.widgets.length} onClick={() => setPreviewing(true)}>
-                预览草稿
-              </button>
+              {!preview && (
+                <button disabled={busy || !page.widgets.length} onClick={refreshPreview}>
+                  预览草稿
+                </button>
+              )}
               <button disabled={busy} onClick={() => void save('save')}>
                 保存草稿
               </button>
@@ -222,125 +359,234 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
           {error} <button onClick={() => void load()}>重新载入</button>
         </p>
       )}
-      {previewing ? (
-        <Reader db={db} model={m} page={page} preview />
-      ) : editor ? (
-        <fieldset disabled={busy} className="bi-layout">
-          <aside>
-            <h3>组件库</h3>
-            <p>拖到画布或点击添加</p>
-            {(Object.keys(labels) as Kind[]).map((k) => (
-              <button
-                key={k}
-                disabled={!usable}
-                draggable
-                onDragStart={(e) => e.dataTransfer.setData('bi-kind', k)}
-                onClick={() => add(k)}
-              >
-                ＋　{labels[k]}
-              </button>
-            ))}
-            <p>已发布版本　{m.state.version}</p>
-          </aside>
-          <section
-            className="bi-canvas"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => drop(e, page.widgets.length)}
-          >
-            <label>
-              数据来源{' '}
-              <select value={page.table || ''} onChange={(e) => switchTable(e.target.value)}>
-                {m.dimensions.length > 0 && <option value="">{m.name}</option>}
-                {!usable && <option value={page.table || ''}>请选择开放数据表</option>}
-                {m.datasets.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {!usable && <p role="status">请在查询配置中登记数据表并开放字段，再选择数据来源。</p>}
-            <label>
-              页面名称{' '}
-              <input
-                maxLength={80}
-                value={page.title}
-                onChange={(e) => change({ ...page, title: e.target.value })}
-              />
-            </label>
-            <div className="bi-grid">
-              {page.widgets.map((w, i) => (
-                <article key={i} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, i)}>
-                  <div className="bi-row">
-                    <h3>{labels[w.kind]}</h3>
-                    <button
-                      draggable
-                      title="拖动排序"
-                      aria-label="拖动排序"
-                      onDragStart={(e) => e.dataTransfer.setData('bi-index', String(i))}
-                    >
-                      ⠿
-                    </button>
-                  </div>
-                  {w.kind === 'filter' &&
-                    (ds ? (
+      {editor ? (
+        <div className="bi-workspace">
+          <fieldset disabled={busy} className="bi-layout">
+            <aside>
+              <h3>组件库</h3>
+              <p>拖到画布或点击添加</p>
+              {libraryButtons}
+              <p>已发布版本　{m.state.version}</p>
+            </aside>
+            <section
+              className="bi-canvas"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => drop(e, page.widgets.length)}
+            >
+              {preview && (
+                <details className="bi-add-menu">
+                  <summary>添加组件</summary>
+                  {libraryButtons}
+                </details>
+              )}
+              <label>
+                数据来源{' '}
+                <select value={page.table || ''} onChange={(e) => switchTable(e.target.value)}>
+                  {m.dimensions.length > 0 && <option value="">{m.name}</option>}
+                  {!usable && <option value={page.table || ''}>请选择开放数据表</option>}
+                  {m.datasets.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!usable && <p role="status">请在查询配置中登记数据表并开放字段，再选择数据来源。</p>}
+              <label>
+                页面名称{' '}
+                <input
+                  maxLength={80}
+                  value={page.title}
+                  onChange={(e) => change({ ...page, title: e.target.value })}
+                />
+              </label>
+              <div className="bi-grid">
+                {page.widgets.map((w, i) => (
+                  <article key={i} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, i)}>
+                    <div className="bi-row">
+                      <h3>
+                        <WidgetIcon kind={w.kind} /> {labels[w.kind]}
+                      </h3>
+                      <button
+                        draggable
+                        title="拖动排序"
+                        aria-label="拖动排序"
+                        onDragStart={(e) => e.dataTransfer.setData('bi-index', String(i))}
+                      >
+                        <HolderOutlined />
+                      </button>
+                    </div>
+                    <WidgetSample kind={w.kind} />
+                    {w.kind === 'filter' &&
+                      (ds ? (
+                        <label>
+                          筛选字段{' '}
+                          <select value={w.binding} onChange={(e) => bind(i, 'binding', e.target.value)}>
+                            {ds.dimensions.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <p>绑定「{m.filter}」，影响图、卡和明细。</p>
+                      ))}
+                    {w.kind === 'date' && (
+                      <>
+                        {ds ? (
+                          <label>
+                            日期字段{' '}
+                            <select value={w.binding} onChange={(e) => bind(i, 'binding', e.target.value)}>
+                              {dateFields.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          <p>{m.dateName}</p>
+                        )}
+                        {ds && (
+                          <label>
+                            分组粒度{' '}
+                            <select value={w.grain || ''} onChange={(e) => bind(i, 'grain', e.target.value)}>
+                              <option value="">原始值</option>
+                              <option value="day">日</option>
+                              <option value="month">月</option>
+                              <option value="year">年</option>
+                            </select>
+                          </label>
+                        )}
+                        <label>
+                          默认范围{' '}
+                          <select
+                            value={w.preset || 'month'}
+                            onChange={(e) => bind(i, 'preset', e.target.value)}
+                          >
+                            <option value="month">本月</option>
+                            <option value="last30">近 30 天</option>
+                          </select>
+                        </label>
+                      </>
+                    )}
+                    {w.kind === 'kpi' && (
                       <label>
-                        筛选字段{' '}
+                        周期比较{' '}
+                        <select
+                          disabled={!hasDate}
+                          value={w.compare || ''}
+                          onChange={(e) => bind(i, 'compare', e.target.value)}
+                        >
+                          <option value="">关闭</option>
+                          <option value="year">同比</option>
+                          <option value="previous">环比</option>
+                        </select>
+                        {!hasDate && <small>添加日期范围后可启用</small>}
+                      </label>
+                    )}
+                    {w.kind === 'table' && <p>显示匹配记录。点击图表后，按该图的分组字段联动。</p>}
+                    {(grouped(w.kind) || w.kind === 'kpi') && (
+                      <label>
+                        {w.kind === 'pivot' ? '行维度' : grouped(w.kind) ? '分组维度' : '统计指标'}{' '}
                         <select value={w.binding} onChange={(e) => bind(i, 'binding', e.target.value)}>
-                          {ds.dimensions.map((c) => (
+                          {(grouped(w.kind) ? config.dimensions : config.metrics).map((c) => (
                             <option key={c.id} value={c.id}>
                               {c.name}
                             </option>
                           ))}
                         </select>
                       </label>
-                    ) : (
-                      <p>绑定「{m.filter}」，影响图、卡和明细。</p>
-                    ))}
-                  {w.kind === 'table' && <p>显示匹配记录。点击图表后，按该图的分组字段联动。</p>}
-                  {(w.kind === 'chart' || w.kind === 'kpi') && (
-                    <label>
-                      {w.kind === 'chart' ? '分组维度' : '统计指标'}{' '}
-                      <select value={w.binding} onChange={(e) => bind(i, 'binding', e.target.value)}>
-                        {(w.kind === 'chart' ? config.dimensions : config.metrics).map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {w.kind === 'chart' && (
-                    <label>
-                      统计指标{' '}
-                      <select value={w.metric} onChange={(e) => bind(i, 'metric', e.target.value)}>
-                        {config.metrics.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <footer>
-                    <button disabled={!i} onClick={() => move(i, i - 1)}>
-                      前移
-                    </button>
-                    <button disabled={i === page.widgets.length - 1} onClick={() => move(i, i + 1)}>
-                      后移
-                    </button>
-                    <button
-                      onClick={() => change({ ...page, widgets: page.widgets.filter((_, j) => i !== j) })}
-                    >
-                      移除
-                    </button>
-                  </footer>
-                </article>
-              ))}
-            </div>
-            <p className="bi-drop">拖到这里追加组件</p>
-          </section>
-        </fieldset>
+                    )}
+                    {hasSeries && ['pivot', 'chart', 'line'].includes(w.kind) && (
+                      <label>
+                        {w.kind === 'pivot' ? '列维度' : '系列维度'}{' '}
+                        <select value={w.series || ''} onChange={(e) => bind(i, 'series', e.target.value)}>
+                          {w.kind !== 'pivot' && <option value="">单系列</option>}
+                          {config.dimensions
+                            .filter((c) => c.id !== w.binding)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                    {grouped(w.kind) && (
+                      <label>
+                        统计指标{' '}
+                        <select value={w.metric} onChange={(e) => bind(i, 'metric', e.target.value)}>
+                          {config.metrics.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <footer>
+                      <button disabled={!i} onClick={() => move(i, i - 1)}>
+                        前移
+                      </button>
+                      <button disabled={i === page.widgets.length - 1} onClick={() => move(i, i + 1)}>
+                        后移
+                      </button>
+                      <button
+                        onClick={() =>
+                          change({
+                            ...page,
+                            widgets: page.widgets
+                              .filter((_, j) => i !== j)
+                              .map((other) =>
+                                w.kind === 'date' && other.compare ? { ...other, compare: '' } : other,
+                              ),
+                          })
+                        }
+                      >
+                        移除
+                      </button>
+                    </footer>
+                  </article>
+                ))}
+              </div>
+              <div className="bi-drop">
+                {!page.widgets.length && <WidgetSample kind="chart" />}
+                <AppstoreAddOutlined />{' '}
+                {page.widgets.length ? '拖到这里追加组件' : '从组件库点击或拖入组件，开始搭建看板'}
+              </div>
+            </section>
+          </fieldset>
+          {preview && (
+            <section className="bi-preview-panel" aria-label="草稿预览">
+              <div className="bi-actions">
+                <button disabled={busy} onClick={refreshPreview}>
+                  刷新预览
+                </button>
+                <button className="bi-expand" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
+                  {expanded ? '返回分栏' : '全宽预览'}
+                </button>
+                <button
+                  onClick={() => {
+                    setPreview(undefined);
+                    setExpanded(false);
+                  }}
+                >
+                  关闭预览
+                </button>
+                <span role="status">
+                  {JSON.stringify(page) !== JSON.stringify(preview.page) && '草稿有更新'}
+                </span>
+              </div>
+              {preview.page.widgets.length ? (
+                <Reader key={preview.revision} db={db} model={m} page={preview.page} preview />
+              ) : (
+                <p>当前草稿没有组件。</p>
+              )}
+            </section>
+          )}
+        </div>
       ) : m.state.published ? (
         <Reader
           key={db + ':' + m.state.version + ':' + seq.current}
@@ -357,7 +603,8 @@ export default function BI({ db, editor }: { db: string; editor: boolean }) {
 }
 
 function useResult(db: string, input: object | null, draft?: Page) {
-  const body = JSON.stringify(input);
+  const { range } = useContext(DateContext);
+  const body = JSON.stringify(input && { ...range, ...input });
   const [answer, set] = useState<{ key: string; data?: Result; error?: string }>();
   useEffect(() => {
     if (body === 'null') return;
@@ -373,11 +620,33 @@ function useResult(db: string, input: object | null, draft?: Page) {
   }, [db, body, draft]);
   return answer?.key === body ? answer : undefined;
 }
+const DateContext = createContext<{ range?: DateRange; change: (range: DateRange) => void }>({
+  change: () => {},
+});
 function Reader(props: { db: string; model: Model; page: Page; preview?: boolean }) {
-  if (props.page.table) return <TableReader {...props} />;
-  if (!props.model.dimensions.length)
-    return <p role="alert">此页面依赖专用数据模型。请恢复模型配置，或在编辑页选择数据表重新绑定。</p>;
-  return <ModelReader {...props} />;
+  const date = props.page.widgets.find((w) => w.kind === 'date');
+  const [range, change] = useState(() => defaultRange(date?.preset));
+  const reader = props.page.table ? (
+    <TableReader key={date && range.start + range.end} {...props} />
+  ) : props.model.dimensions.length ? (
+    <ModelReader key={date && range.start + range.end} {...props} />
+  ) : (
+    <p role="alert">此页面依赖专用数据模型。请恢复模型配置，或在编辑页选择数据表重新绑定。</p>
+  );
+  return (
+    <DateContext.Provider value={{ range: date ? range : undefined, change }}>{reader}</DateContext.Provider>
+  );
+}
+function DateWidget({ field }: { field?: string }) {
+  const { range, change } = useContext(DateContext);
+  return (
+    <article>
+      <h3>
+        <WidgetIcon kind="date" /> 日期范围
+      </h3>
+      {range && <DateControls field={field} range={range} change={change} />}
+    </article>
+  );
 }
 function ModelReader({
   db,
@@ -399,18 +668,22 @@ function ModelReader({
         {group.id > 0 && <button onClick={() => groupBy({ id: 0, label: '' })}>{group.label} ×</button>}
       </p>
       <div className="bi-grid">
-        {page.widgets.map((w, i) => (
-          <WidgetView
-            key={i}
-            draft={preview ? page : undefined}
-            {...{ db, model, w, i, option, group: group.id }}
-            onOption={(v) => {
-              select(v);
-              groupBy({ id: 0, label: '' });
-            }}
-            onGroup={(id, label) => groupBy(group.id === id ? { id: 0, label: '' } : { id, label })}
-          />
-        ))}
+        {page.widgets.map((w, i) =>
+          w.kind === 'date' ? (
+            <DateWidget key={i} field={model.dateName} />
+          ) : (
+            <WidgetView
+              key={i}
+              draft={preview ? page : undefined}
+              {...{ db, model, w, i, option, group: group.id }}
+              onOption={(v) => {
+                select(v);
+                groupBy({ id: 0, label: '' });
+              }}
+              onGroup={(id, label) => groupBy(group.id === id ? { id: 0, label: '' } : { id, label })}
+            />
+          ),
+        )}
       </div>
     </>
   );
@@ -441,7 +714,8 @@ function WidgetView({
     [pick, setPick] = useState(''),
     [cursor, setCursor] = useState<{ key: string; ids: number[] }>({ key: '', ids: [0] }),
     [expanded, expand] = useState<{ key: string; id: number }>();
-  const key = option + '/' + group,
+  const { range } = useContext(DateContext);
+  const key = JSON.stringify([option, group, range]),
     ids = cursor.key === key ? cursor.ids : [0],
     after = ids[ids.length - 1],
     rowKey = key + '/' + after;
@@ -458,7 +732,7 @@ function WidgetView({
           ...base,
           operation: type === 'table' ? 'rows' : 'value',
           option,
-          group: type === 'chart' ? 0 : group,
+          group: grouped(type) ? 0 : group,
           after: type === 'table' ? after : 0,
         };
   const ans = useResult(db, request, draft),
@@ -467,22 +741,31 @@ function WidgetView({
       expanded?.key === rowKey ? { ...base, operation: 'lines', option, group, order: expanded.id } : null,
       draft,
     );
-  const metric = model.metrics.find((c) => c.id === (w.kind === 'chart' ? w.metric : w.binding)),
+  const metric = model.metrics.find((c) => c.id === (grouped(w.kind) ? w.metric : w.binding)),
     dim = model.dimensions.find((c) => c.id === w.binding);
   const number = (v: unknown) =>
     metric?.unit === '分'
-      ? '¥' + (Number(v) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 })
+      ? '¥' +
+        (Number(v) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       : Number(v).toLocaleString();
   const rows = ans?.data?.rows || [];
   const title = {
+    pivot: '数据透视表 · ' + metric?.name,
+    date: '日期范围',
     filter: model.filter + '筛选',
+    pie: (dim?.name || '') + ' · ' + metric?.name,
+    line: (dim?.name || '') + ' · ' + metric?.name,
+    ranking: (dim?.name || '') + ' · ' + metric?.name + '排名',
+    summary: (dim?.name || '') + ' · ' + metric?.name + '汇总',
     chart: (dim?.name || '') + ' · ' + metric?.name,
     kpi: metric?.name,
     table: '订单明细',
   }[type];
   return (
-    <article className={type === 'table' || type === 'chart' ? 'bi-wide' : ''}>
-      <h3>{title}</h3>
+    <article className={type === 'table' || grouped(type) ? 'bi-wide' : ''}>
+      <h3>
+        <WidgetIcon kind={w.kind} /> {title}
+      </h3>
       {type === 'filter' && (
         <label>
           检索候选{' '}
@@ -495,6 +778,30 @@ function WidgetView({
         <p>查询中…</p>
       ) : (
         <>
+          {w.compare && (
+            <Comparison
+              db={db}
+              request={request}
+              draft={draft}
+              mode={w.compare}
+              current={ans.data.rows[0]?.value}
+              format={number}
+            />
+          )}
+          {w.series &&
+            (ans.data.rows.length ? (
+              <SeriesWidget
+                db={db}
+                request={request}
+                draft={draft}
+                w={w}
+                data={ans.data}
+                format={number}
+                onPick={(r) => onGroup(Number(r.group_id), String(r.label))}
+              />
+            ) : (
+              <WidgetSample kind={w.kind} empty />
+            ))}
           {type === 'filter' && (
             <>
               <select
@@ -518,8 +825,32 @@ function WidgetView({
               {ans.data.truncated && <small>仅列出部分候选，输入名称可缩小范围。</small>}
             </>
           )}
-          {type === 'kpi' && <strong className="bi-number">{number(rows[0]?.value ?? 0)}</strong>}
-          {type === 'chart' && (
+          {type === 'kpi' &&
+            (rows[0]?.value == null ? (
+              <WidgetSample kind={type} empty />
+            ) : (
+              <strong className="bi-number">{number(rows[0].value)}</strong>
+            ))}
+          {!w.series &&
+            (type === 'pie' || type === 'line') &&
+            (rows.length ? (
+              <BIChart kind={type} rows={rows} truncated={ans.data.truncated} format={number} />
+            ) : (
+              <WidgetSample kind={type} empty />
+            ))}
+          {(type === 'ranking' || type === 'summary') && (
+            <GroupedResult
+              kind={type}
+              rows={rows}
+              dimension={dim?.name}
+              metric={metric?.name}
+              format={number}
+            />
+          )}
+          {(type === 'filter' || type === 'chart') && !w.series && !rows.length && (
+            <WidgetSample kind={type} empty />
+          )}
+          {type === 'chart' && !w.series && (
             <>
               {rows.map((r) => (
                 <button
@@ -537,13 +868,12 @@ function WidgetView({
                       }}
                     />
                   </i>
-                  <span>{number(r.value)}</span>
+                  <span>{r.value == null ? '—' : number(r.value)}</span>
                 </button>
               ))}
-              {!rows.length && <p>无匹配数据</p>}
-              {ans.data.truncated && <small>分组结果已截断</small>}
             </>
           )}
+          {grouped(type) && ans.data.truncated && <small>分组结果已截断</small>}
           {type === 'table' && (
             <>
               <Grid data={ans.data} open={(id) => expand({ key: rowKey, id })} />
@@ -586,6 +916,52 @@ function WidgetView({
     </article>
   );
 }
+function GroupedResult({
+  kind,
+  rows,
+  dimension,
+  metric,
+  format = (v) => Number(v).toLocaleString(),
+}: {
+  kind: 'ranking' | 'summary';
+  rows: Row[];
+  dimension?: string;
+  metric?: string;
+  format?: (value: unknown) => string;
+}) {
+  if (!rows.length) return <WidgetSample kind={kind} empty />;
+  if (kind === 'ranking')
+    return (
+      <ol className="bi-ranking">
+        {rows.slice(0, 10).map((r, i) => (
+          <li key={i}>
+            <span>{String(r.label ?? '空值')}</span>
+            <strong>{r.value == null ? '—' : format(r.value)}</strong>
+          </li>
+        ))}
+      </ol>
+    );
+  return (
+    <div className="bi-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>{dimension}</th>
+            <th>{metric}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td>{String(r.label ?? '空值')}</td>
+              <td>{r.value == null ? '—' : format(r.value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 function Grid({ data, open }: { data: Result; open?: (id: number) => void }) {
   const cols = data.columns.filter((c) => c !== 'row_id');
   return (
@@ -618,7 +994,7 @@ function Grid({ data, open }: { data: Result; open?: (id: number) => void }) {
           ))}
         </tbody>
       </table>
-      {!data.rows.length && <p>无匹配记录</p>}
+      {!data.rows.length && <WidgetSample kind="table" empty />}
     </div>
   );
 }
@@ -646,19 +1022,23 @@ function TableReader({
         {group && <button onClick={() => selectGroup(undefined)}>清除分组：{group.value ?? '空值'} ×</button>}
       </p>
       <div className="bi-grid">
-        {page.widgets.map((w, i) => (
-          <TableWidget
-            key={i}
-            {...{ db, w, i, dataset, filter, group }}
-            version={model.state.version}
-            draft={preview ? page : undefined}
-            onFilter={(v) => {
-              selectFilter(v);
-              selectGroup(undefined);
-            }}
-            onGroup={(v) => selectGroup(group?.value === v ? undefined : { value: v })}
-          />
-        ))}
+        {page.widgets.map((w, i) =>
+          w.kind === 'date' ? (
+            <DateWidget key={i} field={dataset.dimensions.find((c) => c.id === w.binding)?.name} />
+          ) : (
+            <TableWidget
+              key={i}
+              {...{ db, w, i, dataset, filter, group }}
+              version={model.state.version}
+              draft={preview ? page : undefined}
+              onFilter={(v) => {
+                selectFilter(v);
+                selectGroup(undefined);
+              }}
+              onGroup={(v) => selectGroup(group?.value === v ? undefined : { value: v })}
+            />
+          ),
+        )}
       </div>
     </>
   );
@@ -688,39 +1068,59 @@ function TableWidget({
 }) {
   const op = w.kind === 'table' ? 'rows' : w.kind === 'filter' ? 'options' : 'value';
   const linked = w.kind === 'table' || w.kind === 'kpi';
-  const result = useResult(
-    db,
-    {
-      widget: i,
-      version,
-      operation: op,
-      filterValue: w.kind === 'filter' ? undefined : filter,
-      groupValue: linked ? group?.value : undefined,
-      nullGroup: linked && group?.value === null,
-    },
-    draft,
-  );
+  const request = {
+    widget: i,
+    version,
+    operation: op,
+    filterValue: w.kind === 'filter' ? undefined : filter,
+    groupValue: linked ? group?.value : undefined,
+    nullGroup: linked && group?.value === null,
+  };
+  const result = useResult(db, request, draft);
   const dim = dataset.dimensions.find((c) => c.id === w.binding)?.name;
-  const metric = dataset.metrics.find((c) => c.id === (w.kind === 'chart' ? w.metric : w.binding))?.name;
-  const title =
-    w.kind === 'chart'
-      ? dim + ' · ' + metric
-      : w.kind === 'filter'
-        ? dim + '筛选'
-        : w.kind === 'kpi'
-          ? metric
-          : '数据明细';
+  const metric = dataset.metrics.find((c) => c.id === (grouped(w.kind) ? w.metric : w.binding))?.name;
+  const title = grouped(w.kind)
+    ? dim + ' · ' + metric + (w.kind === 'ranking' ? '排名' : w.kind === 'summary' ? '汇总' : '')
+    : w.kind === 'filter'
+      ? dim + '筛选'
+      : w.kind === 'kpi'
+        ? metric
+        : '数据明细';
   const data = result?.data;
   const magnitude = Math.max(1, ...(data?.rows ?? []).map((r) => Math.abs(Number(r.value) || 0)));
   return (
-    <article className={w.kind === 'chart' || w.kind === 'table' ? 'bi-wide' : ''}>
-      <h3>{title}</h3>
+    <article className={grouped(w.kind) || w.kind === 'table' ? 'bi-wide' : ''}>
+      <h3>
+        <WidgetIcon kind={w.kind} /> {title}
+      </h3>
       {result?.error ? (
         <p role="alert">{result.error}</p>
       ) : !data ? (
         <p>查询中…</p>
       ) : (
         <>
+          {w.compare && (
+            <Comparison
+              db={db}
+              request={request}
+              draft={draft}
+              mode={w.compare}
+              current={data.rows[0]?.value}
+            />
+          )}
+          {w.series &&
+            (data.rows.length ? (
+              <SeriesWidget
+                db={db}
+                request={request}
+                draft={draft}
+                w={w}
+                data={data}
+                onPick={(r) => onGroup(r.label == null ? null : String(r.label))}
+              />
+            ) : (
+              <WidgetSample kind={w.kind} empty />
+            ))}
           {w.kind === 'filter' && (
             <select
               aria-label={title}
@@ -735,12 +1135,14 @@ function TableWidget({
               ))}
             </select>
           )}
-          {w.kind === 'kpi' && (
-            <strong className="bi-number">
-              {data.rows[0]?.value == null ? '—' : Number(data.rows[0].value).toLocaleString()}
-            </strong>
-          )}
+          {w.kind === 'kpi' &&
+            (data.rows[0]?.value == null ? (
+              <WidgetSample kind="kpi" empty />
+            ) : (
+              <strong className="bi-number">{Number(data.rows[0].value).toLocaleString()}</strong>
+            ))}
           {w.kind === 'chart' &&
+            !w.series &&
             data.rows.map((r) => {
               const v = r.label == null ? null : String(r.label);
               return (
@@ -758,7 +1160,19 @@ function TableWidget({
                 </button>
               );
             })}
-          {w.kind === 'chart' && !data.rows.length && <p>无匹配记录</p>}
+          {(w.kind === 'filter' || w.kind === 'chart') && !w.series && !data.rows.length && (
+            <WidgetSample kind={w.kind} empty />
+          )}
+          {!w.series &&
+            (w.kind === 'pie' || w.kind === 'line') &&
+            (data.rows.length ? (
+              <BIChart kind={w.kind} rows={data.rows} truncated={data.truncated} />
+            ) : (
+              <WidgetSample kind={w.kind} empty />
+            ))}
+          {(w.kind === 'ranking' || w.kind === 'summary') && (
+            <GroupedResult kind={w.kind} rows={data.rows} dimension={dim} metric={metric} />
+          )}
           {w.kind === 'table' && (
             <div className="bi-scroll">
               <table>
@@ -779,12 +1193,82 @@ function TableWidget({
                   ))}
                 </tbody>
               </table>
-              {!data.rows.length && <p>无匹配记录</p>}
+              {!data.rows.length && <WidgetSample kind="table" empty />}
             </div>
           )}
           {data.truncated && <small>已达到返回上限，仅展示部分结果。</small>}
         </>
       )}
     </article>
+  );
+}
+function Comparison({
+  db,
+  request,
+  draft,
+  mode,
+  current,
+  format = (v) => v.toLocaleString(),
+}: {
+  db: string;
+  request: object;
+  draft?: Page;
+  mode: string;
+  current?: Row[string];
+  format?: (value: number) => string;
+}) {
+  const { range } = useContext(DateContext);
+  const prior = range && priorRange(range, mode);
+  const result = useResult(db, prior ? { ...request, ...prior } : null, draft);
+  if (!prior) return null;
+  if (result?.error) return <p role="alert">{result.error}</p>;
+  if (!result?.data) return <p>正在查询对比周期…</p>;
+  const base = result.data.rows[0]?.value;
+  const delta = base == null || current == null ? null : Number(current) - Number(base);
+  return (
+    <div>
+      <small>
+        {mode === 'year' ? '同比' : '环比'} · {prior.start} 至 {prior.end}
+      </small>
+      <p>
+        上期 {base == null ? '—' : format(Number(base))}　增减 {delta == null ? '—' : format(delta)}　增幅{' '}
+        {delta == null || !Number(base) ? '—' : ((100 * delta) / Math.abs(Number(base))).toFixed(1) + '%'}
+      </p>
+    </div>
+  );
+}
+function SeriesWidget({
+  db,
+  request,
+  draft,
+  w,
+  data,
+  format = (v) => v.toLocaleString(),
+  onPick,
+}: {
+  db: string;
+  request: object;
+  draft?: Page;
+  w: Widget;
+  data: Result;
+  format?: (value: number) => string;
+  onPick: (r: Row) => void;
+}) {
+  const pivot = w.kind === 'pivot' && !data.truncated;
+  const row = useResult(db, pivot ? { ...request, operation: 'rowTotal' } : null, draft);
+  const column = useResult(db, pivot ? { ...request, operation: 'columnTotal' } : null, draft);
+  const grand = useResult(db, pivot ? { ...request, operation: 'grandTotal' } : null, draft);
+  if (w.kind === 'pivot' && data.truncated) return <p>透视结果已截断，请缩小筛选范围后查看合计。</p>;
+  const error = row?.error || column?.error || grand?.error;
+  if (error) return <p role="alert">{error}</p>;
+  if (pivot && (!row?.data || !column?.data || !grand?.data)) return <p>正在查询合计…</p>;
+  return (
+    <SeriesDisplay
+      kind={w.kind}
+      rows={data.rows}
+      totals={pivot ? [row!.data!.rows, column!.data!.rows, grand!.data!.rows] : undefined}
+      format={format}
+      onPick={onPick}
+    />
   );
 }

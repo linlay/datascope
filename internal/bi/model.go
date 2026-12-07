@@ -4,17 +4,22 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 )
 
 // Models are installed by the operator. Page authors select stable binding IDs.
 type Choice struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Unit  string `json:"unit,omitempty"`
-	Expr  string `json:"expr,omitempty"`
-	Label string `json:"label,omitempty"`
+	NativeDate   bool   `json:"-"`
+	DateEligible bool   `json:"dateEligible,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Unit         string `json:"unit,omitempty"`
+	Expr         string `json:"expr,omitempty"`
+	Label        string `json:"label,omitempty"`
 }
 type Model struct {
+	DateField  string   `json:"date_field,omitempty"`
+	DateName   string   `json:"date_name,omitempty"`
 	Database   string   `json:"database"`
 	Name       string   `json:"name"`
 	Filter     string   `json:"filter"`
@@ -24,6 +29,18 @@ type Model struct {
 	Group      string   `json:"group"`
 	Details    string   `json:"details"`
 	Lines      string   `json:"lines"`
+}
+
+func (m Model) SupportsDates() bool {
+	if m.DateField == "" || m.Group == "" {
+		return false
+	}
+	for _, query := range []string{m.Group, m.Options, m.Details, m.Lines} {
+		if query != "" && !strings.Contains(query, "{date_range}") {
+			return false
+		}
+	}
+	return true
 }
 
 var ErrDisabled = errors.New("此库没有专用 BI 模型")
