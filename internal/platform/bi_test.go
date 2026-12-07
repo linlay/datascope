@@ -908,3 +908,73 @@ func TestBIBindingDriftAndTypedSelections(t *testing.T) {
 		t.Fatal(code, string(data))
 	}
 }
+
+func TestBICrossTableFieldMappings(t *testing.T) {
+	t.Setenv("DATASCOPE_BI_MODEL", "")
+	f := setup(t)
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, "business.sqlite"))
+	must(t, err)
+	_, err = db.Exec(`ALTER TABLE items ADD COLUMN order_date DATE;
+ CREATE TABLE payments(owner_id INTEGER, region TEXT, paid_date DATE, amount INTEGER);
+ INSERT INTO payments VALUES (10,'one','2026-01-01',3),(10,'three','2026-01-31',7),(10,'one','2026-02-01',11),(10,'other','2026-01-12',13),(20,'one','2026-01-31',100);`)
+	must(t, err)
+	must(t, db.Close())
+	d, err := f.c.Discover(f.ctx, "default")
+	must(t, err)
+	for _, policy := range d.Config.Tables {
+		if policy.Table == "payments" {
+			enabled := true
+			policy.Enabled = &enabled
+			policy.Passthrough = false
+			policy.Scheme = "CUSTOM"
+			policy.SQL = "SELECT * FROM main.payments WHERE owner_id = ${userId}"
+		}
+	}
+	must(t, f.c.Save(f.ctx, *d))
+	server := api(t, f)
+	root := server.URL + "/api/databases/default/bi/"
+	admin := login(t, server.URL, "admin", "admin-test-password")
+	reader := login(t, server.URL, "reader", "reader-test-password")
+	fields := map[string]string{"region": "region", "date": "paid_date"}
+	cards := []map[string]any{
+		{"id": "region", "kind": "filter", "binding": "name"},
+		{"id": "date", "kind": "date", "binding": "order_date"},
+		{"id": "amount", "kind": "kpi", "binding": "sum:amount", "table": "payments", "filterFields": fields},
+		{"id": "baseline", "kind": "kpi", "binding": "sum:amount", "table": "payments"},
+	}
+	page := map[string]any{"title": "Cross-table", "table": "items", "widgets": cards}
+	check := func(client *http.Client, action string, body any, want int) []byte {
+		t.Helper()
+		status, raw := request(t, client, "POST", root+action, body)
+		if status != want {
+			t.Fatalf("%s: %d %s", action, status, raw)
+		}
+		return raw
+	}
+	query := map[string]any{"widget": 2, "draft": page, "version": 1, "operation": "value", "selections": []map[string]any{{"widget": 0, "values": []string{"one", "three"}}}, "start": "2026-01-01", "end": "2026-01-31"}
+	value := func(client *http.Client, action string, want float64) {
+		t.Helper()
+		var out store.QueryResult
+		must(t, json.Unmarshal(check(client, action, query, 200), &out))
+		if len(out.Rows) != 1 || out.Rows[0]["value"] != want {
+			t.Fatalf("%s: want %v, got %v", action, want, out.Rows)
+		}
+	}
+	value(admin, "preview", 100)
+	check(admin, "publish", map[string]any{"page": page, "revision": 0}, 200)
+	delete(query, "draft")
+	value(reader, "run", 10)
+	query["widget"] = 3
+	value(reader, "run", 34)
+	status, raw := request(t, reader, "GET", root+"page", nil)
+	var metadata struct{ Datasets []struct{ ID string } }
+	must(t, json.Unmarshal(raw, &metadata))
+	if status != 200 || len(metadata.Datasets) != 2 {
+		t.Fatalf("published sources: %d %s", status, raw)
+	}
+	fields["date"] = "region"
+	check(admin, "save", map[string]any{"page": page, "revision": 1}, 400)
+	fields["date"] = "paid_date"
+	fields["region"] = "unknown"
+	check(admin, "save", map[string]any{"page": page, "revision": 1}, 400)
+}

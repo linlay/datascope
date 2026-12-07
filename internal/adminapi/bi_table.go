@@ -84,8 +84,8 @@ func biTableQuery(ds bi.Dataset, page biPage, index int, operation, search strin
 	for _, c := range page.Widgets {
 		switch {
 		case c.Kind == "filter" && w.Kind != "filter" && filter != nil:
-			if c.appliesTo(w.ID) {
-				field, err := ds.Field(c.Binding)
+			if binding := page.linkedField(c, w); binding != "" {
+				field, err := ds.Field(binding)
 				if err != nil {
 					return "", nil, err
 				}
@@ -93,7 +93,7 @@ func biTableQuery(ds bi.Dataset, page biPage, index int, operation, search strin
 				params["arg_filter"] = *filter
 			}
 			filter = nil // Legacy scalar requests address the first configured filter.
-		case c.Kind == "chart" && (w.Kind == "kpi" || w.Kind == "table") && (nullGroup || group != nil):
+		case c.Kind == "chart" && page.linkedField(c, w) != "" && (w.Kind == "kpi" || w.Kind == "table") && (nullGroup || group != nil):
 			field := biGroupField(ds, c.Binding, c.Grain)
 			if nullGroup {
 				conditions = append(conditions, field+" IS NULL")

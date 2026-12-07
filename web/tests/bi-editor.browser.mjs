@@ -272,14 +272,15 @@ for (const editor of [true, false]) {
     await cards.nth(2).getByText('100', { exact: true }).waitFor();
     const initial = baselineQueries;
     await cards.first().locator('summary').click();
-    await cards.first().getByLabel('华东').check();
+    await cards.first().getByLabel('华东', { exact: true }).check();
     await local.getByText('10', { exact: true }).waitFor();
-    await cards.first().getByLabel('华南').check();
+    await cards.first().getByLabel('华南', { exact: true }).check();
     await local.getByText('20', { exact: true }).waitFor();
     await view.getByRole('button', { name: /华东 ×/ }).click();
     await local.getByText('10', { exact: true }).waitFor();
-    assert.equal(await cards.first().getByLabel('华东').isChecked(), false);
-    assert.equal(await cards.first().getByLabel('华南').isChecked(), true);
+    await cards.first().locator('summary').click();
+    assert.equal(await cards.first().getByLabel('华东', { exact: true }).isChecked(), false);
+    assert.equal(await cards.first().getByLabel('华南', { exact: true }).isChecked(), true);
     await cards.first().getByRole('button', { name: '清空选择' }).click();
     await local.getByText('100', { exact: true }).waitFor();
     assert.equal(baselineQueries, initial);
@@ -301,20 +302,20 @@ for (const editor of [true, false]) {
     const view = page.locator(editor ? '.bi-preview-panel' : '.bi');
     const filter = view.locator('.bi-grid > article').first();
     await filter.locator('summary').click();
-    await filter.getByLabel('上海门店').check();
+    await filter.getByLabel('上海门店', { exact: true }).check();
     const input = filter.getByRole('searchbox', { name: '检索候选' });
     await input.fill('杭州');
-    await filter.getByLabel('杭州门店').check();
+    await filter.getByLabel('杭州门店', { exact: true }).check();
     await view.locator('.bi-number', { hasText: /^2$/ }).waitFor();
-    assert.ok(await filter.getByLabel('上海门店').isChecked());
+    assert.ok(await filter.getByLabel('上海门店', { exact: true }).isChecked());
     await input.fill('无匹配');
     await filter.getByText('没有匹配的候选值').waitFor();
-    assert.ok(await filter.getByLabel('杭州门店').isChecked());
-    await filter.getByLabel('上海门店').click();
-    await filter.getByLabel('上海门店').waitFor({ state: 'detached' });
+    assert.ok(await filter.getByLabel('杭州门店', { exact: true }).isChecked());
+    await filter.getByLabel('上海门店', { exact: true }).click();
+    await filter.getByLabel('上海门店', { exact: true }).waitFor({ state: 'detached' });
     await input.fill('');
-    await filter.getByLabel('上海门店').waitFor();
-    assert.ok(await filter.getByLabel('杭州门店').isChecked());
+    await filter.getByLabel('上海门店', { exact: true }).waitFor();
+    assert.ok(await filter.getByLabel('杭州门店', { exact: true }).isChecked());
     assert.deepEqual(terms, ['', '杭州', '无匹配', '']);
   });
 }
@@ -498,11 +499,11 @@ test('model filter keeps selected options removable after an empty search',async
     query:input=>input.search?[]:[{id:42,label:'Product A'}]});
   const card=page.locator('.bi-grid > article').first();
   await card.locator('summary').click();
-  await card.getByLabel('Product A').check();
+  await card.getByLabel('Product A', { exact: true }).check();
   await card.getByPlaceholder('名称或编码').fill('no matches');
   await card.getByText('没有匹配的候选值').waitFor();
-  await card.getByLabel('Product A').click();
-  assert.equal(await card.getByLabel('Product A').count(),0);
+  await card.getByLabel('Product A', { exact: true }).click();
+  assert.equal(await card.getByLabel('Product A', { exact: true }).count(),0);
 });
 
 test('reload after a save conflict lets the author keep their unsaved draft',async t=>{
@@ -627,4 +628,45 @@ test('custom model formats measures and dimensions while linking by the original
   await page.getByRole('button',{name:/2026-01.*12.5%/}).click();
   await page.locator('.bi-number').getByText('50%',{exact:true}).waitFor();
   assert.equal(seen.at(-1).selections[0].value,42);
+});
+
+test('author binds a second table and maps a dashboard filter to its column', async t => {
+  const payments = { ...dataset, id: 'payments', name: 'Payments',
+    dimensions: [{id:'payment_region',name:'Payment region'}] };
+  let saved;
+  const page = await open(t, {editor:true, table:'sales',
+    widgets:[{kind:'filter',binding:'region',id:'area'},{kind:'kpi',binding:'count',id:'total'}],
+    capabilities:{datasets:[dataset,payments]}, write:async (_,input) => { saved=input.page; }});
+  await (await inspectCard(page,1)).getByLabel('组件数据表').selectOption('payments');
+  const mapping = (await inspectCard(page,0)).getByRole('group',{name:'目标字段映射'}).getByRole('combobox');
+  assert.equal(await mapping.inputValue(),'inherit');
+  await mapping.selectOption('field:payment_region');
+  await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+  await page.getByText('草稿已保存',{exact:true}).waitFor();
+  assert.equal(saved.table,'sales');
+  assert.equal(saved.widgets[1].table,'payments');
+  assert.deepEqual(saved.widgets[1].filterFields,{area:'payment_region'});
+});
+
+test('widget width can vary between charts and persists in preview and publication', async t => {
+  const widgets = [chart, chart, chart];
+  let published;
+  const page = await open(t, { editor: true, table: 'sales', widgets, query: () => [],
+    write: (_op, body) => { published = body.page.widgets; } });
+  const widths = ['full', 'half', 'quarter'];
+  for (const [i, width] of widths.entries()) {
+    await (await inspectCard(page, i)).getByLabel('组件宽度').selectOption(width);
+  }
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/publish')),
+    page.getByRole('button', { name: '发布页面', exact: true }).click()]);
+  assert.deepEqual(published.map(w => w.width), widths);
+  await page.getByRole('button', { name: '预览草稿' }).click();
+  const reader = await open(t, { editor: false, table: 'sales', widgets: published, query: () => [] });
+  for (const view of [page.locator('.bi-preview-panel'), reader.locator('.bi')]) {
+    const cards = view.locator('.bi-grid > article');
+    await cards.nth(2).waitFor();
+    const [full, half, quarter] = await cards.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().width));
+    assert.ok(full > half && half > quarter);
+    assert.ok(Math.abs(full - (2 * half + 12)) < 1 && Math.abs(half - (2 * quarter + 12)) < 1);
+  }
 });

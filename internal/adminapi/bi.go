@@ -17,26 +17,66 @@ import (
 )
 
 type biWidget struct {
-	Sort        string    `json:"sort,omitempty"`
-	TopN        *int      `json:"topN,omitempty"`
-	ID          string    `json:"id,omitempty"`
-	Targets     *[]string `json:"targets,omitempty"`
-	SeriesGrain string    `json:"seriesGrain,omitempty"`
-	Missing     string    `json:"missing,omitempty"`
-	Axis        string    `json:"axis,omitempty"`
-	Grain       string    `json:"grain,omitempty"`
-	Series      string    `json:"series,omitempty"`
-	Compare     string    `json:"compare,omitempty"`
-	Preset      string    `json:"preset,omitempty"`
-	Kind        string    `json:"kind"`
-	Binding     string    `json:"binding"`
-	Metric      string    `json:"metric,omitempty"`
+	Width string `json:"width,omitempty"`
+	Table string `json:"table,omitempty"`
+	// Field overrides on this card, keyed by the originating filter or date control ID.
+	Fields      map[string]string `json:"filterFields,omitempty"`
+	Sort        string            `json:"sort,omitempty"`
+	TopN        *int              `json:"topN,omitempty"`
+	ID          string            `json:"id,omitempty"`
+	Targets     *[]string         `json:"targets,omitempty"`
+	SeriesGrain string            `json:"seriesGrain,omitempty"`
+	Missing     string            `json:"missing,omitempty"`
+	Axis        string            `json:"axis,omitempty"`
+	Grain       string            `json:"grain,omitempty"`
+	Series      string            `json:"series,omitempty"`
+	Compare     string            `json:"compare,omitempty"`
+	Preset      string            `json:"preset,omitempty"`
+	Kind        string            `json:"kind"`
+	Binding     string            `json:"binding"`
+	Metric      string            `json:"metric,omitempty"`
 }
 type biPage struct {
 	Theme   string     `json:"theme,omitempty"`
 	Table   string     `json:"table,omitempty"`
 	Title   string     `json:"title"`
 	Widgets []biWidget `json:"widgets"`
+}
+
+type biSources struct {
+	model  bi.Model
+	tables map[string]*bi.Dataset
+}
+
+func (p biPage) tableFor(w biWidget) string {
+	if w.Table != "" {
+		return w.Table
+	}
+	return p.Table
+}
+
+func (src biSources) resolve(table string) (bi.Model, *bi.Dataset, error) {
+	if table == "" && len(src.model.Dimensions) > 0 {
+		return src.model, nil, nil
+	}
+	if ds := src.tables[table]; ds != nil {
+		return bi.Model{Name: ds.Name, Dimensions: ds.Dimensions, Metrics: ds.Metrics}, ds, nil
+	}
+	return bi.Model{}, nil, errors.New("请选择当前数据库已登记且允许查询的数据表")
+}
+
+// Cross-table predicates require an explicit field mapping, even for namesakes.
+func (p biPage) linkedField(source, target biWidget) string {
+	if !source.appliesTo(target.ID) {
+		return ""
+	}
+	if field, ok := target.Fields[source.ID]; ok {
+		return field
+	}
+	if p.tableFor(source) == p.tableFor(target) {
+		return source.Binding
+	}
+	return ""
 }
 
 func biFind(choices []bi.Choice, id string) (bi.Choice, bool) {
@@ -63,7 +103,7 @@ func migrateBIDateGrain(p *biPage) {
 		}
 		for j := range p.Widgets {
 			w := &p.Widgets[j]
-			if !biGrouped(w.Kind) {
+			if !biGrouped(w.Kind) || p.tableFor(*w) != p.tableFor(c) {
 				continue
 			}
 			if w.Binding == c.Binding && w.Grain == "" {
@@ -78,7 +118,7 @@ func migrateBIDateGrain(p *biPage) {
 	}
 }
 
-func validateBI(m bi.Model, p biPage, required map[int]bool) error {
+func validateBI(src biSources, p biPage, required map[int]bool) error {
 	switch p.Theme {
 	case "", "default", "ocean", "amber", "night":
 	default:
@@ -90,24 +130,50 @@ func validateBI(m bi.Model, p biPage, required map[int]bool) error {
 	if len(p.Widgets) > 16 {
 		return errors.New("画布最多添加 16 个组件")
 	}
-	ids := map[string]bool{}
+	byID := map[string]biWidget{}
 	for _, w := range p.Widgets {
+		switch w.Width {
+		case "", "full", "half", "quarter":
+		default:
+			return errors.New("无效的组件宽度")
+		}
 		if w.ID != "" {
-			if ids[w.ID] {
+			if _, exists := byID[w.ID]; exists {
 				return errors.New("组件标识重复")
 			}
-			ids[w.ID] = true
+			byID[w.ID] = w
 		}
 	}
 	seen := map[string]bool{}
 	for index, w := range p.Widgets {
+		table := p.tableFor(w)
+		m, _, err := src.resolve(table)
+		needed := required == nil || required[index]
+		if needed && err != nil {
+			return err
+		}
+		if p.Table == "" && w.Table != "" {
+			return errors.New("组件选表需要表模式看板")
+		}
+		for id, field := range w.Fields {
+			source, exists := byID[id]
+			if table == "" || !exists || source.ID == w.ID || (source.Kind != "date" && source.Kind != "filter") || w.Kind == "date" {
+				return errors.New("无效的筛选字段映射")
+			}
+			if field != "" && needed {
+				choice, ok := biFind(m.Dimensions, field)
+				if !ok || source.Kind == "date" && !choice.DateEligible {
+					return fmt.Errorf("第 %d 个组件的筛选目标字段不可用", index+1)
+				}
+			}
+		}
 		if w.Targets != nil {
 			if w.Kind != "filter" {
 				return errors.New("只有普通筛选器可设置作用范围")
 			}
 			used := map[string]bool{}
 			for _, id := range *w.Targets {
-				if !ids[id] || id == w.ID || used[id] {
+				if _, exists := byID[id]; !exists || id == w.ID || used[id] {
 					return errors.New("无效或重复的筛选目标组件")
 				}
 				used[id] = true
@@ -121,14 +187,14 @@ func validateBI(m bi.Model, p biPage, required map[int]bool) error {
 		valid := false
 		switch w.Kind {
 		case "filter":
-			if p.Table != "" {
+			if table != "" {
 				_, valid = biFind(m.Dimensions, w.Binding)
 			} else {
 				_, valid = biFind(m.Dimensions, w.Binding)
 				valid = valid || w.Binding == "option"
 			}
 		case "date":
-			if p.Table != "" {
+			if table != "" {
 				field, ok := biFind(m.Dimensions, w.Binding)
 				valid = ok && (field.DateEligible || field.LegacyDate)
 			} else {
@@ -147,7 +213,7 @@ func validateBI(m bi.Model, p biPage, required map[int]bool) error {
 		}
 		if w.Series != "" || w.Kind == "pivot" {
 			_, ok := biFind(m.Dimensions, w.Series)
-			valid = valid && (p.Table != "" || strings.Contains(m.Group, "{series}")) && ok && w.Series != w.Binding && (w.Kind == "chart" || w.Kind == "line" || w.Kind == "pivot")
+			valid = valid && (table != "" || strings.Contains(m.Group, "{series}")) && ok && w.Series != w.Binding && (w.Kind == "chart" || w.Kind == "line" || w.Kind == "pivot")
 		}
 		for _, slot := range []struct{ field, grain string }{{w.Binding, w.Grain}, {w.Series, w.SeriesGrain}} {
 			if slot.grain != "" {
@@ -160,13 +226,13 @@ func validateBI(m bi.Model, p biPage, required map[int]bool) error {
 		}
 		if w.Axis != "" {
 			dim, _ := biFind(m.Dimensions, w.Binding)
-			valid = valid && w.Kind == "line" && w.Axis == "time" && (dim.DateEligible || dim.LegacyDate || p.Table == "")
+			valid = valid && w.Kind == "line" && w.Axis == "time" && (dim.DateEligible || dim.LegacyDate || table == "")
 		}
 		if w.Compare != "" {
 			valid = valid && w.Kind == "kpi" && (w.Compare == "year" || w.Compare == "previous")
 			hasDate := false
 			for _, c := range p.Widgets {
-				if c.Kind == "date" {
+				if c.Kind == "date" && p.linkedField(c, w) != "" {
 					hasDate = true
 				}
 			}
@@ -186,7 +252,7 @@ func validateBI(m bi.Model, p biPage, required map[int]bool) error {
 		}
 		unique := w.Kind
 		if w.Kind == "filter" {
-			unique = "filter:" + w.Binding
+			unique = "filter:" + table + "\x00" + w.Binding
 		}
 		singleton := w.Kind == "date" || w.Kind == "table" || w.Kind == "filter"
 		if !valid && (required == nil || required[index]) {
@@ -202,14 +268,16 @@ func validateBI(m bi.Model, p biPage, required map[int]bool) error {
 
 // Keep existing incompatible cards editable and reorderable without allowing
 // authors to add copies or introduce new incompatible bindings.
-func validatePieChanges(m bi.Model, page biPage, previous *biPage) error {
-	existing := map[biWidget]int{}
+func validatePieChanges(src biSources, page biPage, previous *biPage) error {
+	existing := map[string]int{}
 	if previous != nil && previous.Table == page.Table {
 		for _, w := range previous.Widgets {
 			if w.Kind == "pie" {
 				w.Sort = ""
 				w.ID = "" // Identity is independent of the legacy metric binding.
-				existing[w]++
+				w.Fields = nil
+				key, _ := json.Marshal(w)
+				existing[string(key)]++
 			}
 		}
 	}
@@ -217,14 +285,17 @@ func validatePieChanges(m bi.Model, page biPage, previous *biPage) error {
 		if w.Kind != "pie" {
 			continue
 		}
+		m, _, _ := src.resolve(page.tableFor(w))
 		metric, _ := biFind(m.Metrics, w.Metric)
 		if !metric.PieAllowed() {
 			w.Sort = ""
 			w.ID = ""
-			if existing[w] == 0 {
+			w.Fields = nil
+			key, _ := json.Marshal(w)
+			if existing[string(key)] == 0 {
 				return fmt.Errorf("饼图仅支持可相加的指标，请更换「%s」", metric.Name)
 			}
-			existing[w]--
+			existing[string(key)]--
 		}
 	}
 	return nil
@@ -279,17 +350,9 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	}
 	m.Driver = d.Driver
 	datasets := bi.Datasets(d)
-	resolve := func(p biPage) (bi.Model, *bi.Dataset, error) {
-		if p.Table == "" && len(m.Dimensions) > 0 {
-			return m, nil, nil
-		}
-		for i := range datasets {
-			ds := &datasets[i]
-			if ds.ID == p.Table {
-				return bi.Model{Name: ds.Name, Dimensions: ds.Dimensions, Metrics: ds.Metrics}, ds, nil
-			}
-		}
-		return bi.Model{}, nil, errors.New("请选择当前数据库已登记且允许查询的数据表")
+	src := biSources{model: m, tables: map[string]*bi.Dataset{}}
+	for i := range datasets {
+		src.tables[datasets[i].ID] = &datasets[i]
 	}
 	if action == "preview" {
 		if err := guard.Require(ctx, app.Management, id, "view.write"); err != nil {
@@ -316,8 +379,15 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			return out
 		}
 		available := []bi.Dataset{}
+		used := map[string]bool{}
+		if p := state.Published; p != nil {
+			used[p.Table] = true
+			for _, card := range p.Widgets {
+				used[p.tableFor(card)] = true
+			}
+		}
 		for _, ds := range datasets {
-			if !edit && (state.Published == nil || state.Published.Table != ds.ID) {
+			if !edit && !used[ds.ID] {
 				continue
 			}
 			ds.Dimensions = public(ds.Dimensions)
@@ -350,12 +420,12 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		}
 		if action != "restore" {
 			migrateBIDateGrain(&in.Page)
-			model, _, e := resolve(in.Page)
+			_, _, e := src.resolve(in.Page.Table)
 			if e != nil {
 				platformError(w, e)
 				return
 			}
-			if err = validateBI(model, in.Page, nil); err != nil {
+			if err = validateBI(src, in.Page, nil); err != nil {
 				platformError(w, err)
 				return
 			}
@@ -363,7 +433,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			if previous == nil {
 				previous = state.Published
 			}
-			if err = validatePieChanges(model, in.Page, previous); err != nil {
+			if err = validatePieChanges(src, in.Page, previous); err != nil {
 				platformError(w, err)
 				return
 			}
@@ -451,7 +521,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		platformError(w, errors.New("无效的页面参数"))
 		return
 	}
-	m, ds, err := resolve(*p)
+	m, ds, err := src.resolve(p.tableFor(p.Widgets[in.Widget]))
 	if err != nil {
 		platformError(w, err)
 		return
@@ -460,17 +530,21 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	// constrain it. Save and publish still validate every binding on the page.
 	required := map[int]bool{in.Widget: true}
 	for _, s := range in.Selections {
-		if s.Widget >= 0 && s.Widget < len(p.Widgets) && p.Widgets[s.Widget].appliesTo(p.Widgets[in.Widget].ID) {
+		if s.Widget >= 0 && s.Widget < len(p.Widgets) && p.linkedField(p.Widgets[s.Widget], p.Widgets[in.Widget]) != "" {
 			required[s.Widget] = true
 		}
 	}
 	for index, w := range p.Widgets {
-		if w.Kind == "date" || in.Selections == nil && (w.Kind == "chart" && (in.Group != 0 || in.GroupValue != nil || in.NullGroup) ||
-			w.Kind == "filter" && (in.Option != 0 || in.FilterValue != nil) && w.appliesTo(p.Widgets[in.Widget].ID)) {
+		if p.linkedField(w, p.Widgets[in.Widget]) == "" {
+			continue
+		}
+		legacySelection := in.Selections == nil && (w.Kind == "chart" && (in.Group != 0 || in.GroupValue != nil || in.NullGroup) ||
+			w.Kind == "filter" && (in.Option != 0 || in.FilterValue != nil))
+		if w.Kind == "date" || legacySelection {
 			required[index] = true
 		}
 	}
-	if err = validateBI(m, *p, required); err != nil {
+	if err = validateBI(src, *p, required); err != nil {
 		platformError(w, err)
 		return
 	}
@@ -510,12 +584,18 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	dateStart, dateEnd := ":arg_start", ":arg_end"
 	for _, c := range p.Widgets {
 		if c.Kind == "date" {
+			binding := p.linkedField(c, widget)
+			if binding == "" {
+				in.Start = ""
+				in.End = ""
+				continue
+			}
 			dateField = m.DateField
 			nativeDate := m.NativeDate
 			if ds != nil {
-				choice, _ := biFind(ds.Dimensions, c.Binding)
+				choice, _ := biFind(ds.Dimensions, binding)
 				nativeDate = choice.NativeDate
-				dateField, err = ds.Field(c.Binding)
+				dateField, err = ds.Field(binding)
 				if err != nil {
 					platformError(w, err)
 					return
@@ -541,7 +621,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 	dim := m.Dimensions[0]
 	hasChart, hasFilter := false, false
 	for _, c := range p.Widgets {
-		if c.Kind == "chart" {
+		if c.Kind == "chart" && p.linkedField(c, widget) != "" {
 			if _, ok := biFind(m.Dimensions, c.Binding); ok {
 				dim = biModelDimension(m, c.Binding, c.Grain)
 				hasChart = true

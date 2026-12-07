@@ -96,7 +96,8 @@ func biLinkedConditions(model bi.Model, ds *bi.Dataset, page biPage, target int,
 				return nil, nil, errors.New("无效的筛选值")
 			}
 		}
-		if s.Widget == target || !w.appliesTo(page.Widgets[target].ID) || len(values) == 0 {
+		binding := page.linkedField(w, page.Widgets[target])
+		if s.Widget == target || binding == "" || len(values) == 0 {
 			continue
 		}
 		if ds == nil && w.Kind == "filter" && w.Binding == "option" {
@@ -114,7 +115,7 @@ func biLinkedConditions(model bi.Model, ds *bi.Dataset, page biPage, target int,
 			if w.Kind == "chart" {
 				field = biGroupField(*ds, w.Binding, w.Grain)
 			} else {
-				field, _ = ds.Field(w.Binding)
+				field, _ = ds.Field(binding)
 			}
 		} else {
 			dim := biModelDimension(model, w.Binding, w.Grain)

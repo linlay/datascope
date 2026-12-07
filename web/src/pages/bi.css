@@ -104,12 +104,14 @@
   background: #78977b10;
   min-height: 360px;
 }
+.bi-grid > .bi-full { grid-column: 1 / -1; }
 @container bi (min-width: 420px) {
   .bi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bi-grid > .bi-wide { grid-column: span 2; }
 }
 @container bi (min-width: 760px) {
   .bi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .bi-grid > .bi-half { grid-column: span 2; }
 }
 .bi-date-range input[type='date'] { max-width: 100%; box-sizing: border-box; }
 .bi-drop {
