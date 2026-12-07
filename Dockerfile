@@ -6,6 +6,7 @@ ENV NPM_CONFIG_REGISTRY=http://nexus.gtjaqh.net/repository/npm-group/ \
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+COPY docs/workspace-tour.html /src/docs/workspace-tour.html
 RUN npm run build
 
 FROM harbor.gtjaqh.io/library/golang:1.26-alpine AS go-build

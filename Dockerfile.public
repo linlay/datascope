@@ -6,6 +6,7 @@ ENV NPM_CONFIG_REGISTRY=https://registry.npmjs.org/ \
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+COPY docs/workspace-tour.html /src/docs/workspace-tour.html
 RUN npm run build
 
 FROM docker.io/library/golang:1.26-alpine AS go-build

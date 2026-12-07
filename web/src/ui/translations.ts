@@ -51,6 +51,7 @@ export const english: Record<string,string> = {
  "视图":"View",
  "空间工作台":"Workspace overview",
  "系统导览":"System tour",
+ "退出导览":"Close tour",
  "可见数据源":"Visible sources",
  "已启用 MCP":"MCP-enabled sources",
  "最近检查失败":"Last check failed",

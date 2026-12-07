@@ -808,15 +808,32 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
   height: 36px;
   padding-inline: 8px 14px;
   gap: 9px;
-  border: 1px solid rgb(255 255 255 / 28%);
   border-radius: 20px;
-  color: white;
-  background: #17365b;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), 0 2px 6px rgb(23 54 91 / 20%);
 }
-.app-header .xiaojun-launch.ant-btn:hover {
-  color: white;
-  background: #214e83;
+@property --xiaojun-rim-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes xiaojun-rim {
+  to { --xiaojun-rim-angle: 360deg; }
+}
+.app-header .xiaojun-launch.ant-btn {
+  --xiaojun-fill: linear-gradient(110deg, #fff, #e6f4ff);
+  border: 2px solid transparent;
+  color: #003eb3;
+  background: #e6f4ff;
+  background: var(--xiaojun-fill) padding-box,
+    conic-gradient(from var(--xiaojun-rim-angle, 0deg), #91caff 0deg 210deg, #1677ff 255deg, #e6f4ff 280deg, #4096ff 302deg, #91caff 360deg) border-box;
+  box-shadow: 0 2px 6px rgb(22 119 255 / 14%);
+  animation: xiaojun-rim 4s linear infinite;
+}
+.app-header .xiaojun-launch.ant-btn:hover, .app-header .xiaojun-launch.ant-btn:active {
+  --xiaojun-fill: linear-gradient(110deg, #f0f8ff, #bae0ff);
+  color: #002c8c;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-header .xiaojun-launch.ant-btn { animation: none; }
 }
 .xiaojun-launch .ant-btn-icon {
   display: grid;
@@ -824,7 +841,7 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 17%);
+  background: #bae0ff;
 }
 .app-header.ant-layout-header { flex-wrap: nowrap; }
 .app-header > .workspace-selectors.ant-space { flex: 1; width: auto; }
