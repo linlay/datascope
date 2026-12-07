@@ -287,3 +287,11 @@ func TestActionDMLCompilation(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgresCandidateKeywordOnNumericColumn(t *testing.T) {
+	pattern := dialect.ContainsPattern("10%_!")
+	query, args, err := engine("postgresql").Compile("SELECT DISTINCT id FROM records WHERE CONCAT('', id) LIKE :arg_search ESCAPE '!' ORDER BY id", sql.Named("arg_search", pattern))
+	if err != nil || !strings.Contains(strings.ToUpper(query), "CONCAT(") || !strings.Contains(query, "ESCAPE '!'") || !reflect.DeepEqual(args, []any{"%10!%!_!!%"}) {
+		t.Fatal(query, args, err)
+	}
+}

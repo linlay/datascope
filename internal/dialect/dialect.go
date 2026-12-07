@@ -23,6 +23,11 @@ func Family(driver string) string {
 	return driver
 }
 
+// ContainsPattern binds a literal substring for LIKE with ESCAPE '!'.
+func ContainsPattern(term string) string {
+	return "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(term) + "%"
+}
+
 type Engine struct {
 	Driver         string
 	Schema         string
@@ -113,7 +118,7 @@ func (e Engine) fold(name string) string {
 var safeFunctions = map[string]bool{
 	"COUNT": true, "SUM": true, "AVG": true, "MIN": true, "MAX": true,
 	"ABS": true, "ROUND": true, "LOWER": true, "UPPER": true, "LENGTH": true,
-	"COALESCE": true, "NULLIF": true, "SUBSTR": true,
+	"COALESCE": true, "NULLIF": true, "SUBSTR": true, "CONCAT": true,
 }
 
 // Compile also checks raw queries. Named bindings are resolved in SQL occurrence

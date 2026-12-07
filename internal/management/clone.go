@@ -77,53 +77,100 @@ func (s *Store) CloneConfiguration(ctx context.Context, sourceID, targetID, sour
 		if err != nil || !commit {
 			return err
 		}
-		var next map[string]any
-		if err = json.Unmarshal(replacement.Database, &next); err != nil {
-			return err
-		}
-		if next == nil {
-			return errors.New("缺少目标配置")
-		}
-		// Defense in depth: a clone cannot modify connections, identities,
-		// authentication, MCP routes, enable flags or any new future setting.
-		allowed := map[string]bool{"config": true, "discovery": true, "actions": true, "action_libraries": true, "views": true, "query_view_id": true, "revision": true}
-		if replacement.Authentication {
-			allowed["authentication"] = true
-			allowed["authentication_revision"] = true
-		}
-		for k, value := range next {
-			if !allowed[k] && !reflect.DeepEqual(value, dst.Database[k]) {
-				return fmt.Errorf("克隆不能修改目标配置 %s", k)
-			}
-		}
-		for k, value := range dst.Database {
-			if !allowed[k] && !reflect.DeepEqual(value, next[k]) {
-				return fmt.Errorf("克隆不能移除目标配置 %s", k)
-			}
-		}
-		if err = normalizeDatabase(next); err != nil {
-			return err
-		}
-		dst.Database = next
-		if replacement.Knowledge != nil {
-			for _, record := range replacement.Knowledge {
-				var k struct {
-					DatabaseID string `json:"database_id"`
-					ID         string `json:"id"`
-				}
-				if err = json.Unmarshal([]byte(record.Data), &k); err != nil {
-					return err
-				}
-				if k.DatabaseID != targetID || record.Key != targetID+"/"+k.ID {
-					return errors.New("克隆知识归属无效")
-				}
-			}
-			dst.Records["knowledge"] = replacement.Knowledge
-		}
-		if err = target.withState(ctx, true, func(st *sourceState) error { *st = *dst; return nil }); err != nil {
+		if err := saveReplacement(ctx, target, targetID, dst, replacement); err != nil {
 			return err
 		}
 		s.auditChange(ctx, target.Audit, targetID, "database.clone", map[string]any{"source_database_id": sourceID, "target_database_id": targetID})
+		return nil
+	})
+}
+
+// WithReleaseTarget keeps the target snapshot and its optional update under the
+// same configuration lock used by other management writers.
+func (s *Store) WithReleaseTarget(ctx context.Context, id string, fn func(CloneSnapshot) (*CloneReplacement, error)) error {
+	return fileLock(ctx, s.Path+".config.lock", func() error {
+		if err := s.recoverPendingLocked(ctx); err != nil {
+			return err
+		}
+		target, err := s.Source(ctx, id)
+		if err != nil {
+			return err
+		}
+		var state *sourceState
+		if err := target.withStateUncached(ctx, false, func(st *sourceState) error { state = st; return nil }); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(state.Database)
+		if err != nil {
+			return err
+		}
+		records := state.Records["knowledge"]
+		digest, err := json.Marshal(struct {
+			Database  json.RawMessage
+			Knowledge []Record
+		}{raw, records})
+		if err != nil {
+			return err
+		}
+		change, err := fn(CloneSnapshot{Database: raw, Knowledge: records, Token: fmt.Sprintf("%x", sha256.Sum256(digest))})
+		if err != nil || change == nil {
+			return err
+		}
+		change.Authentication = false
+		return saveReplacement(ctx, target, id, state, *change)
+	})
+}
+
+func saveReplacement(ctx context.Context, target *Source, targetID string, dst *sourceState, replacement CloneReplacement) error {
+	var next map[string]any
+	if err := json.Unmarshal(replacement.Database, &next); err != nil {
+		return err
+	}
+	if next == nil {
+		return errors.New("缺少目标配置")
+	}
+	// Defense in depth: a clone cannot modify connections, identities,
+	// authentication, MCP routes, enable flags or any new future setting.
+	allowed := map[string]bool{"config": true, "discovery": true, "actions": true, "action_libraries": true, "views": true, "query_view_id": true, "revision": true}
+	if replacement.Authentication {
+		allowed["authentication"] = true
+		allowed["authentication_revision"] = true
+	}
+	for k, value := range next {
+		if !allowed[k] && !reflect.DeepEqual(value, dst.Database[k]) {
+			return fmt.Errorf("克隆不能修改目标配置 %s", k)
+		}
+	}
+	for k, value := range dst.Database {
+		if !allowed[k] && !reflect.DeepEqual(value, next[k]) {
+			return fmt.Errorf("克隆不能移除目标配置 %s", k)
+		}
+	}
+	if err := normalizeDatabase(next); err != nil {
+		return err
+	}
+	if replacement.Knowledge != nil {
+		for _, record := range replacement.Knowledge {
+			var k struct {
+				DatabaseID string `json:"database_id"`
+				ID         string `json:"id"`
+			}
+			if err := json.Unmarshal([]byte(record.Data), &k); err != nil {
+				return err
+			}
+			if k.DatabaseID != targetID || record.Key != targetID+"/"+k.ID {
+				return errors.New("克隆知识归属无效")
+			}
+		}
+	}
+	return target.withState(ctx, true, func(st *sourceState) error {
+		if !reflect.DeepEqual(st.Database, dst.Database) || !reflect.DeepEqual(st.Records["knowledge"], dst.Records["knowledge"]) {
+			return errors.New("目标配置已更新，请重新预览")
+		}
+		st.Database = next
+		if replacement.Knowledge != nil {
+			st.Records["knowledge"] = replacement.Knowledge
+		}
 		return nil
 	})
 }

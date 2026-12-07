@@ -214,7 +214,8 @@ export interface DatabaseConnection {
  host:string; port:number; database?:string; service_name?:string; schema:string; allowed_schemas?:string[]; username:string; password_env?:string; credential_id?:string; tls_mode?:string;
 }
 export interface NewDatabase {create_sqlite?:boolean;id?:string; password?:string; name:string; driver:string; path?:string; connection?:DatabaseConnection}
-export interface Annotation { display_name: string; comment: string | null }
+export interface BIField { role?: string; default_aggregation?: string; format?: string }
+export interface Annotation { display_name: string; comment: string | null; bi?: BIField }
 export interface TableAnnotation extends Annotation { columns: Record<string, Annotation> }
 export interface SchemaChange { table:string; column?:string; kind:'added'|'removed'|'modified'; property:string; before:string; after:string; manual?:string; conflict:boolean }
 export interface SchemaReport { version:number; at:string; changes:SchemaChange[] }

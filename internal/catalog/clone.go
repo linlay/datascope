@@ -142,25 +142,7 @@ func (c *Catalog) CloneConfiguration(ctx context.Context, targetID string, req C
 			preview.Issues = append(preview.Issues, err.Error())
 		}
 		if len(preview.Issues) == 0 {
-			// Check all resulting static dependencies, including retained knowledge
-			// and Actions that can be affected by a partial policy/table clone.
-			for _, p := range next.Config.Tables {
-				for _, query := range []string{p.CompiledSQL, guardSQL(p.CompiledGuard)} {
-					if query != "" {
-						checkCloneSQL(ctx, st, query, actual, "查询权限 "+p.Table, preview)
-					}
-				}
-			}
-			for _, a := range next.Actions {
-				queries, err := a.StaticSQL(next.ActionLibraries...)
-				if err != nil {
-					preview.Issues = append(preview.Issues, "Action "+a.Name+": "+err.Error())
-					continue
-				}
-				for _, query := range queries {
-					checkCloneSQL(ctx, st, query, actual, "Action "+a.Name, preview)
-				}
-			}
+			checkCloneDependencies(ctx, st, next, actual, preview)
 		}
 		sort.Strings(preview.Issues)
 		preview.Issues = slices.Compact(preview.Issues)
@@ -508,5 +490,25 @@ func checkCloneSQL(ctx context.Context, st *store.Store, query string, actual []
 	}), stmt)
 	if err := st.CheckCloneSQL(ctx, query); err != nil {
 		out.Issues = append(out.Issues, label+": "+err.Error())
+	}
+}
+
+func checkCloneDependencies(ctx context.Context, st *store.Store, next *Database, actual []store.TableSchema, preview *ClonePreview) {
+	for _, p := range next.Config.Tables {
+		for _, query := range []string{p.CompiledSQL, guardSQL(p.CompiledGuard)} {
+			if query != "" {
+				checkCloneSQL(ctx, st, query, actual, "查询权限 "+p.Table, preview)
+			}
+		}
+	}
+	for _, a := range next.Actions {
+		queries, err := a.StaticSQL(next.ActionLibraries...)
+		if err != nil {
+			preview.Issues = append(preview.Issues, "Action "+a.Name+": "+err.Error())
+			continue
+		}
+		for _, query := range queries {
+			checkCloneSQL(ctx, st, query, actual, "Action "+a.Name, preview)
+		}
 	}
 }

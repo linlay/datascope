@@ -1,3 +1,4 @@
+import { ConfigurationRelease } from '../components/ConfigurationRelease';
 import { DatabaseDocumentation, DatabaseDocumentationSettings } from '../components/DatabaseDocumentation';
 import { SchemaScopeSettings } from '../components/SchemaScopeSettings';
 import { DatabaseTimeoutSettings } from '../components/DatabaseTimeoutSettings';
@@ -47,6 +48,7 @@ export function DatabaseSettings({ db, onSaved, onRemoved,onPermissions }: { db?
   {error && <Alert type="error" showIcon title={t('操作失败')} description={error} closable onClose={() => setError(undefined)} />}
   {db && can('config.read') && <>
    <Card title={t('基本信息')} extra={<Space wrap>
+    {user.system_admin && <ConfigurationRelease key={db.id} db={db} onSaved={onSaved} />}
     {onPermissions&&<Button onClick={onPermissions}>{t("数据源授权")}</Button>}
     <Button onClick={() => setDetailsOpen(true)}>{t('存储详情')}</Button>
     <DatabaseDocumentationSettings key={db.id} db={db} onSaved={onSaved} />

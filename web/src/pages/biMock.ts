@@ -7,7 +7,7 @@ export const sampleDataset: Dataset = {
     { id: 'region', name: '区域' },
     { id: 'channel', name: '渠道' },
   ],
-  metrics: [{ id: 'count', name: '数量' }],
+  metrics: [{ id: 'count', aggregation: 'count', name: '数量' }],
 };
 const regions = ['华东', '华南', '华北', '西南'];
 const channels = ['线上', '门店'];
@@ -18,9 +18,16 @@ const matrix = [
   [20, 18],
 ];
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
-function fieldValues(id: string, dataset: Dataset, series: boolean, line: boolean) {
-  const field = id + (dataset.dimensions.find((d) => d.id === id)?.name ?? '');
-  if (/日期|月份|时间|date|month|time/i.test(field)) return ['01 月', '02 月', '03 月', '04 月'];
+function fieldValues(id: string, dataset: Dataset, series: boolean, line: boolean, grain?: string, time = false) {
+  const dimension = dataset.dimensions.find(d => d.id === id);
+  const field = id + (dimension?.name ?? '');
+  if (time || grain || (dimension?.role ? dimension.role === 'date' : /日期|月份|时间|date|month|time/i.test(field))) {
+    if (grain === 'year') return ['2021', '2022', '2024', '2025'];
+    if (grain === 'month') return ['2026-01', '2026-02', '2026-05', '2026-06'];
+    return ['2026-01-01', '2026-01-03', '2026-01-10', '2026-01-24'];
+  }
+  if (dimension?.role === 'identifier') return ['001', '002', '003', '004'];
+  if (dimension?.role === 'measure') return dimension.format === 'percent' ? [0.125, 0.18, 0.24, 0.32] : [168, 236, 192, 217];
   if (/区域|地区|region|area/i.test(field)) return regions;
   if (/渠道|channel/i.test(field)) return channels;
   if (/产品|商品|product|option/i.test(field)) return ['产品 A', '产品 B', '产品 C', '产品 D'];
@@ -34,9 +41,11 @@ export function mockResult(w: Widget, dataset: Dataset, input: object, model: bo
     columns,
     truncated: false,
   });
-  const groups = fieldValues(w.binding, dataset, false, w.kind === 'line');
-  const names = fieldValues(w.series ?? '', dataset, true, false).slice(0, 2);
-  const amounts = matrix.slice(0, groups.length);
+  const groups: (string | number)[] = fieldValues(w.binding, dataset, false, w.kind === 'line', w.grain, w.axis === 'time');
+  const names = fieldValues(w.series ?? '', dataset, true, false, w.seriesGrain).slice(0, 2);
+  const metric = dataset.metrics.find(c => c.id === (w.metric || w.binding));
+  const factor = metric?.format === 'percent' ? 0.01 : 1;
+  const amounts = matrix.slice(0, groups.length).map(row => row.map(value => value * factor));
   if (req.operation === 'rows') {
     if (model)
       return result(
@@ -56,7 +65,7 @@ export function mockResult(w: Widget, dataset: Dataset, input: object, model: bo
             const values = fieldValues(f.id, dataset, false, false);
             return [
               f.id,
-              /金额|数量|count|amount/i.test(f.id + f.name) ? [168, 236, 192][i] : values[i % values.length],
+              !f.role && /金额|数量|count|amount/i.test(f.id + f.name) ? [168, 236, 192][i] : values[i % values.length],
             ];
           }),
         ),
@@ -66,19 +75,29 @@ export function mockResult(w: Widget, dataset: Dataset, input: object, model: bo
   }
   if (req.operation === 'options')
     return result(groups.map((label, i) => ({ id: i + 1, group_id: i + 1, label })));
-  const metric = w.metric ?? w.binding;
   const aggregate = (values: number[]) => {
-    if (metric.startsWith('avg:') || metric === 'average_order') return sum(values) / values.length;
-    if (metric.startsWith('min:')) return Math.min(...values);
-    if (metric.startsWith('max:')) return Math.max(...values);
-    if (metric.startsWith('distinct:') || metric === 'customers') return Math.max(...values);
-    return sum(values);
+    switch (metric?.aggregation) {
+      case 'avg': return sum(values) / values.length;
+      case 'min': return Math.min(...values);
+      case 'max': return Math.max(...values);
+      case 'distinct': return new Set(values).size;
+      default: return sum(values);
+    }
   };
   const byGroup = groups.map((label, i) => ({
     group_id: model ? i + 1 : label,
     label,
     value: aggregate(amounts[i]),
   }));
+  const sort = w.sort || (w.series || w.kind === 'line' ? '' : 'metricDesc');
+  if (sort) {
+    const compare = (a: string | number, b: string | number) =>
+      typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
+    byGroup.sort((a, b) => {
+      const order = sort.startsWith('metric') ? a.value - b.value : compare(a.label, b.label);
+      return (sort.endsWith('Desc') ? -order : order) || compare(a.label,b.label);
+    });
+  }
   if (req.operation === 'rowTotal') return result(byGroup);
   if (req.operation === 'columnTotal')
     return result(
@@ -89,12 +108,12 @@ export function mockResult(w: Widget, dataset: Dataset, input: object, model: bo
       })),
     );
   if (req.operation === 'grandTotal') return result([{ value: aggregate(amounts.flat()) }]);
-  if (w.kind === 'kpi') return result([{ value: req.start ? 10640 : 12860 }]);
+  if (w.kind === 'kpi') return result([{ value: aggregate(req.start ? amounts.slice(1).flat() : amounts.flat()) }]);
   if (w.series)
     return result(
-      byGroup.flatMap((r, i) =>
-        names.map((series, j) => ({ ...r, series, series_id: model ? j + 1 : series, value: amounts[i][j] })),
+      byGroup.flatMap((r) =>
+        names.map((series, j) => ({ ...r, series, series_id: model ? j + 1 : series, value: aggregate([amounts[groups.indexOf(r.label)][j]]) })),
       ),
     );
-  return result(w.kind === 'ranking' ? byGroup.sort((a, b) => b.value - a.value) : byGroup);
+  return result(w.kind === 'ranking' ? byGroup.slice(0, w.topN ?? 10) : byGroup);
 }

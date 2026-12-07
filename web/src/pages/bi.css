@@ -109,9 +109,14 @@
   font-size: 34px;
   color: var(--bi-accent);
 }
+.bi-bars {
+  display: grid;
+  grid-template-columns: minmax(65px, 15%) minmax(0, 1fr) auto;
+}
 .bi-bar {
   display: grid;
-  grid-template-columns: minmax(65px, 15%) 1fr auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -119,10 +124,17 @@
   margin: 5px 0;
 }
 .bi-bar i {
+  position: relative;
   background: #90a99825;
   height: 14px;
 }
+.bi-bar em {
+  position: absolute;
+  border-left: 1px solid currentColor;
+  height: 100%;
+}
 .bi-bar b {
+  position: absolute;
   display: block;
   height: 100%;
   background: var(--bi-series-1);
@@ -165,48 +177,55 @@
   }
 }
 
-.bi-preview-open .bi-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+.bi-layout {
+  grid-template-columns: clamp(140px, 15%, 190px) minmax(0, 1fr) clamp(210px, 23%, 300px);
   align-items: start;
-  gap: 16px;
-  margin-top: 16px;
 }
-.bi-preview-open .bi-layout {
-  display: block;
-  margin: 0;
-}
-.bi-preview-open .bi-layout aside,
-.bi-expanded .bi-layout,
-.bi-expanded header .bi-actions {
-  display: none;
-}
-.bi-expanded .bi-workspace {
-  grid-template-columns: minmax(0, 1fr);
-}
-.bi-preview-open .bi-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
-}
-.bi-preview-panel {
+.bi-layout[hidden], .bi .bi-library-toggle, .bi .bi-panel-close { display: none; }
+.bi-layout > aside {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
   min-width: 0;
+  background: var(--panel-bg, Canvas);
 }
-.bi-add-menu summary {
-  cursor: pointer;
+.bi-library h4 { margin: 18px 0 4px; font-size: .82em; }
+.bi-library button { display: flex; align-items: center; gap: 8px; }
+.bi-canvas > .bi-row { margin-bottom: 12px; }
+.bi-canvas h3, .bi-inspector h3 { margin: 0; }
+.bi-canvas > .bi-grid > article { cursor: pointer; }
+.bi-canvas article[data-target='true'] { border: 1px dashed var(--bi-accent); }
+.bi-canvas article[data-selected='true'] { outline: 2px solid var(--bi-accent); outline-offset: -1px; }
+.bi .bi-pick { border: 0; padding: 0; background: transparent; font-weight: 600; }
+.bi-canvas .bi-sample { margin: 8px 0 0; border: 0; padding: 0; }
+.bi-inspector label > select, .bi-inspector label > input:not([type='checkbox']) {
+  display: block; width: 100%; margin-top: 4px; box-sizing: border-box;
 }
-.bi-add-menu button {
-  margin: 6px 6px 0 0;
+.bi-inspector fieldset { min-width: 0; }
+.bi-inspector select { max-width: 100%; }
+.bi-inspector footer button, .bi .bi-panel-close { width: auto; margin: 0; cursor: pointer; }
+.bi-more { position: relative; }
+.bi-more summary { cursor: pointer; padding: 6px; }
+.bi-more > div {
+  position: absolute; z-index: 2; right: 0; min-width: 9em; display: grid;
+  gap: 4px; padding: 6px; background: var(--panel-bg, Canvas); border: 1px solid var(--border-color, #cbd9d2);
+  border-radius: 8px;
 }
-@container bi (max-width: 960px) {
-  .bi-preview-open .bi-workspace {
-    grid-template-columns: minmax(0, 1fr);
+.bi-preview-panel { min-width: 0; margin-top: 16px; }
+@container bi (max-width: 850px) {
+  .bi-layout { grid-template-columns: minmax(0, 1fr); }
+  .bi-layout .bi-library { position: static; padding: 8px; }
+  .bi-library h3, .bi-library[data-open='false'] .bi-library-groups { display: none; }
+  .bi .bi-library-toggle, .bi .bi-panel-close { display: block; }
+  .bi .bi-library-toggle { margin: 0; width: auto; cursor: pointer; }
+  .bi-library-groups section button { display: inline-flex; width: auto; margin: 3px; }
+  .bi-layout .bi-inspector {
+    display: none; position: fixed; z-index: 4; inset: auto 0 0;
+    max-height: 48dvh; box-shadow: 0 -4px 24px #0002;
   }
-  .bi-preview-open .bi-layout,
-  .bi-preview-open header .bi-actions,
-  .bi-expand {
-    display: none;
-  }
+  .bi-layout .bi-inspector[data-open='true'] { display: block; }
 }
-
 .bi-widget-icon {
   display: inline-grid;
   place-items: center;
@@ -293,3 +312,6 @@
 .bi[data-bi-theme]:not([data-bi-theme='default']) .bi-drop {border-color: var(--bi-border);}
 .bi[data-bi-theme='night'] button.primary {color: #102433;}
 .bi[data-bi-theme='night'] [role='alert'] {color: #ffb5a2;}
+
+.bi-multiselect summary { cursor: pointer; }
+.bi-multiselect > div, .bi-scope { max-height: 16rem; overflow: auto; }

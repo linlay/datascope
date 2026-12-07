@@ -58,6 +58,9 @@ type Input struct {
 	TableNames     []string                       `json:"table_names,omitempty"`
 	CreateSQLite   bool                           `json:"create_sqlite,omitempty"`
 	Parameters     map[string]any                 `json:"parameters,omitempty"`
+	ReleaseScope   catalog.ReleaseScope           `json:"release_scope,omitempty"`
+	ReleasePackage *catalog.ReleasePackage        `json:"release_package,omitempty"`
+	Confirmation   string                         `json:"confirmation,omitempty"`
 	Clone          *catalog.CloneRequest          `json:"clone,omitempty"`
 	AuthConfig     *management.AuthConfig         `json:"auth_config,omitempty"`
 	PlatformOIDC   *management.PlatformOIDCConfig `json:"platform_oidc,omitempty"`
@@ -335,6 +338,24 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			return nil, e
 		}
 		return view.Templates(), nil
+	case "export_release", "preview_release", "publish_release":
+		if !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		if action == "export_release" {
+			return s.Catalog.ExportRelease(ctx, in.DatabaseID, in.ReleaseScope)
+		}
+		preview, err := s.Catalog.PublishRelease(ctx, in.DatabaseID, in.ReleasePackage, in.Confirmation, action == "publish_release")
+		if err == nil && ev != nil && preview.Applied {
+			var changed []string
+			for _, item := range preview.Changes {
+				if item.Status == "added" || item.Status == "modified" {
+					changed = append(changed, item.Kind+"/"+item.ID)
+				}
+			}
+			ev.Detail = map[string]any{"source": in.ReleasePackage.Source, "revision": in.ReleasePackage.Revision, "confirmation": preview.Confirmation, "changes": changed}
+		}
+		return preview, err
 	case "preview_clone_configuration", "clone_configuration":
 		return s.CloneConfiguration(ctx, in, action == "clone_configuration")
 	case "get_platform_oidc", "save_platform_oidc":

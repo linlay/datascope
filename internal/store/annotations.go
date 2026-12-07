@@ -3,8 +3,9 @@ package store
 // Annotations are a presentation layer. Physical SQL identifiers never change.
 // A nil comment follows the source; a pointer to "" explicitly clears it.
 type Annotation struct {
-	DisplayName string  `json:"display_name" yaml:"displayName"`
-	Comment     *string `json:"comment" yaml:"comment"`
+	BI          *BIField `json:"bi,omitempty" yaml:"bi,omitempty"`
+	DisplayName string   `json:"display_name" yaml:"displayName"`
+	Comment     *string  `json:"comment" yaml:"comment"`
 }
 
 type TableAnnotation struct {

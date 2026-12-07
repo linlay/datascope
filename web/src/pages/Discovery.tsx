@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Col, Descriptions, Input, Modal, Row, Select, Space, Switch, Table, Tag, Tooltip, Typography, message } from 'antd';
 import { EditOutlined, HistoryOutlined, ReloadOutlined, SaveOutlined, ScanOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import { databases, type Annotation, type Column, type Masking, type Database, type PolicyView, type SchemaChange, type TableSchema } from '../api';
+import { databases, type Annotation, type BIField, type Column, type Masking, type Database, type PolicyView, type SchemaChange, type TableSchema } from '../api';
 import { useAuth } from '../Auth';
 import { TablePolicyEditor } from './DatabaseManager';
 import { setAllTableAccess } from '../tableAccess';
@@ -110,7 +110,7 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
   setDB({...db,discovery:state?{...state,tables:state.tables.map(table=>table.name===tableName?{...table,columns:table.columns.map(column=>column.name===columnName?{...column,masking}:column)}:table)}:state});
   setDirty(true);
  };
- const editAnnotation = (table:string,column:string,source:string,a?:Annotation) => {setError(undefined);setEditor({table,column,source,annotation:a?{display_name:a.display_name,comment:a.comment}:{display_name:'',comment:null}})};
+ const editAnnotation = (table:string,column:string,source:string,a?:Annotation) => {setError(undefined);setEditor({table,column,source,annotation:a?{display_name:a.display_name,comment:a.comment,bi:a.bi}:{display_name:'',comment:null}})};
  const scan=()=>run(async()=>{const next=await databases.discover(id);if(next.discovery?.pending){setChoices({});setComparison('pending')}return next},next=>next.discovery?.pending?t("发现结构变化，请对比并确认"):t("检查完成，数据库结构一致"));
  const save=()=>run(async()=>{
   return databases.save(db);
@@ -187,7 +187,7 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
    <Table<SchemaChange> rowKey={change=>JSON.stringify([change.table,change.column,change.property,change.kind])} size="small" dataSource={changes} pagination={false} scroll={{x:950,y:'min(56vh, 600px)'}} columns={diffColumns}/>
    {error&&<Alert type="error" title={error}/>}
   </Modal>
-  <Modal title={t("编辑名称与注释 · {0}{1}", {"0":(editor?.table??''),"1":(editor?.column?`.${editor.column}`:'')})} open={!!editor} confirmLoading={busy} onCancel={()=>setEditor(undefined)} onOk={async()=>{if(!editor)return;const value=editor;if(await run(()=>databases.annotate(id,value.table,value.column,db.revision,value.annotation),t("名称与说明已保存")))setEditor(undefined)}} {...saveModalProps}>
+  <Modal title={editor?.column?t("编辑字段 {0}",{"0":editor.table+"."+editor.column}):t("编辑名称与注释 · {0}{1}", {"0":(editor?.table??''),"1":(editor?.column?`.${editor.column}`:'')})} open={!!editor} confirmLoading={busy} onCancel={()=>setEditor(undefined)} onOk={async()=>{if(!editor)return;const value=editor;if(await run(()=>databases.annotate(id,value.table,value.column,db.revision,value.annotation),value.column?t("字段配置已保存"):t("名称与说明已保存")))setEditor(undefined)}} {...saveModalProps}>
    {error&&<Alert type="error" showIcon title={error} style={{marginBottom:12}}/>}
    {editor&&<Space orientation="vertical" style={{width:'100%'}}>
     <Descriptions size="small" column={1} items={[
@@ -195,10 +195,47 @@ export function DiscoveryPage({ id, onSaved }: {id:string;onSaved:()=>void}) {
      {key:'comment',label:t('数据库原注释'),children:editor.source||t('（空）')},
     ]}/>
     <Text>{t("名称")}</Text><Input aria-label={t("名称")} placeholder={editor.column||editor.table} maxLength={170} value={editor.annotation.display_name} onChange={e=>setEditor({...editor,annotation:{...editor.annotation,display_name:e.target.value}})}/>
+    {!!editor.column && <BIFieldEditor displayName={editor.annotation.display_name} column={current?.columns.find(c=>c.name===editor.column)} value={editor.annotation.bi ?? {}}
+      onChange={bi=>setEditor({...editor,annotation:{...editor.annotation,bi}})} />}
     <Text>{t("注释")}</Text>
     <Checkbox checked={editor.annotation.comment===null} onChange={e=>setEditor({...editor,annotation:{...editor.annotation,comment:e.target.checked?null:editor.annotation.comment??editor.source}})}>{t("使用数据库注释")}</Checkbox>
     <Input.TextArea aria-label={t("注释")} rows={5} value={editor.annotation.comment??editor.source} onChange={e=>setEditor({...editor,annotation:{...editor.annotation,comment:e.target.value}})}/>
    </Space>}
   </Modal>
  </div>;
+}
+
+function BIFieldEditor({column, displayName, value, onChange}: {column?: Column; displayName: string; value: BIField; onChange:(next: BIField)=>void}) {
+ const t=useI18n();
+ const numeric=/^(tinyint|smallint|mediumint|bigint|int[248]?|integer|decimal|numeric|number|real|float[48]?|double|money)\b/i.test(column?.type.trim() ?? '');
+ const date=/^(date|datetime|timestamp|char|nchar|character|n?varchar2?|(?:tiny|medium|long)?text|n?clob)/i.test(column?.type.trim() ?? '');
+ const name=column?.name.replace(/([a-z0-9])([A-Z])/g,'$1_$2') ?? '';
+ const identifier=/(^|_)(id|no|code|number)$|编号$|编码$|标识码$/i;
+ const temporal=/(^|_)(date|time|datetime|timestamp|at)$|日期$|时间$/i;
+ const inferred=column?.primary_key || column?.references || identifier.test(name) || identifier.test(displayName) ? 'identifier'
+   : /^(date|timestamp)/i.test(column?.type.trim() ?? '') || date && (temporal.test(name) || temporal.test(displayName)) ? 'date'
+   : numeric ? 'measure' : 'dimension';
+ const role=value.role || inferred;
+ const measure=role==='measure';
+ function select(label:string, key:keyof BIField, choices:string[][]) {
+  return <label>{t(label)} <select value={value[key] ?? ''} onChange={event=>{
+    const next=event.target.value;
+    if (key !== 'role') { onChange({...value,[key]:next}); return; }
+    const nextRole=next || inferred;
+    const dateFormat=value.format==='isoDate' || value.format==='yearMonth';
+    const keepFormat=dateFormat ? nextRole==='date' : numeric && nextRole!=='identifier';
+    onChange({...value,role:next,
+      default_aggregation:nextRole==='measure' || value.default_aggregation==='distinct' ? value.default_aggregation : '',
+      format:keepFormat ? value.format : ''});
+  }}>
+    <option value="">{t('自动')}{key==='role' && ' · '+t(({dimension:'维度',identifier:'标识符',date:'日期',measure:'度量'})[inferred])}
+      {key==='default_aggregation' && ' · '+t(measure?'合计':'去重数')}</option>
+    {choices.map(([id,name])=><option key={id} value={id}>{t(name)}</option>)}
+  </select></label>;
+ }
+ return <>
+  {select('业务角色','role',[['dimension','维度'],['identifier','标识符'],...(date?[['date','日期']]:[]),...(numeric?[['measure','度量']]:[])])}
+  {select('默认聚合','default_aggregation',[['distinct','去重数'],...(measure?[['sum','合计'],['avg','平均值'],['min','最小值'],['max','最大值']]:[])])}
+  {select('显示格式','format',role==='date'?[['isoDate','年-月-日'],['yearMonth','年-月']]:numeric && role!=='identifier'?[['integer','整数'],['decimal2','两位小数'],['percent','百分比'],['cny','人民币（元）']]:[])}
+ </>;
 }

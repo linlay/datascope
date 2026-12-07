@@ -1,3 +1,4 @@
+import { timeAxis, invalidTimeAxis } from './biTimeAxis';
 import { seriesColor } from './biColors';
 import { defaultRange, type DateRange } from './biPeriods';
 import { useState } from 'react';
@@ -12,6 +13,7 @@ export function DateControls({
   change: (r: DateRange) => void;
 }) {
   const [draft, setDraft] = useState(range);
+  const reversed = !!draft.start && !!draft.end && draft.start > draft.end;
   function apply(r: DateRange) {
     setDraft(r);
     change(r);
@@ -31,8 +33,9 @@ export function DateControls({
         结束日期{' '}
         <input type="date" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} />
       </label>
+      {reversed && <p role="alert">结束日期不能早于开始日期。</p>}
       <div className="bi-actions">
-        <button disabled={!draft.start || !draft.end || draft.start > draft.end} onClick={() => apply(draft)}>
+        <button disabled={!draft.start || !draft.end || reversed} onClick={() => apply(draft)}>
           应用范围
         </button>
         <button onClick={() => apply(defaultRange())}>本月</button>
@@ -42,25 +45,35 @@ export function DateControls({
   );
 }
 
-type Row = Record<string, string | number | null>;
+type Row = Record<string, string | number | boolean | null>;
 type Value = Row[string];
 
 const label = (v: Value) => String(v ?? '空值');
 export function SeriesDisplay({
+  descending,
+  connectMissing,
+  labelGroup = label, labelSeries = label,
   selected,
+  axis,
   kind,
   rows,
   totals,
   format,
   onPick,
 }: {
+  labelGroup?: typeof label;
+  labelSeries?: typeof label;
   selected?: Value;
+  axis?: string;
+  descending?: boolean;
+  connectMissing?: boolean;
   kind: string;
   rows: Row[];
   totals?: Row[][];
   format: (value: number) => string;
   onPick: (row: Row) => void;
 }) {
+  const [showValues, setShowValues] = useState(false);
   const groups = new Map<Value, Value>(),
     series = new Map<Value, Value>(),
     cells = new Map<Value, Map<Value, Row>>();
@@ -72,21 +85,24 @@ export function SeriesDisplay({
     if (!cells.has(g)) cells.set(g, new Map());
     cells.get(g)!.set(s, row);
   }
-  const keys = [...groups.keys()],
+  const groupKeys = [...groups.keys()];
+  const scale = axis === 'time' ? timeAxis(groupKeys, key => groups.get(key), descending) : undefined;
+  if (axis === 'time' && !scale) return <p>{invalidTimeAxis}</p>;
+  const keys = scale?.items ?? groupKeys,
     columns = [...series.keys()];
   function display(v?: Value) {
     return v == null ? '—' : format(Number(v));
   }
   const rowTotals = new Map(totals?.[0].map((r) => [r.group_id ?? r.label, r.value]));
   const colTotals = new Map(totals?.[1].map((r) => [r.group_id ?? r.label, r.value]));
-  const table = (
+  const table = () => (
     <div className="bi-scroll">
       <table>
         <thead>
           <tr>
             <th>分组</th>
             {columns.map((s) => (
-              <th key={JSON.stringify(s)}>{label(series.get(s)!)}</th>
+              <th key={JSON.stringify(s)}>{labelSeries(series.get(s)!)}</th>
             ))}
             {totals && <th>合计</th>}
           </tr>
@@ -94,7 +110,7 @@ export function SeriesDisplay({
         <tbody>
           {keys.map((g) => (
             <tr key={JSON.stringify(g)}>
-              <th>{label(groups.get(g)!)}</th>
+              <th>{labelGroup(groups.get(g)!)}</th>
               {columns.map((s) => (
                 <td key={JSON.stringify(s)}>{display(cells.get(g)?.get(s)?.value)}</td>
               ))}
@@ -116,7 +132,7 @@ export function SeriesDisplay({
       </table>
     </div>
   );
-  if (kind === 'pivot') return table;
+  if (kind === 'pivot') return table();
   const values = rows.flatMap((r) => (r.value == null ? [] : [Number(r.value)]));
   if (!values.length) return <p>暂无可绘制的指标值。</p>;
   const low = Math.min(...values, 0),
@@ -126,7 +142,7 @@ export function SeriesDisplay({
   const plotWidth = Math.max(400, keys.length * step);
   const width = left + plotWidth,
     band = plotWidth / keys.length;
-  const x = (i: number) => left + (i + 0.5) * band;
+  const x = (i: number) => scale ? left + band / 2 + scale.fractions[i] * (plotWidth - band) : left + (i + 0.5) * band;
   const y = (v: number) => 146 - (130 * (v - low)) / (high - low || 1);
   return (
     <div>
@@ -134,7 +150,7 @@ export function SeriesDisplay({
         {columns.map((s, j) => (
           <span key={JSON.stringify(s)}>
             <i style={{ background: seriesColor(j) }} />
-            {label(series.get(s)!)}
+            {labelSeries(series.get(s)!)}
           </span>
         ))}
       </div>
@@ -162,30 +178,22 @@ export function SeriesDisplay({
             const marks = keys.map((g, i) => {
               const r = cells.get(g)?.get(s);
               if (!r || r.value == null) {
-                gap = true;
+                if (!connectMissing) gap = true;
                 return null;
               }
               const top = y(Number(r.value)),
                 title = (
                   <title>
-                    {label(r.label)} · {label(r.series)} · {display(r.value)}
+                    {labelGroup(r.label)} · {labelSeries(r.series)} · {display(r.value)}
                   </title>
                 );
               if (kind === 'chart')
                 return (
-                  <rect
-                    key={i}
-                    x={left + i * band + 0.11 * band + j * bw}
-                    y={Math.min(top, y(0))}
-                    width={Math.max(1, bw - 1)}
-                    height={Math.max(1, Math.abs(top - y(0)))}
-                    fill={color}
+                  <g key={i}
                     role="button"
                     aria-pressed={selected === g}
-                    stroke={selected === g ? 'currentColor' : undefined}
-                    strokeWidth={selected === g ? 2 : undefined}
                     tabIndex={0}
-                    aria-label={label(r.label) + ' ' + label(r.series) + ' ' + display(r.value)}
+                    aria-label={labelGroup(r.label) + ' ' + labelSeries(r.series) + ' ' + display(r.value)}
                     onClick={() => onPick(r)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -195,7 +203,20 @@ export function SeriesDisplay({
                     }}
                   >
                     {title}
-                  </rect>
+                    <rect
+                      x={left + i * band + 0.11 * band + j * bw}
+                      y={Math.min(top, y(0))}
+                      width={Math.max(1, bw - 1)}
+                      height={Math.abs(top - y(0))}
+                      fill={color}
+                      stroke={selected === g ? 'currentColor' : undefined}
+                      strokeWidth={selected === g ? 2 : undefined}
+                    />
+                    {top === y(0) && (
+                      <rect x={left + i * band + 0.11 * band + j * bw} y={top - 4}
+                        width={Math.max(1, bw - 1)} height="8" fill="transparent" />
+                    )}
+                  </g>
                 );
               path += (gap ? 'M' : 'L') + x(i) + ' ' + top + ' ';
               gap = false;
@@ -212,16 +233,16 @@ export function SeriesDisplay({
               </g>
             );
           })}
-          {keys.map((g, i) => (
+          {keys.map((g, i) => (!scale || i === 0 || i === keys.length - 1) && (
             <text key={i} x={x(i)} y="170" textAnchor="middle" fill="currentColor" fontSize="11">
-              {label(groups.get(g)!).slice(0, 9)}
+              {scale ? labelGroup(groups.get(g)!) : labelGroup(groups.get(g)!).slice(0, 9)}
             </text>
           ))}
         </svg>
       </div>
-      <details>
+      <details onToggle={e => setShowValues(e.currentTarget.open)}>
         <summary>查看各组数值</summary>
-        {table}
+        {showValues && table()}
       </details>
     </div>
   );

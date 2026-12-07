@@ -1,16 +1,23 @@
+import { timeAxis, invalidTimeAxis } from './biTimeAxis';
 import { seriesColor } from './biColors';
-type ChartRow = Record<string, string | number | null>;
+type ChartRow = Record<string, string | number | boolean | null>;
 type Format = (value: number) => string;
 
 
-export function BIChart({ kind, rows, truncated, format = value => value.toLocaleString() }: {
+export function BIChart({ kind, rows, truncated, axis, connectMissing, descending, label = v => String(v ?? '空值'), format = value => value.toLocaleString() }: {
   kind: 'pie' | 'line';
   rows: ChartRow[];
   truncated: boolean;
+  axis?: string;
+  connectMissing?: boolean;
+  descending?: boolean;
+  label?: (value: ChartRow[string]) => string;
   format?: Format;
 }) {
-  const points = rows.map(row => ({
-    label: String(row.label ?? '空值'),
+  const scale = axis === 'time' ? timeAxis(rows, row => row.label, descending) : undefined;
+  if (axis === 'time' && !scale) return <p>{invalidTimeAxis}</p>;
+  const points = (scale?.items ?? rows).map(row => ({
+    label: label(row.label),
     value: row.value == null || !Number.isFinite(Number(row.value)) ? null : Number(row.value),
   }));
   if (kind === 'pie') {
@@ -36,13 +43,21 @@ export function BIChart({ kind, rows, truncated, format = value => value.toLocal
   const values = points.flatMap(p => p.value === null ? [] : [p.value]);
   if (!values.length) return <p>暂无可绘制的指标值。</p>;
   const min = Math.min(...values), max = Math.max(...values);
-  const x = (i: number) => points.length === 1 ? 240 : 8 + 464 * i / (points.length - 1);
+  const x = (i: number) => 8 + 464 * (scale?.fractions[i] ?? (points.length === 1 ? 0.5 : i / (points.length - 1)));
   const y = (value: number) => min === max ? 75 : 140 - 130 * (value - min) / (max - min);
-  const path = points.map((p, i) => p.value === null ? '' :
-    (i === 0 || points[i - 1].value === null ? 'M' : 'L') + x(i) + ',' + y(p.value)).join(' ');
+  let gap = true;
+  const path = points.map((p, i) => {
+    if (p.value === null) {
+      if (!connectMissing) gap = true;
+      return '';
+    }
+    const command = gap ? 'M' : 'L';
+    gap = false;
+    return command + x(i) + ',' + y(p.value);
+  }).join(' ');
   return <div className="bi-line">
     <div className="bi-line-axis"><span>{format(max)}</span>{max !== min && <span>{format(min)}</span>}</div>
-    <svg viewBox="0 0 480 150" preserveAspectRatio="none" role="img" aria-label="按分组升序排列的折线图">
+    <svg viewBox="0 0 480 150" preserveAspectRatio="none" role="img" aria-label={scale ? '连续时间轴折线图' : '分类轴折线图'}>
       <path d="M8 10H472 M8 75H472 M8 140H472" stroke="currentColor" opacity=".14" />
       <path d={path} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       {points.map((p, i) => p.value !== null && <circle key={i} cx={x(i)} cy={y(p.value)} r="3" fill="currentColor"><title>{p.label} · {format(p.value)}</title></circle>)}

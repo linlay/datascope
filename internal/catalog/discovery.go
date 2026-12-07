@@ -345,8 +345,28 @@ func (c *Catalog) SaveAnnotation(ctx context.Context, id, table, column string, 
 			}
 			found := false
 			for _, t := range d.Discovery.Tables {
-				if t.Name == table && (column == "" || slices.ContainsFunc(t.Columns, func(c store.Column) bool { return c.Name == column })) {
+				if t.Name != table {
+					continue
+				}
+				if column == "" {
+					if annotation.BI != nil {
+						return errors.New("BI 字段模型只能用于字段")
+					}
 					found = true
+					break
+				}
+				for _, col := range t.Columns {
+					if col.Name != column {
+						continue
+					}
+					found = true
+					if annotation.BI != nil {
+						col.DisplayName = annotation.DisplayName
+						if _, err := col.ResolveBI(*annotation.BI); err != nil {
+							return err
+						}
+					}
+					break
 				}
 			}
 			if !found {
@@ -361,6 +381,11 @@ func (c *Catalog) SaveAnnotation(ctx context.Context, id, table, column string, 
 			} else {
 				if a.Columns == nil {
 					a.Columns = map[string]store.Annotation{}
+				}
+				if annotation.BI == nil {
+					annotation.BI = a.Columns[column].BI
+				} else if *annotation.BI == (store.BIField{}) {
+					annotation.BI = nil
 				}
 				a.Columns[column] = annotation
 			}

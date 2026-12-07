@@ -46,7 +46,7 @@ func (s *Store) remoteBrowse(ctx context.Context, opts BrowseOptions) (*BrowseRe
 		where = append(where, s.engine.Quote(opts.FilterColumn)+" = "+bind(opts.FilterValue))
 	}
 	if opts.Search != "" {
-		pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(opts.Search) + "%"
+		pattern := dialect.ContainsPattern(opts.Search)
 		likes := []string{}
 		for _, c := range columns {
 			typ := "TEXT"

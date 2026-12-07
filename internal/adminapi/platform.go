@@ -190,13 +190,26 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			w.Write(archive)
 			return
 		}
-		if r.URL.Path == "/api/management/call" && r.Method == "POST" {
+		releaseRoute := r.URL.Path == "/api/management/release"
+		if (releaseRoute || r.URL.Path == "/api/management/call") && r.Method == "POST" {
+			limit := int64(1 << 20)
+			if releaseRoute {
+				if !u.SystemAdmin {
+					platformError(w, management.ErrDenied)
+					return
+				}
+				limit = 17 << 20
+			}
 			var in struct {
 				Action    string          `json:"action"`
 				Arguments json.RawMessage `json:"arguments"`
 			}
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(&in); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "管理参数无效: " + err.Error()})
+				return
+			}
+			if releaseRoute && in.Action != "export_release" && in.Action != "preview_release" && in.Action != "publish_release" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "不支持的发布操作"})
 				return
 			}
 			arguments, e := application.DecodeInput(in.Arguments)
@@ -324,7 +337,10 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			writeJSON(w, 200, out)
 			return
 		}
-		if strings.HasPrefix(rest, "bi/") { biHandler(app,w,r,id,strings.TrimPrefix(rest,"bi/")); return }
+		if strings.HasPrefix(rest, "bi/") {
+			biHandler(app, w, r, id, strings.TrimPrefix(rest, "bi/"))
+			return
+		}
 		if rest == "workbooks" || strings.HasPrefix(rest, "workbooks/") {
 			handleSourceWorkbooks(w, r, m, id, strings.TrimPrefix(rest, "workbooks"))
 			return
