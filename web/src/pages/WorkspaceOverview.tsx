@@ -40,7 +40,7 @@ export default function WorkspaceOverview({openChat,space,assets,userID,admin,re
     const append=(page:WorkspacePage,id:string,title:string,kind:string)=>found.push({page,id,title,kind,source:d.id});
     if(can(d,'config.read') && can(d,'view.write') && d.capabilities?.views)
      d.views?.filter(v=>v.published).forEach(v=>append('view-workbench',v.id,v.name,'视图'));
-    if(can(d,'query') && d.capabilities?.bi)try {
+    if(admin && d.capabilities?.bi)try {
      const boards=await platformRequest<{id:string;title:string}[]>('/api/databases/'+encodeURIComponent(d.id)+'/bi/directory',{signal:ac.signal});
      boards.forEach(b=>append('bi-read',b.id,b.title,'BI 看板'));
     }catch{failed.add(d.name);}
@@ -99,7 +99,7 @@ export default function WorkspaceOverview({openChat,space,assets,userID,admin,re
    ]}/>
   </section>
   <section className="ws-assets"><header><h2>{t('已发布内容')}</h2><Button onClick={()=>setBrowse(v=>!v)}>{t(browse?'收起目录':'浏览目录')}</Button></header>
-   {browse && <><Space><Input allowClear placeholder={t('搜索看板、视图和知识')} value={term} onChange={e=>setTerm(e.target.value)}/>
+   {browse && <><Space><Input allowClear placeholder={t('搜索')} value={term} onChange={e=>setTerm(e.target.value)}/>
     <Button type={recentOnly?'primary':'default'} onClick={()=>setRecentOnly(v=>!v)}>{t('最近打开')}</Button></Space>
     {catalogError && <p role="alert">{t('部分目录加载失败')} · {catalogError}</p>}
     <Table<Content> loading={loadingContent} size="small" rowKey={contentKey} dataSource={contentRows} pagination={{pageSize:8,hideOnSinglePage:true}} columns={[
