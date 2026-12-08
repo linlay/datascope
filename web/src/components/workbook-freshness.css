@@ -1,0 +1,46 @@
+.workbook-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  margin: 0 auto 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-base);
+  font-size: 13px;
+}
+.app-content:has(.bi) > .workbook-freshness { max-width: 1450px; }
+.workbook-freshness details { flex: 1 1 220px; min-width: 0; }
+.workbook-freshness summary, .freshness-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workbook-freshness summary {
+  width: fit-content;
+  min-height: 24px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.workbook-freshness summary::-webkit-details-marker { display: none; }
+.workbook-freshness summary > span, .freshness-list { color: var(--muted); }
+.workbook-freshness summary .freshness-file-icon { color: #28866a; }
+.freshness-chevron { font-size: 10px; }
+.workbook-freshness details[open] .freshness-chevron { transform: rotate(180deg); }
+.freshness-list { margin-top: 8px; max-height: 16rem; overflow: auto; }
+.freshness-list > small { display: block; text-align: end; }
+.freshness-row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+.freshness-row > span:first-child { color: var(--ant-color-text, inherit); }
+.freshness-warning, .freshness-row small {
+  flex-basis: 100%;
+  color: var(--ant-color-warning-text, #ac6900);
+}

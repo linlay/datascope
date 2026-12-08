@@ -1,3 +1,5 @@
+import { fieldLabels, calculationNames } from './biFieldLabels';
+import { Modal } from 'antd';
 import { RequestTrace } from '../components/QueryStatus';
 import { platformRequest } from '../api';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -153,13 +155,14 @@ function VersionDiff({previous,current,model}:{previous:Page;current:Page;model:
   };
   for (const [i,w] of after.entries()) {
     const oldIndex=before.findIndex(card=>card.id===w.id), old=before[oldIndex];
+    const roles=fieldLabels(w.kind);
     const title=w.query?.title || labels[w.kind]+' '+(i+1);
     if (!old) {rows.push('新增 '+title);continue;}
     if (oldIndex!==i) rows.push(title+'：位置 '+(oldIndex+1)+' → '+(i+1));
     for(const k of Object.keys(names) as (keyof Widget)[]){
       if(k==='query' && old.query && w.query) {
         const fields={title:'业务标题',unit:'单位',description:'口径说明',format:'数值格式',text:'SQL 语句',
-          value:'指标结果列',label:'分组结果列',series:'系列结果列',params:'参数绑定',origin:'复用来源'};
+          value:roles.value+'结果列',label:roles.group+'结果列',series:roles.series+'结果列',params:'参数绑定',origin:'复用来源'};
         for(const field of Object.keys(fields) as (keyof CardQuery)[]) {
           const a=describe(previous,old,field,old.query[field]), b=describe(current,w,field,w.query[field]);
           if(a!==b) rows.push(title+' · '+fields[field]+'：'+a+' → '+b);
@@ -168,7 +171,7 @@ function VersionDiff({previous,current,model}:{previous:Page;current:Page;model:
       }
       const a=k==='query' ? old.query ? '自定义 SQL' : '字段绑定' : describe(previous,old,k,old[k]);
       const b=k==='query' ? w.query ? '自定义 SQL' : '字段绑定' : describe(current,w,k,w[k]);
-      if(a!==b) rows.push(title+' · '+names[k]+'：'+a+' → '+b);
+      if(a!==b) rows.push(title+' · '+(({binding:roles.group || names.binding,metric:roles.value,series:roles.series} as Record<string,string>)[k] || names[k])+'：'+a+' → '+b);
     }
   }
   before.filter(old=>!after.some(w=>w.id===old.id)).forEach(w=>rows.push('移除 '+(w.query?.title || labels[w.kind])));
@@ -372,6 +375,13 @@ export default function BI(props:BIProps) {
  return <BoardContext.Provider value={board}><BoardEditor key={props.db+':'+board+':'+props.editor+':'+(!props.editor && readRoute().params.get('view') || '')} {...props} board={board}/></BoardContext.Provider>;
 }
 function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}:BIProps) {
+  const [modal, dialogHolder] = Modal.useModal();
+  function confirmChange(title: string, content: React.ReactNode, okText: string, danger = false) {
+    return modal.confirm({
+      title, content, okText, cancelText: '取消', centered: true,
+      okButtonProps: { danger }, focusable: { autoFocusButton: 'cancel' },
+    });
+  }
   const readerView = useRef<BoardView>();
   const [titleDraft, setTitleDraft] = useState<string>();
   const [justPublished, setJustPublished] = useState(false);
@@ -413,12 +423,6 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
     [dirty, setDirty] = useState(false);
   const busy = !!pending;
   useNavigationBlocker(editor && dirty, '离开并放弃看板中未保存的修改？', editor && busy);
-  useEffect(() => {
-    if (!editor || !dirty) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [editor, dirty]);
   const history = useRef<{ before: Page[]; after: Page[] }>({ before: [], after: [] });
   const [reuse,setReuse] = useState<{source:string;version:number;page:Page}>();
   const [comparison,setComparison]=useState<{page:Page;version:number}>();
@@ -456,7 +460,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
       if(data.format!=='datascope-bi'||data.schema!==1 || !Array.isArray(data.page?.widgets)) throw new Error('不支持的看板配置格式');
       const next=await api<Page>(db,'validate',{revision:m?.state.revision,page:data.page},undefined,board);
       if(currentPage.current!==original) throw new Error('草稿已变化，请重新导入');
-      if(confirm('用「'+next.title+'」的 '+next.widgets.length+' 个组件替换当前草稿？')) {change(next);selectWidget(undefined);fail('');}
+      if(await confirmChange('导入看板配置？','「'+next.title+'」的 '+next.widgets.length+' 个组件将替换当前草稿。','替换草稿',true)) {change(next);selectWidget(undefined);fail('');}
     } catch(e){fail((e as Error).message);}
   }
   const savedPage = useRef<Page>();
@@ -503,7 +507,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
     };
   }, [db, editor]);
   async function reload() {
-    if (busy || (dirty && !confirm('重新载入会放弃当前未保存的修改，继续吗？'))) return;
+    if (busy || (dirty && !(await confirmChange('重新载入看板？','当前未保存的修改将被放弃。','重新载入',true)))) return;
     setPending('reload');
     try { await load(); } finally { setPending(undefined); }
   }
@@ -605,9 +609,9 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
   const filterAvailable = (id: string, index = -1, table = page.table) =>
     !page.widgets.some((w, i) => i !== index && w.kind === 'filter' && (w.table || page.table) === table && w.binding === id);
   const nextFilter = filterFields.find((d) => filterAvailable(d.id, -1, ds?.id));
-  function switchTable(table: string) {
+  async function switchTable(table: string) {
     const inherited=page.widgets.flatMap((w,i)=>!w.query && !w.table ? [String(i+1)+' · '+labels[w.kind]] : []);
-    if (inherited.length && !confirm('以下组件将使用新的默认来源，请核对字段绑定：\n'+inherited.join('、'))) return;
+    if (inherited.length && !(await confirmChange('切换默认数据来源？','请核对这些组件的字段绑定：'+inherited.join('、'),'切换来源'))) return;
     setLibraryTable('');
     change({ ...page, table: table || undefined,widgets:page.widgets.map(card=>{
       if(table || card.table || card.query) return card;
@@ -860,6 +864,28 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
     const allTargets = !w.targets && affected === targets.length;
     const updateQuery = (query?:CardQuery) => change({...page, widgets:page.widgets.map((card,j)=>j===i?{...card,query}:card)});
     const sqlSource = ds ?? m.datasets[0];
+    const roles=fieldLabels(w.kind);
+    function defaultFieldMetric(id:string) {
+      const field=config.dimensions.find(c=>c.id===id);
+      const choices=config.metrics.filter(c=>!c.legacyOnly && c.id===c.aggregation+':'+id &&
+        (w.kind!=='pie' || (field?.role==='measure' && !pieWarning(c))));
+      return (choices.find(c=>c.aggregation===field?.defaultAggregation) ?? choices[0])?.id;
+    }
+    function dateGrain(slot:'grain'|'seriesGrain') {
+        const field = slot === 'grain' ? w.binding : w.series;
+        if (!config.dimensions.find(c => c.id === field)?.dateEligible && !w[slot]) return null;
+        return (
+          <label key={slot}>
+            {(slot === 'grain' ? roles.group : roles.series)+'日期粒度'}{' '}
+            <select value={w[slot] || ''} onChange={e => bind(i, slot, e.target.value)}>
+              <option value="">原始值</option>
+              <option value="day">日</option>
+              <option value="month">月</option>
+              <option value="year">年</option>
+            </select>
+          </label>
+        );
+    }
     return (<>
       {w.kind === 'filter' && (
         <label>
@@ -885,9 +911,9 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
         </select>
       </label>
       {w.kind!=='filter' && w.kind!=='date' && (sqlSource || w.query) && <label>查询方式
-        <select value={w.query?'sql':'fields'} onChange={e=>{
+        <select value={w.query?'sql':'fields'} onChange={async e=>{
           if (e.target.value !== 'sql') {
-            if (confirm('切回字段绑定将移除当前 SQL 配置。可通过撤销恢复。')) updateQuery(undefined);
+            if (await confirmChange('切回字段绑定？','当前 SQL 配置会被移除，可通过撤销恢复。','切回字段绑定')) updateQuery(undefined);
             return;
           }
           if (!sqlSource) return;
@@ -900,7 +926,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
             w.series && w.sort?.startsWith('metric') && '跨系列分组排序',
             page.widgets.some(c=>c.kind==='chart' && c!==w && linkedField(c,w,page.table)) && '其他柱图的联动条件',
             !q.text && '指标表达式'].filter(Boolean);
-          if (differences.length && !confirm('以下设置需在 SQL 模式重新核对：'+differences.join('、')+'。继续切换？')) return;
+          if (differences.length && !(await confirmChange('切换到自定义 SQL？',<><p>切换后，请重新核对以下设置。</p><ul>{differences.map(item=><li key={String(item)}>{item}</li>)}</ul></>,'切换到 SQL'))) return;
           updateQuery(ds ? q : {text:'',value:w.kind==='table'?undefined:'value'});
         }}>
           <option value="fields">字段绑定</option><option value="sql">自定义 SQL</option>
@@ -912,9 +938,10 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
           const source=m.boards?.find(b=>b.id===e.target.value);
           void loadQueries(source?.id || '',source?.version || 0);
         }}><option value="">选择看板</option>{m.boards.filter(b=>b.version>0).map(b=><option key={b.id} value={b.id}>{b.title} · v{b.version}</option>)}</select></label>
-        {reuse && <label>来源组件<select value="" onChange={e=>{
-          const q=reuse.page.widgets[Number(e.target.value)].query;
-          if(q && confirm('采用此版本的 SQL 和结果列？请在当前看板重新绑定筛选参数。')) updateQuery({...q,params:{},origin:{board:reuse.source,version:reuse.version,widget:Number(e.target.value)}});
+        {reuse && <label>来源组件<select value="" onChange={async e=>{
+          const widget=Number(e.target.value);
+          const q=reuse.page.widgets[widget].query;
+          if(q && await confirmChange('复用此版本的 SQL？','将采用此版本的 SQL 和结果列。请在当前看板重新绑定筛选参数。','采用 SQL')) updateQuery({...q,params:{},origin:{board:reuse.source,version:reuse.version,widget}});
         }}><option value="">选择同类型 SQL 组件</option>{reuse.page.widgets.map((card,index)=>card.query && card.kind===w.kind && <option key={index} value={index}>{index+1} · {labels[card.kind]}</option>)}</select></label>}
       </details>}
       </SqlSettings> : <>
@@ -968,40 +995,60 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
         </label>
       )}
       {w.kind === 'table' && <p>显示匹配记录。点击图表后，按该图的分组字段联动。</p>}
-      {modeled && (grouped(w.kind) || w.kind === 'kpi') && (
-        <label>指标字段 <select value={metricField(w)} onChange={e => {
-          const field = ds!.dimensions.find(c => c.id === e.target.value);
-          const aggregate = w.kind === 'pie' ? 'sum' : field?.defaultAggregation;
-          bind(i, w.kind === 'kpi' ? 'binding' : 'metric', field ? aggregate + ':' + field.id : 'count');
-        }}>
-          {metricField(w) && !ds!.dimensions.some(c => c.id === metricField(w)) &&
+      {grouped(w.kind) && <label>{roles.group}
+        <select aria-label={roles.group} value={w.binding} onChange={e=>bind(i,'binding',e.target.value)}>
+          {!config.dimensions.some(c=>c.id===w.binding) && <option value={w.binding}>不可用 · {w.binding}</option>}
+          {config.dimensions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </label>}
+      {grouped(w.kind) && dateGrain('grain')}
+      {(grouped(w.kind) || w.kind==='kpi') && <fieldset className="bi-value-settings">
+        <legend>{roles.value}</legend>
+        <div className="bi-value-controls">
+          {modeled && <label>字段
+            <select aria-label="字段" value={metricField(w)} onChange={e=>{
+              const id=e.target.value;
+              const choice=id ? defaultFieldMetric(id) : 'count';
+              if(choice) bind(i,w.kind==='kpi' ? 'binding' : 'metric',choice);
+            }}>
+              {metricField(w) && !ds!.dimensions.some(c=>c.id===metricField(w)) &&
                 <option value={metricField(w)}>不可用 · {metricField(w)}</option>}
-          <option value="">记录数</option>
-          {ds!.dimensions.map(c => <option key={c.id} value={c.id}
-            disabled={w.kind === 'pie' && c.role !== 'measure'}>{c.name}
-            {w.kind === 'pie' && c.role !== 'measure' && ' · 分组去重后相加可能重复计数'}
-            {w.kind === 'pie' && c.role === 'measure' && c.defaultAggregation !== 'sum' && ' · 使用合计'}</option>)}
-        </select></label>
-      )}
-      {(grouped(w.kind) || w.kind === 'kpi') && (
-        <label>
-          {w.kind === 'pivot' ? '行维度' : grouped(w.kind) ? '分组维度' : '统计指标'}{' '}
-          <select value={w.binding} onChange={(e) => bind(i, 'binding', e.target.value)}>
-            {!(grouped(w.kind) ? config.dimensions : config.metrics).some(c => c.id === w.binding) &&
-              <option value={w.binding}>不可用 · {w.binding}</option>}
-            {(grouped(w.kind) ? config.dimensions : metricChoices(w)).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+              <option value="" disabled={!config.metrics.some(c=>c.id==='count')}>记录数</option>
+              {ds!.dimensions.map(c=><option key={c.id} value={c.id} disabled={!defaultFieldMetric(c.id)}>
+                {c.name}{w.kind==='pie' && c.role!=='measure' && ' · 分组去重后相加可能重复计数'}
+                {w.kind==='pie' && c.role==='measure' && c.defaultAggregation!=='sum' && ' · 使用合计'}
+              </option>)}
+            </select>
+          </label>}
+          <label>{modeled ? '计算方式' : '取值指标'}
+            <select aria-label={modeled ? '计算方式' : '取值指标'} value={selectedMetric(w)}
+              onChange={e=>bind(i,w.kind==='kpi' ? 'binding' : 'metric',e.target.value)}>
+              {!config.metrics.some(c=>c.id===selectedMetric(w)) && <option value={selectedMetric(w)}>不可用 · {selectedMetric(w)}</option>}
+              {metricChoices(w).map(c=>{
+                const reason=w.kind==='pie' ? pieWarning(c) : '';
+                return <option key={c.id} value={c.id} disabled={!!reason}>
+                  {(modeled && calculationNames[c.aggregation ?? '']) || c.name}{reason && ' · '+reason}
+                </option>;
+              })}
+            </select>
+          </label>
+        </div>
+      {field && ds && <details className="bi-field-info"><summary>字段详情</summary>
+        <small>{field.name} · {field.dataType || '类型未提供'} · {{
+          dimension: '维度', measure: '度量', identifier: '标识符', date: '日期',
+        }[field.role ?? ''] ?? '角色未指定'}</small>
+        <small>可用计算方式：{metricChoices(w).filter(c => w.kind !== 'pie' || !pieWarning(c))
+          .map(c => calculationNames[c.aggregation ?? ''] ?? c.name).join('、') || '无'}</small>
+        {field.role && field.role !== 'measure' && <small>合计需要数值类型的度量字段。</small>}
+        {canConfigure && <a target="_blank" rel="noopener noreferrer" href={routeHash({ page: 'tables', selection: ds.id,
+          params: new URLSearchParams({ database: db, field: field.id }) })}>查看字段配置 ↗</a>}
+      </details>}
+      </fieldset>}
       {(hasSeries || !!w.series) && ['pivot', 'chart', 'line'].includes(w.kind) && (
         <label>
-          {w.kind === 'pivot' ? '列维度' : '系列维度'}{' '}
+          {roles.series}{w.kind !== 'pivot' && '（可选）'}{' '}
           <select value={w.series || ''} onChange={(e) => bind(i, 'series', e.target.value)}>
-            {w.kind !== 'pivot' && <option value="">单系列</option>}
+            {w.kind !== 'pivot' && <option value="">{w.kind==='line' ? '不拆分（单条折线）' : '不拆分'}</option>}
             {w.series && !config.dimensions.some(c => c.id === w.series) && <option value={w.series}>不可用 · {w.series}</option>}
             {config.dimensions
               .filter((c) => c.id !== w.binding)
@@ -1013,21 +1060,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
           </select>
         </label>
       )}
-      {grouped(w.kind) && (['grain', 'seriesGrain'] as const).map(slot => {
-        const field = slot === 'grain' ? w.binding : w.series;
-        if (!config.dimensions.find(c => c.id === field)?.dateEligible && !w[slot]) return null;
-        return (
-          <label key={slot}>
-            {slot === 'grain' ? '分组粒度' : '系列粒度'}{' '}
-            <select value={w[slot] || ''} onChange={e => bind(i, slot, e.target.value)}>
-              <option value="">原始值</option>
-              <option value="day">日</option>
-              <option value="month">月</option>
-              <option value="year">年</option>
-            </select>
-          </label>
-        );
-      })}
+      {grouped(w.kind) && dateGrain('seriesGrain')}
       {w.kind === 'line' && (
         <label>
           缺失值处理{' '}
@@ -1046,39 +1079,13 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
           </select>
         </label>
       )}
-      {grouped(w.kind) && (
-        <label>
-          统计指标{' '}
-          <select value={w.metric} onChange={(e) => bind(i, 'metric', e.target.value)}>
-            {!config.metrics.some(c => c.id === w.metric) && <option value={w.metric}>不可用 · {w.metric}</option>}
-            {metricChoices(w).map((c) => {
-              const reason = w.kind === 'pie' ? pieWarning(c) : '';
-              return (
-                <option key={c.id} value={c.id} disabled={!!reason}>
-                  {c.name}{reason && ' · ' + reason}
-                </option>
-              );
-            })}
-          </select>
-        </label>
-      )}
-      {field && ds && (grouped(w.kind) || w.kind === 'kpi') && <div className="bi-field-info">
-        <small>{field.name} · {field.dataType || '类型未提供'} · {{
-          dimension: '维度', measure: '度量', identifier: '标识符', date: '日期',
-        }[field.role ?? ''] ?? '角色未指定'}</small>
-        <small>可用聚合：{metricChoices(w).filter(c => w.kind !== 'pie' || !pieWarning(c))
-          .map(c => ({ distinct: '去重数', sum: '合计', avg: '平均值', min: '最小值', max: '最大值' }[c.aggregation ?? ''] ?? c.name)).join('、') || '无'}</small>
-        {field.role && field.role !== 'measure' && <small>合计需要数值类型的度量字段。</small>}
-        {canConfigure && <a target="_blank" rel="noopener noreferrer" href={routeHash({ page: 'tables', selection: ds.id,
-          params: new URLSearchParams({ database: db, field: field.id }) })}>查看字段配置 ↗</a>}
-      </div>}
       {grouped(w.kind) && <label>排序方式{' '}
         <select value={w.sort || ''} onChange={e => bind(i, 'sort', e.target.value)}>
-          <option value="">默认（{w.series || w.kind === 'line' ? '分组升序' : '指标降序'}）</option>
-          <option value="groupAsc">分组字段升序</option>
-          <option value="groupDesc">分组字段降序</option>
-          <option value="metricAsc" disabled={w.axis === 'time'}>指标升序</option>
-          <option value="metricDesc" disabled={w.axis === 'time'}>指标降序</option>
+          <option value="">默认（{w.series || w.kind === 'line' ? roles.group+'升序' : roles.value+'降序'}）</option>
+          <option value="groupAsc">{roles.group}升序</option>
+          <option value="groupDesc">{roles.group}降序</option>
+          <option value="metricAsc" disabled={w.axis === 'time'}>{roles.value}升序</option>
+          <option value="metricDesc" disabled={w.axis === 'time'}>{roles.value}降序</option>
         </select>
       </label>}
       {(w.kind === 'filter' || (page.table && w.kind === 'date')) && (
@@ -1146,6 +1153,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
       data-bi-theme={(editor ? page.theme : m.state.published?.theme) || 'default'}
       className="bi"
     >
+      {dialogHolder}
       <div className="bi-actions">
         <label>看板 <select value={board} onChange={e=>navigate(editor?'bi-edit':'bi-read',e.target.value,{database:db})}>
          {!m.boards?.some(b=>b.id===board) && <option value={board}>{page.title}</option>}
@@ -1163,11 +1171,11 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
           {(['title','table','theme'] as const).filter(k=>page[k]!==comparison.page[k]).map(k=><div key={k}>{({title:'标题',table:'默认表',theme:'主题'})[k]}：{comparison.page[k] || '—'} → {page[k] || '—'}</div>)}
           <VersionDiff previous={comparison.page} current={page} model={m}/>
           <button disabled={busy} onClick={()=>{change(comparison.page);selectWidget(undefined);setComparison(undefined);msg('历史版本已复制到草稿，可撤销。保存后可继续编辑。');}}>复制到草稿</button>
-          <button disabled={busy} onClick={()=>{if(confirm('立即将线上看板回滚到 v'+comparison.version+' 并替换当前草稿？读者刷新后即可看到该版本。'))void save('restore',comparison.version);}}>立即回滚线上版本至 v{comparison.version}</button>
+          <button disabled={busy} onClick={async ()=>{if(await confirmChange('将线上看板回滚到 v'+comparison.version+'？','当前草稿也将被替换，读者刷新后即可看到该版本。','立即回滚',true))void save('restore',comparison.version);}}>立即回滚线上版本至 v{comparison.version}</button>
         </details>}
-        {m.state.published && <button disabled={busy} onClick={()=>{
+        {m.state.published && <button disabled={busy} onClick={async ()=>{
           const references=m.consumers?.length ? '已发布引用：'+m.consumers.join('、')+'。' : '';
-          if(confirm(references+'立即撤回发布？旧阅读链接将显示已下架，草稿和发布历史会保留。')) void save('withdraw');
+          if(await confirmChange('撤回看板发布？',references+'旧阅读链接将显示已下架，草稿和发布历史会保留。','撤回发布',true)) void save('withdraw');
         }}>撤回发布</button>}
         </div></details>}
       </div>
@@ -1222,8 +1230,8 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
               </button>}
               <button
                 disabled={busy || !page.widgets.length}
-                onClick={() => {
-                  if (confirm('清空当前画布？已发布页面会保留到下次发布。')) change({ ...page, widgets: [] });
+                onClick={async () => {
+                  if (await confirmChange('清空当前画布？','已发布页面会保留到下次发布。','清空画布',true)) change({ ...page, widgets: [] });
                 }}
               >
                 清空画布

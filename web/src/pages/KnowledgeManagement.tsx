@@ -53,11 +53,6 @@ export function KnowledgePage({ db, onSaved }: { db: Database; onSaved: () => vo
  };
  useEffect(() => { void reload(); return () => { sequence.current++; }; }, [db.id]);
  useEffect(() => {
-  if (!dirty) return;
-  const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-  window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
- }, [dirty]);
- useEffect(() => {
   const frame = window.requestAnimationFrame(() => listRef.current?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }));
   return () => window.cancelAnimationFrame(frame);
  }, [selected?.id, creating]);

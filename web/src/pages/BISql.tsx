@@ -1,3 +1,4 @@
+import { fieldLabels } from './biFieldLabels';
 import { useRef, useState, type ReactNode } from 'react';
 import { CodeOutlined } from '@ant-design/icons';
 import type { Dataset, Kind, Result, Widget } from './BI';
@@ -56,6 +57,7 @@ function parameterNames(text: string) {
 }
 
 export function SqlSettings({query,kind,controls,update,children}:{children?:ReactNode;query:CardQuery;kind:Kind;controls:Widget[];update:(q:CardQuery)=>void}) {
+  const roles=fieldLabels(kind);
   const editor = useRef<HTMLTextAreaElement>(null);
   const [controlId,setControl] = useState('');
   const control = controls.find(w => w.id === controlId) ?? controls[0];
@@ -98,9 +100,9 @@ export function SqlSettings({query,kind,controls,update,children}:{children?:Rea
     {names.map(name=><label key={name}>{':'+name}<select aria-label={':'+name} value={query.params?.[name] ?? ''} onChange={e=>{
       const params={...query.params}; if(e.target.value) params[name]=e.target.value; else delete params[name]; update({...query,params});
     }}><option value="">选择筛选器</option>{controls.map(c=><option key={c.id} value={c.id}>{c.binding} · {c.kind==='date'?'日期范围':'筛选器'}</option>)}</select></label>)}
-    {kind!=='table' && <label>指标结果列<input value={query.value ?? ''} onChange={e=>update({...query,value:e.target.value})}/></label>}
-    {kind!=='table' && kind!=='kpi' && <label>分组结果列<input value={query.label ?? ''} onChange={e=>update({...query,label:e.target.value})}/></label>}
-    {['pivot','line','chart'].includes(kind) && <label>系列结果列<input value={query.series ?? ''} onChange={e=>update({...query,series:e.target.value})}/></label>}
+    {kind!=='table' && kind!=='kpi' && <label>{roles.group}结果列<input value={query.label ?? ''} onChange={e=>update({...query,label:e.target.value})}/></label>}
+    {kind!=='table' && <label>{roles.value}结果列<input value={query.value ?? ''} onChange={e=>update({...query,value:e.target.value})}/></label>}
+    {['pivot','line','chart'].includes(kind) && <label>{roles.series}结果列<input value={query.series ?? ''} onChange={e=>update({...query,series:e.target.value})}/></label>}
   </>;
 }
 

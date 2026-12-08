@@ -25,7 +25,15 @@ after(async () => { await browser?.close(); await server?.close(); });
 
 async function open(t, { table, editor, widgets, query, write, configure = false, capabilities = {}, metrics = dataset.metrics, dimensions = dataset.dimensions }) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
-  t.after(() => page.close());
+  const nativeDialogs = [];
+  page.on('dialog', async dialog => {
+    nativeDialogs.push(dialog.type());
+    await dialog.dismiss();
+  });
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(nativeDialogs, [], 'BI must use system dialogs');
+  });
   const doc = { title: 'Initial', table, widgets };
   const state = { draft: doc, published: doc, revision: 7, version: 3 };
   await page.route('**/bi/*', async route => {
@@ -147,10 +155,10 @@ for (const table of ['sales', undefined]) {
     const page = await open(t, { table, editor: true, metrics: pieMetrics,
       widgets: [{ ...chart, kind: 'pie', metric: 'avg' }], query: () => [] });
     const cards = page.locator('.bi-canvas > .bi-grid > article');
-    const old = (await inspectCard(page, 0)).getByLabel('统计指标');
+    const old = (await inspectCard(page, 0)).getByLabel('取值指标');
     assert.equal(await old.inputValue(), 'avg');
     await page.getByRole('button', { name: '饼图', exact: true }).click();
-    const select = page.locator('.bi-inspector').getByLabel('统计指标');
+    const select = page.locator('.bi-inspector').getByLabel('取值指标');
     assert.equal(await select.inputValue(), 'count');
     for (const [i, { id }] of pieMetrics.entries()) {
       const option = select.locator('option[value="' + id + '"]');
@@ -188,7 +196,7 @@ test('a model with only non-additive metrics keeps other chart types available',
   await page.getByText(/当前数据来源没有可相加/).waitFor();
   assert.ok(await page.getByRole('button', { name: '饼图', exact: true }).isDisabled());
   await page.getByRole('button', { name: '柱状图', exact: true }).click();
-  assert.equal(await page.getByLabel('统计指标').inputValue(), 'avg');
+  assert.equal(await page.getByLabel('取值指标').inputValue(), 'avg');
 });
 
 const dates = [...dataset.dimensions, { id: 'when', name: 'Event date', dateEligible: true }];
@@ -199,11 +207,11 @@ test('date range and per-chart grains can be edited independently', async t => {
       { ...chart, kind: 'line', binding: 'when', grain: 'month' }],
     write: async (_op, body) => writes.push(body.page.widgets) });
   const cards = page.locator('.bi-canvas > .bi-grid > article');
-  await (await inspectCard(page, 2)).getByLabel('分组粒度').selectOption('year');
+  await (await inspectCard(page, 2)).getByLabel('横轴日期粒度').selectOption('year');
   await (await inspectCard(page, 2)).getByLabel('横轴类型').selectOption('time');
   await (await inspectCard(page, 2)).getByLabel('缺失值处理').selectOption('connect');
-  assert.equal(await (await inspectCard(page, 1)).getByLabel('分组粒度').inputValue(), 'day');
-  assert.equal(await (await inspectCard(page, 0)).getByLabel('分组粒度').count(), 0);
+  assert.equal(await (await inspectCard(page, 1)).getByLabel('类别日期粒度').inputValue(), 'day');
+  assert.equal(await (await inspectCard(page, 0)).getByLabel('类别日期粒度').count(), 0);
   await page.locator('.bi-canvas > .bi-grid > article').nth(0).getByRole('button', { name: '移除' }).click();
   await page.getByRole('button', { name: '保存草稿' }).click();
   await page.getByText('草稿已保存', { exact: true }).waitFor();
@@ -336,8 +344,8 @@ test('field defaults apply on selection and preserve existing metrics and date b
     widgets:[{kind:'kpi',binding:'sum:store_id'},{kind:'date',binding:'name'},{kind:'table',binding:'rows'}],
     query:({widget})=>widget===0?[{value:0.125}]:[{store_id:'0001',ratio:0.125}]});
   const cards=page.locator('.bi-canvas > .bi-grid > article');
-  const field=(await inspectCard(page, 0)).getByLabel('指标字段');
-  const metric=(await inspectCard(page, 0)).getByLabel('统计指标');
+  const field=(await inspectCard(page, 0)).getByLabel('字段',{exact:true});
+  const metric=(await inspectCard(page, 0)).getByLabel('计算方式');
   assert.equal(await metric.inputValue(),'sum:store_id');
   assert.equal(await (await inspectCard(page, 1)).getByLabel('日期字段').inputValue(),'name');
   await (await inspectCard(page, 1)).getByLabel('日期字段').selectOption('day');
@@ -407,7 +415,7 @@ test('selection and unsaved bindings survive an in-place preview on a narrow scr
   await page.getByRole('button', { name: '添加组件' }).click();
   await page.getByRole('button', { name: '折线图', exact: true }).click();
   const panel = page.getByRole('complementary', { name: '配置面板' });
-  await panel.getByLabel('分组维度').selectOption('channel');
+  await panel.getByLabel('横轴',{exact:true}).selectOption('channel');
   await panel.getByRole('button', { name: '收起设置' }).click();
   await page.getByRole('button', { name: '预览草稿' }).click();
   await page.getByRole('region', { name: '草稿预览' }).waitFor();
@@ -415,7 +423,7 @@ test('selection and unsaved bindings survive an in-place preview on a narrow scr
   await page.getByRole('button', { name: '返回编辑' }).click();
   assert.equal((await page.locator('.bi-pick[aria-pressed=true]').textContent()).trim(), '折线图');
   await inspectCard(page, 1);
-  assert.equal(await panel.getByLabel('分组维度').inputValue(), 'channel');
+  assert.equal(await panel.getByLabel('横轴',{exact:true}).inputValue(), 'channel');
 });
 
 for (const editor of [false,true]) {
@@ -470,18 +478,19 @@ test('undo and redo restore chart bindings, removed cards and saved draft state'
   const writes=[];
   const page=await open(t,{table:'sales',editor:true,widgets:[chart],write:async(_op,input)=>writes.push(input.page)});
   const settings=await inspectCard(page,0);
-  await settings.getByLabel('分组维度').selectOption('channel');
+  await settings.getByLabel('类别',{exact:true}).selectOption('channel');
   await page.getByRole('button',{name:'保存草稿',exact:true}).click();
   await page.getByText('草稿已保存',{exact:true}).waitFor();
   await page.locator('.bi-canvas > .bi-grid > article').first().getByRole('button',{name:'移除'}).click();
   assert.equal(await page.locator('.bi-canvas .bi-pick').count(),0);
   await page.getByRole('button',{name:'撤销',exact:true}).click();
   await page.getByText('已回到保存状态').waitFor();
-  assert.equal(await (await inspectCard(page,0)).getByLabel('分组维度').inputValue(),'channel');
+  assert.equal(await (await inspectCard(page,0)).getByLabel('类别',{exact:true}).inputValue(),'channel');
   await page.getByRole('button',{name:'重做',exact:true}).click();
   assert.equal(await page.locator('.bi-canvas .bi-pick').count(),0);
   const prevented=await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
-  assert.equal(prevented,true);
+  await page.getByText('有未保存的修改',{exact:true}).waitFor();
+  assert.equal(prevented,false,'unsaved edits must not trigger a native unload dialog');
   await page.getByRole('button',{name:'撤销',exact:true}).click();
   assert.equal(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
   assert.equal(writes.length,1);
@@ -491,7 +500,7 @@ test('a missing binding is identifiable and repairable using the first available
   const page=await open(t,{table:'sales',editor:true,widgets:[{...chart,binding:'retired'}]});
   await page.getByText('字段已不可用：retired').waitFor();
   const settings=await inspectCard(page,0);
-  const field=settings.getByLabel('分组维度');
+  const field=settings.getByLabel('类别',{exact:true});
   assert.equal(await field.inputValue(),'retired');
   await field.selectOption('region');
   assert.equal(await page.getByText('字段已不可用：retired').count(),0);
@@ -515,12 +524,13 @@ test('reload after a save conflict lets the author keep their unsaved draft',asy
   const title=page.getByLabel('页面名称');
   await title.fill('Unsaved');
   await page.getByRole('button',{name:'保存草稿'}).click();
-  const reload=page.getByRole('button',{name:'重新载入'});
-  page.once('dialog',dialog=>dialog.dismiss());
+  const reload=page.locator('.bi').getByRole('button',{name:'重新载入'});
   await reload.click();
+  await page.getByRole('dialog').getByRole('button',{name:/取\s*消/}).click();
+  await page.getByRole('dialog').waitFor({state:'hidden'});
   assert.equal(await title.inputValue(),'Unsaved');
-  page.once('dialog',dialog=>dialog.accept());
   await reload.click();
+  await page.getByRole('dialog').getByRole('button',{name:'重新载入',exact:true}).click();
   await page.getByRole('heading',{name:'Initial',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'撤销'}).isDisabled(),true);
 });
@@ -532,7 +542,7 @@ test('mock KPI respects percentage format and selected aggregation',async t=>{
   const kpi=page.locator('.bi-canvas .bi-number');
   await kpi.waitFor();
   const average=parseFloat(await kpi.textContent());
-  await (await inspectCard(page,0)).getByLabel('统计指标').selectOption('max:ratio');
+  await (await inspectCard(page,0)).getByLabel('计算方式').selectOption('max:ratio');
   assert.equal(await kpi.textContent(),'48%');
   assert.ok(average>0 && average<48);
 });
@@ -717,8 +727,9 @@ test('editor shortcuts preserve the draft from inline rename through preview and
   await page.getByRole('textbox', { name: '修改看板标题' }).fill('Region dashboard');
   await page.keyboard.press('Enter');
   const settings = await inspectCard(page, 0);
+  await settings.getByText('字段详情',{exact:true}).click();
   await settings.getByText('Region · TEXT · 维度').waitFor();
-  await settings.getByText('可用聚合：去重数').waitFor();
+  await settings.getByText('可用计算方式：去重计数').waitFor();
   assert.equal(await settings.getByRole('link', { name: /查看字段配置/ }).getAttribute('href'),
     '#/query-configuration/sales?database=fixture&field=region');
   const kind = settings.getByLabel('图表类型');
@@ -758,7 +769,7 @@ test('enter SQL on a component, map a filter and preview the returned value', as
   assert.match(await editor.inputValue(),/WHERE BI_FILTER\(:arg_filter_region, "region"\)$/);
   await panel.getByLabel('只读 SQL').fill('SELECT COUNT(*) AS total FROM sales WHERE region=:arg_region');
   await panel.getByLabel(':arg_region',{exact:true}).selectOption('region');
-  await panel.getByLabel('指标结果列').fill('total');
+  await panel.getByLabel('显示数值结果列').fill('total');
   await page.getByRole('button',{name:'预览草稿'}).click();
   await page.locator('.bi-preview-panel').getByText('123',{exact:true}).waitFor();
   await page.getByRole('button',{name:'返回编辑'}).click();
@@ -772,8 +783,8 @@ test('changing the default table preserves explicit bindings and SQL', async t =
   const widgets=[chart,{kind:'kpi',table:'sales',binding:'count'},{kind:'kpi',binding:'count',query:{text:'SELECT COUNT(*) AS value FROM sales',value:'value'}}];
   const page=await open(t,{table:'sales',editor:true,widgets,write:async(_op,body)=>{saved=body.page;}});
   await page.getByRole('button',{name:'页面设置'}).click();
-  page.once('dialog',dialog=>dialog.accept());
   await page.getByLabel('数据来源',{exact:true}).selectOption('');
+  await page.getByRole('dialog').getByRole('button',{name:'切换来源'}).click();
   await page.getByRole('button',{name:'保存草稿'}).click();
   await page.getByText('草稿已保存',{exact:true}).waitFor();
   assert.equal(saved.table,undefined);
@@ -851,4 +862,41 @@ test('the preview entry explains a missing business identity',async t=>{
   await page.getByText('真实数据预览需要为当前账号绑定本库业务身份',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'预览草稿'}).isDisabled(),true);
   assert.equal(await page.locator('.bi-canvas').isVisible(),true);
+});
+
+test('switching a linked chart to SQL uses the system dialog',async t=>{
+  const page=await open(t,{editor:true,table:'sales',widgets:[chart]});
+  const panel=await inspectCard(page,0);
+  const mode=panel.getByLabel('查询方式');
+  const dialog=page.getByRole('dialog');
+  await mode.selectOption('sql');
+  await dialog.getByText('柱条点击联动',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await mode.inputValue(),'fields');
+  await mode.selectOption('sql');
+  await dialog.getByRole('button',{name:'切换到 SQL'}).click();
+  await panel.getByLabel('只读 SQL').waitFor();
+});
+
+test('daily spending maps the line axes and split to the saved field bindings', async t=>{
+  let saved;
+  const dimensions=[
+    {id:'booked_on',name:'booked_on',dateEligible:true,defaultAggregation:'distinct'},
+    {id:'user_id',name:'user_id',defaultAggregation:'distinct'},
+    {id:'amount',name:'amount',role:'measure',defaultAggregation:'sum'}];
+  const metrics=[...dataset.metrics,{id:'sum:amount',name:'amount合计',aggregation:'sum'}];
+  const page=await open(t,{editor:true,table:'sales',dimensions,metrics,
+    widgets:[{id:'trend',kind:'line',binding:'user_id',series:'booked_on',metric:'count'}],
+    write:async(_,input)=>{saved=input.page.widgets[0]}});
+  const panel=await inspectCard(page,0);
+  await panel.getByLabel('横轴',{exact:true}).selectOption('booked_on');
+  await panel.getByLabel('横轴日期粒度').selectOption('day');
+  const y=panel.getByRole('group',{name:'纵轴',exact:true});
+  await y.getByLabel('字段',{exact:true}).selectOption('amount');
+  assert.equal(await y.getByLabel('计算方式').locator('option:checked').innerText(),'合计');
+  await panel.getByLabel('拆分折线').selectOption('user_id');
+  await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+  await page.getByText('草稿已保存',{exact:true}).waitFor();
+  assert.deepEqual([saved.binding,saved.grain,saved.metric,saved.series],['booked_on','day','sum:amount','user_id']);
 });

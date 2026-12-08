@@ -103,7 +103,7 @@ export function SeriesDisplay({
       <table>
         <thead>
           <tr>
-            <th>分组</th>
+            <th>{kind==='pivot' ? '行' : kind==='line' ? '横轴' : '类别'}</th>
             {columns.map((s) => (
               <th key={JSON.stringify(s)}>{labelSeries(series.get(s)!)}</th>
             ))}

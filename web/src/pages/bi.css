@@ -490,3 +490,8 @@
   .bi-board-menu > div {position:relative;left:auto;top:auto;min-width:0}
   .bi > header {gap:4px;padding-block:4px}
 }
+
+.bi-value-settings { margin: 8px 0; padding: 8px; border: 1px solid var(--bi-border); border-radius: 6px; }
+.bi-value-settings legend { padding: 0 4px; }
+.bi-value-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(90px,100%),1fr)); gap: 8px; }
+.bi-value-controls label { min-width: 0; }

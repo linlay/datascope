@@ -46,11 +46,6 @@ export default function ViewManagement({ db, onSaved }: { db: Database; onSaved:
   let active = true; managementCall<ViewDefinition[]>('list_view_templates', { database_id: db.id }).then(v => { if (active) setTemplates(v); }).catch(e => { if (active) setError(e.message); });
   return () => { active = false; };
  }, [db.id]);
- useEffect(() => {
-  if (!dirty) return;
-  const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
-  window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
- }, [dirty]);
  const change = (fn: () => void) => { if (busy) return; if (dirty) Modal.confirm({ title: t('放弃当前视图的未保存修改？'), onOk: fn }); else fn(); };
  const persist = async (views: ViewDefinition[], next?: string) => {
   setBusy(true); setError('');

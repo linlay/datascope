@@ -73,12 +73,6 @@ export function Actions({ db, onSaved }: { db: Database; onSaved: () => void }) 
   edit(items.find(action=>action.name===route.selection)||items[0]);
  },[route.selection]);
  useEffect(() => {
-  if (!dirty) return;
-  const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-  window.addEventListener('beforeunload', warn);
-  return () => window.removeEventListener('beforeunload', warn);
- }, [dirty]);
- useEffect(() => {
   const frame = window.requestAnimationFrame(() => listRef.current?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }));
   return () => window.cancelAnimationFrame(frame);
  }, [selectedName, creating]);
