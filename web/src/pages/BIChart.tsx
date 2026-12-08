@@ -17,6 +17,7 @@ export function BIChart({ kind, rows, truncated, axis, connectMissing, descendin
   const scale = axis === 'time' ? timeAxis(rows, row => row.label, descending) : undefined;
   if (axis === 'time' && !scale) return <p>{invalidTimeAxis}</p>;
   const points = (scale?.items ?? rows).map(row => ({
+    color: seriesColor(row.group_id ?? row.label),
     label: label(row.label),
     value: row.value == null || !Number.isFinite(Number(row.value)) ? null : Number(row.value),
   }));
@@ -26,15 +27,15 @@ export function BIChart({ kind, rows, truncated, axis, connectMissing, descendin
     const total = points.reduce((sum, p) => sum + (p.value ?? 0), 0);
     if (total === 0) return <p>没有正数可计算占比。</p>;
     let end = 0;
-    const stops = points.map((p, i) => {
+    const stops = points.map(p => {
       const start = end;
       end += (p.value ?? 0) / total * 100;
-      return seriesColor(i) + ' ' + start + '% ' + end + '%';
+      return p.color + ' ' + start + '% ' + end + '%';
     });
     return <div className="bi-pie">
       <div className="bi-pie-disc" aria-hidden="true" style={{ background: 'conic-gradient(' + stops.join(',') + ')' }} />
       <ul>{points.map((p, i) => <li key={i}>
-        <i aria-hidden="true" style={{ background: seriesColor(i) }} />
+        <i aria-hidden="true" style={{ background: p.color }} />
         <span>{p.label}</span><strong>{p.value === null ? '—' : format(p.value)}</strong>
         <small>{p.value === null ? '—' : (100 * p.value / total).toLocaleString(undefined, { maximumFractionDigits: 1 }) + '%'}</small>
       </li>)}</ul>

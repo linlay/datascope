@@ -231,7 +231,7 @@ func validateBI(src biSources, p biPage, required map[int]bool) error {
 				valid = w.Binding == "date" && m.SupportsDates()
 			}
 
-			valid = valid && (w.Preset == "" || w.Preset == "month" || w.Preset == "last30")
+			valid = valid && (w.Preset == "" || w.Preset == "month" || w.Preset == "last30" || w.Preset == "monthToDate")
 		case "table":
 			valid = w.Binding == "rows"
 		case "kpi":
@@ -369,7 +369,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		}
 		board, action = prefix, op
 	}
-	edit := action == "validate" || action == "snapshot" || action == "editor" || action == "save" || action == "publish" || action == "restore"
+	edit := action == "validate" || action == "snapshot" || action == "editor" || action == "save" || action == "publish" || action == "restore" || action == "withdraw"
 	perm := "query"
 	if edit {
 		perm = "view.write"
@@ -514,8 +514,17 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 				return
 			}
 		}
+		previewIssue := ""
+		if edit {
+			u, _ := guard.User(ctx)
+			if err := guard.Require(ctx, app.Management, id, "query"); err != nil {
+				previewIssue = "真实数据预览需要本库查询权限"
+			} else if _, err := app.Management.BusinessID(ctx, u.ID, id); err != nil {
+				previewIssue = "真实数据预览需要为当前账号绑定本库业务身份"
+			}
+		}
 		writeJSON(w, 200, map[string]any{
-			"consumers": consumers, "boards": boards, "versions": versions, "dateName": m.DateName, "hasDate": m.SupportsDates(), "hasSeries": strings.Contains(m.Group, "{series}"),
+			"previewIssue": previewIssue, "consumers": consumers, "boards": boards, "versions": versions, "dateName": m.DateName, "hasDate": m.SupportsDates(), "hasSeries": strings.Contains(m.Group, "{series}"),
 			"hasOptions": strings.TrimSpace(m.Options) != "", "hasDetails": strings.TrimSpace(m.Details) != "", "hasLines": strings.TrimSpace(m.Lines) != "",
 			"modelWarning": modelWarning, "datasets": available, "state": state, "name": m.Name, "filter": m.Filter,
 			"dimensions": public(m.Dimensions), "metrics": public(m.Metrics),
@@ -526,7 +535,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		http.NotFound(w, r)
 		return
 	}
-	if edit && (action == "validate" || action == "save" || action == "publish" || action == "restore") {
+	if edit && (action == "validate" || action == "save" || action == "publish" || action == "restore" || action == "withdraw") {
 		var in struct {
 			Revision       int
 			RestoreVersion int
@@ -539,7 +548,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			writeJSON(w, 409, map[string]string{"error": "页面已更新，请重新载入"})
 			return
 		}
-		if action != "restore" {
+		if action != "restore" && action != "withdraw" {
 			migrateBIDateGrain(&in.Page)
 			_, _, e := src.resolve(in.Page.Table)
 			if e != nil && (in.Page.Table != "" || len(in.Page.Widgets) == 0) {
@@ -592,6 +601,8 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 		}
 		var res sql.Result
 		switch {
+		case action == "withdraw":
+			res, err = app.Management.DB.ExecContext(ctx, "UPDATE bi_page SET previous=published,published='null',revision=revision+1,version=version+1 WHERE source=? AND board=? AND revision=? AND published!='null'", id, board, in.Revision)
 		case action == "restore" && in.RestoreVersion > 0:
 			var snapshot string
 			err = app.Management.DB.QueryRowContext(ctx, "SELECT page FROM bi_history WHERE source=? AND board=? AND version=?", id, board, in.RestoreVersion).Scan(&snapshot)
@@ -622,7 +633,7 @@ func biHandler(app *application.Service, w http.ResponseWriter, r *http.Request,
 			return
 		}
 		version := state.Version
-		if action == "publish" || action == "restore" {
+		if action == "publish" || action == "restore" || action == "withdraw" {
 			version++
 		}
 		writeJSON(w, 200, map[string]any{"saved": true, "revision": in.Revision + 1, "version": version})
@@ -1015,7 +1026,7 @@ type biBoardEntry struct {
 func biBoards(app *application.Service, r *http.Request, id string, edit bool) ([]biBoardEntry, error) {
 	query := "SELECT board,json_extract(published,'$.title'),version FROM bi_page WHERE source=? AND published!='null' ORDER BY 2,board"
 	if edit {
-		query = "SELECT board,json_extract(draft,'$.title'),version FROM bi_page WHERE source=? ORDER BY 2,board"
+		query = "SELECT board,json_extract(draft,'$.title'),CASE WHEN published='null' THEN 0 ELSE version END FROM bi_page WHERE source=? ORDER BY 2,board"
 	}
 	rows, err := app.Management.DB.QueryContext(r.Context(), query, id)
 	if err != nil {

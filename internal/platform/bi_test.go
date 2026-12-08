@@ -61,6 +61,23 @@ func TestBIPublishedPageUsesReaderGrant(t *testing.T) {
 	if state := call(admin, "GET", "second/editor", nil, 200); len(state["versions"].([]any)) != 2 {
 		t.Fatal(state)
 	}
+	call(reader, "POST", "second/withdraw", map[string]any{"revision": 3}, 403)
+	call(admin, "POST", "second/withdraw", map[string]any{"revision": 2}, 409)
+	call(admin, "POST", "second/withdraw", map[string]any{"revision": 3}, 200)
+	withdrawn := call(reader, "GET", "second/page", nil, 200)["state"].(map[string]any)
+	if withdrawn["published"] != nil || withdrawn["version"] != float64(3) {
+		t.Fatal(withdrawn)
+	}
+	code, body = request(t, reader, "GET", root+"directory", nil)
+	must(t, json.Unmarshal(body, &boards))
+	if code != 200 || len(boards) != 1 || boards[0].ID != "default" {
+		t.Fatalf("withdrawn board in directory: %s", body)
+	}
+	if state := call(admin, "GET", "second/editor", nil, 200); len(state["versions"].([]any)) != 2 || state["state"].(map[string]any)["draft"] == nil {
+		t.Fatal(state)
+	}
+	call(admin, "GET", "second/snapshot?version=2", nil, 200)
+	call(admin, "POST", "second/publish", map[string]any{"page": doc, "revision": 4}, 200)
 	call(reader, "GET", "editor", nil, 403)
 	call(reader, "POST", "publish", map[string]any{"revision": 1, "page": doc}, 403)
 	run := map[string]any{"version": 1, "widget": 0, "operation": "value", "user_id": 20}

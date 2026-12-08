@@ -26,18 +26,19 @@ export function DateControls({
         <input
           type="date"
           value={draft.start}
-          onChange={(e) => setDraft({ ...draft, start: e.target.value })}
+          onChange={(e) => setDraft({ ...draft, monthToDate: false, start: e.target.value })}
         />
       </label>
       <label>
         结束日期{' '}
-        <input type="date" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} />
+        <input type="date" value={draft.end} onChange={(e) => setDraft({ ...draft, monthToDate: false, end: e.target.value })} />
       </label>
       {reversed && <p role="alert">结束日期不能早于开始日期。</p>}
       <div className="bi-actions">
         <button disabled={!draft.start || !draft.end || reversed} onClick={() => apply(draft)}>
           应用范围
         </button>
+        <button onClick={() => apply(defaultRange('monthToDate'))}>本月至今</button>
         <button onClick={() => apply(defaultRange())}>本月</button>
         <button onClick={() => apply(defaultRange('last30'))}>近 30 天</button>
       </div>
@@ -73,6 +74,8 @@ export function SeriesDisplay({
   format: (value: number) => string;
   onPick?: (row: Row) => void;
 }) {
+  const [zoom, setZoom] = useState(false);
+  const overview = kind === 'line' && !zoom;
   const [showValues, setShowValues] = useState(false);
   const groups = new Map<Value, Value>(),
     series = new Map<Value, Value>(),
@@ -139,7 +142,7 @@ export function SeriesDisplay({
     high = Math.max(...values, 0);
   const step = kind === 'chart' ? Math.max(60, columns.length * 14) : 60;
   const left = Math.max(format(low).length, format(high).length) * 8 + 12;
-  const plotWidth = Math.max(400, keys.length * step);
+  const plotWidth = overview ? 480 : Math.max(400, keys.length * step);
   const width = left + plotWidth,
     band = plotWidth / keys.length;
   const x = (i: number) => scale ? left + band / 2 + scale.fractions[i] * (plotWidth - band) : left + (i + 0.5) * band;
@@ -147,16 +150,18 @@ export function SeriesDisplay({
   return (
     <div>
       <div className="bi-series-legend">
-        {columns.map((s, j) => (
+        {columns.map(s => (
           <span key={JSON.stringify(s)}>
-            <i style={{ background: seriesColor(j) }} />
+            <i style={{ background: seriesColor(s) }} />
             {labelSeries(series.get(s)!)}
           </span>
         ))}
       </div>
+      {kind === 'line' && <button aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? '查看全程' : '放大趋势'}</button>}
       <div className="bi-scroll">
         <svg
-          width={width}
+          width={overview ? "100%" : width}
+          viewBox={overview ? "0 0 "+width+" 184" : undefined}
           height="184"
           role="img"
           aria-label={kind === 'line' ? '多系列折线图' : '分组柱状图'}
@@ -171,7 +176,7 @@ export function SeriesDisplay({
           ))}
           <line x1={left} x2={width} y1={y(0)} y2={y(0)} stroke="currentColor" opacity=".3" />
           {columns.map((s, j) => {
-            const color = seriesColor(j),
+            const color = seriesColor(s),
               bw = (0.78 * band) / columns.length;
             let path = '',
               gap = true;
@@ -233,7 +238,7 @@ export function SeriesDisplay({
               </g>
             );
           })}
-          {keys.map((g, i) => (!scale || i === 0 || i === keys.length - 1) && (
+          {keys.map((g, i) => ((!overview && !scale) || (overview && !scale && i % Math.max(1,Math.ceil(keys.length/5)) === 0) || i === 0 || i === keys.length - 1) && (
             <text key={i} x={x(i)} y="170" textAnchor="middle" fill="currentColor" fontSize="11">
               {scale ? labelGroup(groups.get(g)!) : labelGroup(groups.get(g)!).slice(0, 9)}
             </text>

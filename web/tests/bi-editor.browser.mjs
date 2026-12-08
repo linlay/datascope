@@ -33,6 +33,8 @@ async function open(t, { table, editor, widgets, query, write, configure = false
     const input = route.request().postDataJSON();
     if (op === 'editor' || op === 'page') {
       await route.fulfill({ json: { ...dataset, metrics, dimensions, datasets: [{ ...dataset, metrics, dimensions }], state, hasSeries: true, ...capabilities } });
+    } else if (op.startsWith('snapshot?version=')) {
+      await route.fulfill({json:{...doc,title:'Earlier',widgets:[...widgets].reverse()}});
     } else if (op === 'save' || op === 'publish') {
       await write(op, input, state);
       await route.fulfill({ json: { saved: true, revision: ++state.revision,
@@ -272,14 +274,14 @@ for (const editor of [true, false]) {
     const local = cards.nth(1);
     await cards.nth(2).getByText('100', { exact: true }).waitFor();
     const initial = baselineQueries;
-    await cards.first().locator('summary').click();
+    await cards.first().locator('.bi-multiselect summary').click();
     await cards.first().getByLabel('华东', { exact: true }).check();
     await local.getByText('10', { exact: true }).waitFor();
     await cards.first().getByLabel('华南', { exact: true }).check();
     await local.getByText('20', { exact: true }).waitFor();
     await view.getByRole('button', { name: /华东 ×/ }).click();
     await local.getByText('10', { exact: true }).waitFor();
-    await cards.first().locator('summary').click();
+    await cards.first().locator('.bi-multiselect summary').click();
     assert.equal(await cards.first().getByLabel('华东', { exact: true }).isChecked(), false);
     assert.equal(await cards.first().getByLabel('华南', { exact: true }).isChecked(), true);
     await cards.first().getByRole('button', { name: '清空选择' }).click();
@@ -302,7 +304,7 @@ for (const editor of [true, false]) {
     if (editor) await page.getByRole('button', { name: '预览草稿' }).click();
     const view = page.locator(editor ? '.bi-preview-panel' : '.bi');
     const filter = view.locator('.bi-grid > article').first();
-    await filter.locator('summary').click();
+    await filter.locator('.bi-multiselect summary').click();
     await filter.getByLabel('上海门店', { exact: true }).check();
     const input = filter.getByRole('searchbox', { name: '检索候选' });
     await input.fill('杭州');
@@ -448,10 +450,10 @@ for (const editor of [false,true]) {
     await next.click(); await cell('A');
     assert.equal(await next.isDisabled(),true);
     await prev.click(); await cell('C');
-    await cards.nth(3).locator('summary').click();
+    await cards.nth(3).locator('.bi-multiselect summary').click();
     await cards.nth(3).getByLabel('East').check();
     assert.equal(await details.getByText('第 2 页').isVisible(),true);
-    await cards.nth(1).locator('summary').click();
+    await cards.nth(1).locator('.bi-multiselect summary').click();
     await cards.nth(1).getByLabel('East').check();
     await cell('E'); assert.equal(await prev.isDisabled(),true);
     await next.click(); await cell('C');
@@ -499,7 +501,7 @@ test('model filter keeps selected options removable after an empty search',async
   const page=await open(t,{widgets:[{kind:'filter',binding:'option'}],
     query:input=>input.search?[]:[{id:42,label:'Product A'}]});
   const card=page.locator('.bi-grid > article').first();
-  await card.locator('summary').click();
+  await card.locator('.bi-multiselect summary').click();
   await card.getByLabel('Product A', { exact: true }).check();
   await card.getByPlaceholder('名称或编码').fill('no matches');
   await card.getByText('没有匹配的候选值').waitFor();
@@ -720,7 +722,8 @@ test('editor shortcuts preserve the draft from inline rename through preview and
   assert.equal(await settings.getByRole('link', { name: /查看字段配置/ }).getAttribute('href'),
     '#/query-configuration/sales?database=fixture&field=region');
   const kind = settings.getByLabel('图表类型');
-  assert.equal(await kind.locator('option[value=pie]').isDisabled(), true);
+  const pieOption = kind.locator('option[value=pie]');
+  assert.equal(await pieOption.evaluate(el=>el.disabled), true, await pieOption.evaluate(el=>el.outerHTML));
   await kind.selectOption('chart');
   await page.getByRole('button', { name: '预览草稿' }).click();
   await page.getByRole('button', { name: '保存草稿' }).click();
@@ -742,6 +745,17 @@ test('enter SQL on a component, map a filter and preview the returned value', as
     query:input=>input.operation==='sql'?[{total:123}]:[{label:'East'}]});
   const panel=await inspectCard(page,1);
   await panel.getByLabel('查询方式').selectOption('sql');
+  const editor=panel.getByLabel('只读 SQL');
+  const layout=await editor.evaluate(input=>{
+    const rect=input.getBoundingClientRect();
+    const label=input.closest('label');
+    return {width:rect.width,labelWidth:label.clientWidth,top:rect.top,captionBottom:label.firstElementChild.getBoundingClientRect().bottom};
+  });
+  assert.ok(layout.width >= layout.labelWidth-2 && layout.top >= layout.captionBottom-1);
+  await editor.fill('SELECT COUNT(*) AS total FROM sales WHERE ');
+  await editor.press('End');
+  await panel.getByRole('button',{name:'在光标处插入筛选条件'}).click();
+  assert.match(await editor.inputValue(),/WHERE BI_FILTER\(:arg_filter_region, "region"\)$/);
   await panel.getByLabel('只读 SQL').fill('SELECT COUNT(*) AS total FROM sales WHERE region=:arg_region');
   await panel.getByLabel(':arg_region',{exact:true}).selectOption('region');
   await panel.getByLabel('指标结果列').fill('total');
@@ -766,4 +780,75 @@ test('changing the default table preserves explicit bindings and SQL', async t =
   assert.equal(saved.widgets.length,3);
   assert.equal(saved.widgets[1].table,'sales');
   assert.deepEqual(saved.widgets[2].query,widgets[2].query);
+});
+
+test('a scoped reader selection survives refresh and a copied view link', async t=>{
+  const page=await open(t,{editor:false,table:'sales',widgets:[
+    {kind:'filter',id:'region',binding:'region',targets:['local']},
+    {kind:'kpi',id:'local',binding:'count'},{kind:'kpi',id:'global',binding:'count'}],
+    query:({widget,selections})=>widget===0?[{label:'East'}]:[{value:selections.length?25:100}]});
+  const cards=page.locator('.bi-grid > article');
+  await cards.first().locator('.bi-multiselect summary').click();
+  await cards.first().getByLabel('East',{exact:true}).check();
+  await cards.nth(2).getByText('未应用：Region',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'刷新发布版'}).click();
+  await cards.nth(1).getByText('25',{exact:true}).waitFor();
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async url=>{window.copiedView=url}}}));
+  await page.getByRole('button',{name:'复制当前视图链接'}).click();
+  const url=await page.evaluate(()=>window.copiedView);
+  await page.goto(url);
+  await page.reload();
+  await cards.nth(1).getByText('25',{exact:true}).waitFor();
+  await cards.nth(2).getByText('100',{exact:true}).waitFor();
+});
+
+test('conversion to SQL keeps sums and the card displays the authored metric definition',async t=>{
+  const page=await open(t,{editor:true,table:'sales',widgets:[{id:'m',kind:'kpi',binding:'sum:amount'}],
+    dimensions:[{id:'amount',name:'Amount'}],metrics:[{id:'sum:amount',name:'Revenue',aggregation:'sum'}],query:()=>[{value:0.125}]});
+  const panel=await inspectCard(page,0);
+  await panel.getByLabel('查询方式').selectOption('sql');
+  assert.match(await panel.getByLabel('只读 SQL').inputValue(),/SUM\("amount"\)/);
+  await panel.getByLabel('业务标题').fill('交付率');
+  await panel.getByLabel('口径说明').fill('当期按时完成比例');
+  await panel.getByLabel('数值格式').selectOption('percent');
+  await page.getByRole('button',{name:'预览草稿'}).click();
+  await page.locator('.bi-preview-panel').getByText('12.5%',{exact:true}).waitFor();
+  await page.locator('.bi-preview-panel').getByRole('heading',{name:'交付率'}).waitFor();
+});
+
+test('copying a historical release changes only the draft and describes moves by ID',async t=>{
+  const writes=[];
+  const page=await open(t,{editor:true,table:'sales',widgets:[{...chart,id:'trend'},{kind:'kpi',id:'count',binding:'count'}],
+    capabilities:{versions:[3,2]},query:()=>[],write:(op,input)=>writes.push([op,input])});
+  await page.setViewportSize({width:390,height:844});
+  const menu=page.locator('.bi-board-menu');
+  assert.equal(await menu.getByRole('button',{name:'导出配置'}).isVisible(),false);
+  await menu.locator('summary').first().click();
+  await menu.getByLabel('发布历史').selectOption('2');
+  await menu.getByText(/位置 2 → 1/).waitFor();
+  await menu.getByRole('button',{name:'复制到草稿'}).click();
+  await page.locator('h1').getByText('Earlier').waitFor();
+  assert.deepEqual(writes,[]);
+  await menu.locator('summary').first().click();
+  await page.getByRole('button',{name:'撤销',exact:true}).click();
+  await page.locator('h1').getByText('Initial').waitFor();
+});
+
+test('a truncated pivot retains cells and leads to its linked control',async t=>{
+  const page=await open(t,{editor:false,table:'sales',widgets:[
+    {kind:'filter',binding:'region',id:'f'},{kind:'pivot',binding:'region',series:'channel',metric:'count',id:'pivot'}],
+    query:q=>q.widget===0?[{label:'East'}]:{rows:[{label:'East',series:'Web',value:4}],columns:['label','series','value'],truncated:true}});
+  const pivot=page.locator('.bi-grid > article').nth(1);
+  await pivot.getByRole('cell',{name:'4',exact:true}).waitFor();
+  assert.equal(await pivot.getByRole('columnheader',{name:'合计'}).count(),0);
+  await pivot.getByRole('button',{name:'调整关联筛选'}).click();
+  assert.equal(await page.locator('.bi-multiselect summary').evaluate(el=>document.activeElement===el),true);
+});
+
+test('the preview entry explains a missing business identity',async t=>{
+  const page=await open(t,{editor:true,table:'sales',widgets:[chart],
+    capabilities:{previewIssue:'真实数据预览需要为当前账号绑定本库业务身份'}});
+  await page.getByText('真实数据预览需要为当前账号绑定本库业务身份',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'预览草稿'}).isDisabled(),true);
+  assert.equal(await page.locator('.bi-canvas').isVisible(),true);
 });

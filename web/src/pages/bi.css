@@ -432,3 +432,61 @@
 .bi-field-info, .bi-link-settings { padding: 8px; border: 1px solid var(--bi-border); border-radius: 6px; margin: 8px 0; }
 .bi-field-info a { color: var(--bi-accent); font-size: .85em; }
 .bi-link-settings summary { cursor: pointer; }
+
+.bi-sql-panel {
+  margin: 10px 0 14px;
+  border: 1px solid var(--bi-border);
+  border-radius: 8px;
+  background: var(--bi-surface);
+}
+.bi .bi-sql-editor { display: block; margin: 0; }
+.bi-sql-caption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 7px 7px 0 0;
+  border-bottom: 1px solid var(--bi-border);
+  background: var(--bi-bg);
+  color: var(--bi-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bi-sql-caption .anticon { color: var(--bi-accent); }
+.bi .bi-sql-editor textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 8rem;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0 0 7px 7px;
+  background: transparent;
+  color: var(--bi-ink);
+  font: 13px/1.65 ui-monospace, Consolas, monospace;
+  tab-size: 2;
+  resize: vertical;
+}
+.bi .bi-sql-editor textarea:focus-visible {
+  outline: 2px solid var(--bi-accent);
+  outline-offset: -2px;
+}
+.bi-sql-reuse {
+  padding: 0 11px;
+  border-top: 1px solid var(--bi-border);
+  font-size: 13px;
+}
+.bi-sql-reuse summary { padding: 8px 0; color: var(--bi-muted); cursor: pointer; }
+.bi-sql-reuse summary:hover { color: var(--bi-accent); }
+
+.bi-board-menu { position:relative; }
+.bi-board-menu > summary {cursor:pointer;padding:4px 8px}
+.bi-board-menu > div {position:absolute; z-index:5; top:100%; left:0; background:var(--panel-bg,Canvas); color:var(--text-color,CanvasText); border:1px solid var(--bi-border);border-radius:8px;padding:10px;display:grid;gap:6px;min-width:12rem;max-width:min(34rem,85vw);max-height:65dvh;overflow:auto;overflow-wrap:anywhere}
+.bi-scope-info { font-size:.85em; margin-block:.3em; }
+.bi-scope-info summary { cursor:pointer }
+@container bi (max-width:600px) {
+  .bi-board-menu {position:static}
+  .bi-board-menu > div {position:relative;left:auto;top:auto;min-width:0}
+  .bi > header {gap:4px;padding-block:4px}
+}

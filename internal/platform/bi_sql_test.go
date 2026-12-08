@@ -37,8 +37,8 @@ func TestBISQLCardPreviewPublishAndReader(t *testing.T) {
 	url := server.URL + "/api/databases/default/bi/"
 	admin := login(t, server.URL, "admin", "admin-test-password")
 	reader := login(t, server.URL, "reader", "reader-test-password")
-	query := map[string]any{"text": "SELECT SUM(b.amount) AS receipts FROM bookings b JOIN items i ON i.id=b.item_id WHERE BI_FILTER(:arg_region,i.name) AND BI_FILTER(:arg_day,i.order_date)", "value": "receipts", "params": map[string]string{"arg_region": "region", "arg_day": "day"}}
-	cards := []map[string]any{{"kind": "filter", "binding": "name", "id": "region"}, {"kind": "date", "binding": "order_date", "id": "day"}, {"kind": "kpi", "id": "metric", "query": query}}
+	query := map[string]any{"title": "到账额", "description": "当期实际到账", "format": "decimal2", "unit": "元", "text": "SELECT SUM(b.amount) AS receipts FROM bookings b JOIN items i ON i.id=b.item_id WHERE BI_FILTER(:arg_region,i.name) AND BI_FILTER(:arg_day,i.order_date)", "value": "receipts", "params": map[string]string{"arg_region": "region", "arg_day": "day"}}
+	cards := []map[string]any{{"kind": "filter", "binding": "name", "id": "region"}, {"kind": "date", "binding": "order_date", "id": "day", "preset": "monthToDate"}, {"kind": "kpi", "id": "metric", "query": query}}
 	page := map[string]any{"title": "SQL card", "table": "items", "widgets": cards}
 	body := map[string]any{"operation": "sql", "widget": 2, "draft": page, "version": 1, "start": "2026-01-01", "end": "2026-01-31"}
 	run := func(client *http.Client, op string, want any) {
@@ -74,7 +74,7 @@ func TestBISQLCardPreviewPublishAndReader(t *testing.T) {
 	}
 	delete(query, "origin")
 	status, raw = request(t, reader, "GET", url+"page", nil)
-	if status != 200 || strings.Contains(string(raw), "SELECT SUM") {
+	if status != 200 || strings.Contains(string(raw), "SELECT SUM") || !strings.Contains(string(raw), "当期实际到账") || !strings.Contains(string(raw), "monthToDate") {
 		t.Fatal(status, string(raw))
 	}
 	body["draft"] = map[string]any{} // Reader runs the published text.

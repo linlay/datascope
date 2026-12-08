@@ -1,7 +1,8 @@
 import { RequestTrace } from '../components/QueryStatus';
 import { platformRequest } from '../api';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { navigate, routeHash, useNavigationBlocker } from '../navigation';
+import { captureView, restoreView, type BoardView } from './biView';
+import { navigate, readRoute, routeHash, useNavigationBlocker } from '../navigation';
 import {
   CalendarOutlined,
   PartitionOutlined,
@@ -130,7 +131,51 @@ export interface Dataset {
   dimensions: Choice[];
   metrics: Choice[];
 }
+function VersionDiff({previous,current,model}:{previous:Page;current:Page;model:Model}) {
+  const before=withWidgetIDs(previous).widgets, after=current.widgets;
+  const rows:string[]=[];
+  const names: Record<string,string>={kind:'图表类型',binding:'绑定字段',metric:'指标',series:'系列',table:'数据表',width:'宽度',
+    compare:'对比周期',preset:'日期范围',grain:'分组粒度',seriesGrain:'系列粒度',axis:'横轴',sort:'排序',missing:'缺失值',
+    topN:'排名数量',targets:'筛选范围',filterFields:'跨表映射',query:'SQL 配置'};
+  const describe=(page:Page,card:Widget,key:string,value:unknown):string => {
+    const source=model.datasets.find(ds=>ds.id===(card.table || page.table)) ?? model;
+    if (key==='kind') return labels[value as Kind];
+    if (key==='targets' && Array.isArray(value)) {
+      return value.map(id=>{
+        const target=page.widgets.find(w=>w.id===id);
+        return target ? target.query?.title || labels[target.kind]+' '+(page.widgets.indexOf(target)+1) : String(id);
+      }).join('、') || '无';
+    }
+    if (value && typeof value==='object') return Object.entries(value).sort(([a],[b])=>a.localeCompare(b))
+      .map(([k,v])=>k+' → '+String(v)).join('、');
+    if (typeof value==='string') return [...source.dimensions,...source.metrics].find(c=>c.id===value)?.name ?? value;
+    return value == null ? '默认' : String(value);
+  };
+  for (const [i,w] of after.entries()) {
+    const oldIndex=before.findIndex(card=>card.id===w.id), old=before[oldIndex];
+    const title=w.query?.title || labels[w.kind]+' '+(i+1);
+    if (!old) {rows.push('新增 '+title);continue;}
+    if (oldIndex!==i) rows.push(title+'：位置 '+(oldIndex+1)+' → '+(i+1));
+    for(const k of Object.keys(names) as (keyof Widget)[]){
+      if(k==='query' && old.query && w.query) {
+        const fields={title:'业务标题',unit:'单位',description:'口径说明',format:'数值格式',text:'SQL 语句',
+          value:'指标结果列',label:'分组结果列',series:'系列结果列',params:'参数绑定',origin:'复用来源'};
+        for(const field of Object.keys(fields) as (keyof CardQuery)[]) {
+          const a=describe(previous,old,field,old.query[field]), b=describe(current,w,field,w.query[field]);
+          if(a!==b) rows.push(title+' · '+fields[field]+'：'+a+' → '+b);
+        }
+        continue;
+      }
+      const a=k==='query' ? old.query ? '自定义 SQL' : '字段绑定' : describe(previous,old,k,old[k]);
+      const b=k==='query' ? w.query ? '自定义 SQL' : '字段绑定' : describe(current,w,k,w[k]);
+      if(a!==b) rows.push(title+' · '+names[k]+'：'+a+' → '+b);
+    }
+  }
+  before.filter(old=>!after.some(w=>w.id===old.id)).forEach(w=>rows.push('移除 '+(w.query?.title || labels[w.kind])));
+  return <ul>{rows.length ? rows.map((r,i)=><li key={i}>{r}</li>) : <li>组件配置一致</li>}</ul>;
+}
 interface Model {
+  previewIssue?: string;
   boards?: {id:string;title:string;version:number}[];
   versions?:number[];
   consumers?:string[];
@@ -324,9 +369,10 @@ async function api<T>(db: string, path: string, body?: object, signal?: AbortSig
 type BIProps={db:string;editor:boolean;canConfigure?:boolean;canRead?:boolean;board?:string};
 export default function BI(props:BIProps) {
  const board=props.board || 'default';
- return <BoardContext.Provider value={board}><BoardEditor key={props.db+':'+board+':'+props.editor} {...props} board={board}/></BoardContext.Provider>;
+ return <BoardContext.Provider value={board}><BoardEditor key={props.db+':'+board+':'+props.editor+':'+(!props.editor && readRoute().params.get('view') || '')} {...props} board={board}/></BoardContext.Provider>;
 }
 function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}:BIProps) {
+  const readerView = useRef<BoardView>();
   const [titleDraft, setTitleDraft] = useState<string>();
   const [justPublished, setJustPublished] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -362,7 +408,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
   const [m, setModel] = useState<Model>(),
     [page, setPage] = useState<Page>(blank),
     [error, fail] = useState(''),
-    [pending, setPending] = useState<'save' | 'publish' | 'restore' | 'reload'>(),
+    [pending, setPending] = useState<'save' | 'publish' | 'withdraw' | 'restore' | 'reload'>(),
     [notice, msg] = useState(''),
     [dirty, setDirty] = useState(false);
   const busy = !!pending;
@@ -418,13 +464,16 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
   const currentPage = useRef(page);
   currentPage.current = page;
   const seq = useRef(0);
+  const [loadedSeq,setLoadedSeq]=useState(0);
   async function load() {
     const n = ++seq.current;
     try {
       const data = await api<Model>(db, editor ? 'editor' : 'page',undefined,undefined,board);
       if (n !== seq.current) return;
       setModel(data);
+      setLoadedSeq(n);
       setLibraryTable('');
+      setJustPublished(false);
       const loaded = withWidgetIDs(
         data.state.draft ||
           data.state.published || {
@@ -476,7 +525,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
     setDirty(true);
     msg('有未保存的修改');
   }
-  async function save(op: 'save' | 'publish' | 'restore', restoreVersion?:number) {
+  async function save(op: 'save' | 'publish' | 'withdraw' | 'restore', restoreVersion?:number) {
     if (!m || pending) return;
     const scope = seq.current;
     setPending(op);
@@ -485,6 +534,13 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
         revision: m.state.revision, page, restoreVersion,
       },undefined,board);
       if (scope !== seq.current) return;
+      if (op === 'withdraw') {
+        setModel({...m,state:{...m.state,revision,version,published:undefined},
+          boards:m.boards?.map(b=>b.id===board ? {...b,version:0} : b)});
+        setJustPublished(false);
+        msg('发布已撤回，草稿和历史版本已保留');
+        return;
+      }
       if (op === 'restore') {
         setComparison(undefined);
         if (await load()) msg(restoreVersion ? '已恢复版本 v'+restoreVersion : '已恢复上一发布版');
@@ -493,7 +549,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
       setModel({
         ...m,
         versions:op==="publish"?[version,...(m.versions??[])]:m.versions,
-        boards:[...(m.boards??[]).filter(b=>b.id!==board),{id:board,title:page.title,version}],
+        boards:[...(m.boards??[]).filter(b=>b.id!==board),{id:board,title:page.title,version:op==="publish" || m.state.published ? version : 0}],
         state: { ...m.state, revision, version, draft: page, published: op === 'publish' ? page : m.state.published },
       });
       if (op === 'publish') setJustPublished(true);
@@ -582,6 +638,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
       return;
     }
     const w: Widget = {
+      id: Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join(''),
       table: ds && ds.id !== page.table ? ds.id : undefined,
       kind,
       binding: {
@@ -599,6 +656,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
         table: 'rows',
       }[kind],
     };
+    if (kind === 'date') w.preset = 'monthToDate';
     if (kind === 'pivot') w.series = config.dimensions[1].id;
     if (grouped(kind)) w.metric = kind === 'pie' ? defaultPieMetric?.id : config.metrics[0].id;
     const widgets = [...page.widgets];
@@ -827,11 +885,29 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
         </select>
       </label>
       {w.kind!=='filter' && w.kind!=='date' && (sqlSource || w.query) && <label>查询方式
-        <select value={w.query?'sql':'fields'} onChange={e=>updateQuery(e.target.value==='sql' && sqlSource ? starterQuery(w,sqlSource) : undefined)}>
+        <select value={w.query?'sql':'fields'} onChange={e=>{
+          if (e.target.value !== 'sql') {
+            if (confirm('切回字段绑定将移除当前 SQL 配置。可通过撤销恢复。')) updateQuery(undefined);
+            return;
+          }
+          if (!sqlSource) return;
+          const filters = page.widgets.filter(c=>c.id && (c.kind==='filter'||c.kind==='date') && linkedField(c,w,page.table))
+            .map(c=>({id:c.id!,field:linkedField(c,w,page.table)}));
+          const q = starterQuery(w,sqlSource,filters);
+          const differences = [!ds && '专用模型表达式', (w.grain || w.seriesGrain) && '日期分组粒度',
+            w.compare && '同比或环比',w.kind==='pivot' && '全局合计',w.kind==='table' && '交互排序和翻页',
+            w.kind==='chart' && '柱条点击联动',w.kind==='line' && (w.axis || w.missing) && '时间轴或缺失值设置',
+            w.series && w.sort?.startsWith('metric') && '跨系列分组排序',
+            page.widgets.some(c=>c.kind==='chart' && c!==w && linkedField(c,w,page.table)) && '其他柱图的联动条件',
+            !q.text && '指标表达式'].filter(Boolean);
+          if (differences.length && !confirm('以下设置需在 SQL 模式重新核对：'+differences.join('、')+'。继续切换？')) return;
+          updateQuery(ds ? q : {text:'',value:w.kind==='table'?undefined:'value'});
+        }}>
           <option value="fields">字段绑定</option><option value="sql">自定义 SQL</option>
         </select></label>}
       {w.query?.origin && <small>来源：{m.boards?.find(b=>b.id===w.query?.origin?.board)?.title || w.query.origin.board} · v{w.query.origin.version} · 组件 {w.query.origin.widget+1}</small>}
-      {w.query && !!m.boards?.some(b=>b.version>0) && <details><summary>复用已发布的组件 SQL</summary>
+      {w.query ? <SqlSettings query={w.query} kind={w.kind} controls={page.widgets.filter(c=>c.kind==='filter'||c.kind==='date')} update={updateQuery}>
+      {!!m.boards?.some(b=>b.version>0) && <details className="bi-sql-reuse"><summary>复用已发布的组件 SQL</summary>
         <label>来源看板<select value={reuse?.source || ''} onChange={e=>{
           const source=m.boards?.find(b=>b.id===e.target.value);
           void loadQueries(source?.id || '',source?.version || 0);
@@ -841,7 +917,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
           if(q && confirm('采用此版本的 SQL 和结果列？请在当前看板重新绑定筛选参数。')) updateQuery({...q,params:{},origin:{board:reuse.source,version:reuse.version,widget:Number(e.target.value)}});
         }}><option value="">选择同类型 SQL 组件</option>{reuse.page.widgets.map((card,index)=>card.query && card.kind===w.kind && <option key={index} value={index}>{index+1} · {labels[card.kind]}</option>)}</select></label>}
       </details>}
-      {w.query ? <SqlSettings query={w.query} kind={w.kind} controls={page.widgets.filter(c=>c.kind==='filter'||c.kind==='date')} update={updateQuery}/> : <>
+      </SqlSettings> : <>
       {m.datasets.length>0 && <label>组件数据表 <select value={w.table || ''} onChange={e => switchWidgetTable(i,e.target.value)}>
         <option value="">继承页面默认表</option>
         {w.table && !ds && <option value={w.table}>不可用 · {w.table}</option>}
@@ -870,7 +946,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
               value={w.preset || 'month'}
               onChange={(e) => bind(i, 'preset', e.target.value)}
             >
-              <option value="month">本月</option>
+              <option value="monthToDate">本月至今</option><option value="month">本月（完整自然月）</option>
               <option value="last30">近 30 天</option>
             </select>
           </label>
@@ -1075,7 +1151,8 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
          {!m.boards?.some(b=>b.id===board) && <option value={board}>{page.title}</option>}
          {m.boards?.map(b=><option key={b.id} value={b.id}>{b.title}</option>)}
         </select></label>
-        {editor && <button disabled={busy} onClick={()=>navigate('bi-edit',Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),{database:db})}>新建看板</button>}
+        {editor && <details className="bi-board-menu"><summary>看板管理</summary><div>
+        <button disabled={busy} onClick={()=>navigate('bi-edit',Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),{database:db})}>新建看板</button>
         {editor && <><button disabled={busy} onClick={exportPage}>导出配置</button>
           <button disabled={busy} onClick={()=>importInput.current?.click()}>导入配置</button>
           <input hidden type="file" accept=".json" ref={importInput} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file) void importPage(file);}}/></>}
@@ -1083,15 +1160,16 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
         {editor && !!m.versions?.length && <label>发布历史 <select value={comparison?.version || ''} disabled={busy} onChange={e=>void compareVersion(Number(e.target.value))}>
           <option value="">选择对比版本</option>{m.versions.map(v=><option key={v} value={v}>v{v}</option>)}</select></label>}
         {editor && comparison && <details open><summary>当前草稿与 v{comparison.version} 的差异</summary>
-          {(['title','table','theme'] as const).filter(k=>page[k]!==comparison.page[k]).map(k=><div key={k}>{({title:'标题',table:'默认表',theme:'主题'})[k]}：{page[k] || '—'} → {comparison.page[k] || '—'}</div>)}
-          {Array.from({length:Math.max(page.widgets.length,comparison.page.widgets.length)},(_,i)=>{
-            const current=page.widgets[i],previous=comparison.page.widgets[i];
-            if(JSON.stringify(current)===JSON.stringify(previous))return null;
-            return <details key={i}><summary>组件 {i+1} · {current?labels[current.kind]:'空'} → {previous?labels[previous.kind]:'空'}</summary>
-              <pre>{JSON.stringify(current,null,2)}</pre><pre>{JSON.stringify(previous,null,2)}</pre></details>;
-          })}
-          <button disabled={busy} onClick={()=>{if(confirm('恢复所选版本并替换当前草稿？'))void save('restore',comparison.version);}}>恢复 v{comparison.version}</button>
+          {(['title','table','theme'] as const).filter(k=>page[k]!==comparison.page[k]).map(k=><div key={k}>{({title:'标题',table:'默认表',theme:'主题'})[k]}：{comparison.page[k] || '—'} → {page[k] || '—'}</div>)}
+          <VersionDiff previous={comparison.page} current={page} model={m}/>
+          <button disabled={busy} onClick={()=>{change(comparison.page);selectWidget(undefined);setComparison(undefined);msg('历史版本已复制到草稿，可撤销。保存后可继续编辑。');}}>复制到草稿</button>
+          <button disabled={busy} onClick={()=>{if(confirm('立即将线上看板回滚到 v'+comparison.version+' 并替换当前草稿？读者刷新后即可看到该版本。'))void save('restore',comparison.version);}}>立即回滚线上版本至 v{comparison.version}</button>
         </details>}
+        {m.state.published && <button disabled={busy} onClick={()=>{
+          const references=m.consumers?.length ? '已发布引用：'+m.consumers.join('、')+'。' : '';
+          if(confirm(references+'立即撤回发布？旧阅读链接将显示已下架，草稿和发布历史会保留。')) void save('withdraw');
+        }}>撤回发布</button>}
+        </div></details>}
       </div>
       <header>
         <div>
@@ -1113,14 +1191,15 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
                 if (e.key === 'Enter') e.currentTarget.blur();
                 if (e.key === 'Escape') setTitleDraft(undefined);
               }} /> : editor ? page.title : m.state.published?.title || 'BI 阅读页'}</h1>
-          {editor && <small role="status">{notice || `已发布版本 v${m.state.version}`}</small>}
+          {editor && <small role="status">{notice || (m.state.published ? "已发布版本 v"+m.state.version : m.state.version ? "已撤回发布" : "尚未发布")}</small>}
         </div>
         <div className="bi-actions">
           {editor ? (
             <>
-              <button disabled={busy || !page.widgets.length || !!inputError} onClick={togglePreview}>
+              <button disabled={busy || !page.widgets.length || !!inputError || (!preview && (!canRead || !!m.previewIssue))} onClick={togglePreview}>
                 {preview ? '返回编辑' : '预览草稿'}
               </button>
+              {(!canRead || m.previewIssue) && <small>{m.previewIssue || '真实数据预览需要本库查询权限'}</small>}
               <button disabled={busy || !!inputError} onClick={() => void save('save')}>
                 保存草稿
               </button>
@@ -1138,14 +1217,6 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
               <details className="bi-more">
                 <summary>更多</summary>
                 <div>
-              <button
-                disabled={busy || m.state.version < 2}
-                onClick={() => {
-                  if (confirm('恢复上一发布版并替换当前草稿？')) void save('restore');
-                }}
-              >
-                恢复上一版
-              </button>
               {canRead && <button disabled={busy} onClick={() => navigate('bi-read', board==='default'?undefined:board, { database: db })}>
                 打开阅读页
               </button>}
@@ -1232,7 +1303,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
                       onCommit={width => setWidth(i, width)} />
                     {resize && resize.id === w.id && <span className="bi-width-preview">{widthNames[resize.width]}</span>}
                     {bindingProblem(w) ? <p role="alert">{bindingProblem(w)}</p>
-                      : w.query ? <small>自定义 SQL · 预览草稿查看查询结果</small> : <WidgetSample kind={w.kind} widget={w} model={m} dataset={datasetFor(w)} />}
+                      : w.query ? <div><strong>{w.query.title || labels[w.kind]}</strong>{w.query.description && <p>{w.query.description}</p>}<small>自定义 SQL · 预览草稿查看查询结果</small></div> : <WidgetSample kind={w.kind} widget={w} model={m} dataset={datasetFor(w)} />}
                   </article>
                 ))}
                 {drag && dropSlot !== undefined && (
@@ -1307,13 +1378,14 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
         </div>
       ) : m.state.published ? (
         <Reader
-          key={db + ':' + m.state.version + ':' + seq.current}
+          key={db + ':' + m.state.version + ':' + loadedSeq}
+          memory={readerView}
           db={db}
           model={m}
           page={m.state.published}
         />
       ) : (
-        <p>此库尚无已发布页面。</p>
+        <p>{m.state.version ? '此看板已撤回发布。' : '此看板尚未发布。'}</p>
       )}
 
     </main>
@@ -1344,7 +1416,7 @@ function useResult(db: string, input: WidgetRequest | null, draft?: Page) {
   const { choices, widgets } = useContext(Links);
   const mock = useContext(MockSource);
   const selections = input && selectionsFor(choices, widgets, input.widget);
-  const body = JSON.stringify(input && { ...range, ...input, selections, draft });
+  const body = JSON.stringify(input && { ...(range && {start:range.start,end:range.end}), ...input, selections, draft });
   const [answer, set] = useState<{ key: string; data?: Result; requestID?:string; error?: string }>();
   useEffect(() => {
     if (mock || body === 'null') return;
@@ -1364,10 +1436,56 @@ function useResult(db: string, input: WidgetRequest | null, draft?: Page) {
 const DateContext = createContext<{ range?: DateRange; change: (range: DateRange) => void }>({
   change: () => {},
 });
-function Reader(props: { db: string; model: Model; page: Page; preview?: boolean }) {
-  const date = props.page.widgets.find((w) => w.kind === 'date');
-  const [range, change] = useState(() => defaultRange(date?.preset));
-  const [choices, setChoices] = useState<LinkedChoice[]>([]);
+const ScopeContext = createContext<{widgets:Widget[];model:Model;range?:DateRange}|undefined>(undefined);
+function CardScope({index}:{index:number}) {
+  const context=useContext(ScopeContext);
+  const {choices}=useContext(Links);
+  if(!context) return null;
+  const {widgets,model,range}=context;
+  const target=widgets[index], source=model.datasets.find(d=>d.id===target.table);
+  const included:string[]=[], excluded:string[]=[];
+  for(const [i,w] of widgets.entries()) {
+    if(i===index) continue;
+    const selected=choices.filter(c=>c.widget===i);
+    if(!selected.length && !(w.kind==='date' && range)) continue;
+    const dims=model.datasets.find(d=>d.id===w.table)?.dimensions ?? model.dimensions;
+    const name=dims.find(d=>d.id===w.binding)?.name || (w.kind==='date' ? '日期' : w.binding);
+    if(!linkedField(w,target)) excluded.push(name);
+    else included.push(name+'：'+(w.kind==='date' ? range?.start+' 至 '+range?.end : selected.map(c=>c.label).join('、')));
+  }
+  return <details className="bi-scope-info"><summary>{excluded.length ? '未应用：'+excluded.join('、') : '查看统计范围'}</summary>
+    <div>来源：{target.query ? '自定义 SQL' : source?.name || model.name || '专用模型'}</div>
+    <div>{included.join('；') || '未应用看板筛选'}</div></details>;
+}
+function Reader(props: { db: string; model: Model; page: Page; preview?: boolean; memory?:React.MutableRefObject<BoardView|undefined> }) {
+  const board=useContext(BoardContext);
+  const widgets=withWidgetIDs(props.page).widgets.map(w=>({...w,table:w.table || props.page.table}));
+  const date = widgets.find(w => w.kind === 'date');
+  const [initial]=useState(()=>{
+    let input:unknown=props.memory?.current;
+    if (!input && !props.preview) {
+      const raw=readRoute().params.get('view');
+      if(raw) try { input=JSON.parse(raw); } catch { return {choices:[],range:undefined,skipped:1}; }
+    }
+    return restoreView(input,widgets,!props.memory?.current && !props.preview);
+  });
+  const [range, change] = useState(() => initial.range ?? defaultRange(date?.preset));
+  const [choices, setChoices] = useState<LinkedChoice[]>(initial.choices);
+  const [share,setShare]=useState('');
+  useEffect(()=>setShare(''),[choices,range]);
+  useLayoutEffect(()=>{
+    if(props.memory) props.memory.current=captureView(widgets,choices,range);
+  },[widgets,choices,range,props.memory]);
+  async function copyView(){
+    const params=readRoute().params;
+    params.set('database',props.db);
+    const view=captureView(widgets,choices,range);
+    params.set('view',JSON.stringify({date:view.date,choices:view.choices.map(({source,value})=>({source,value}))}));
+    const url=new URL(location.href);
+    url.hash=routeHash({page:'bi-read',selection:board==='default'?undefined:board,params});
+    try {await navigator.clipboard.writeText(url.href);setShare('已复制当前视图链接');}
+    catch {setShare(url.href);}
+  }
   function select(widget: number, value: LinkedValue | undefined, label: string, toggle = false) {
     setChoices((previous) => {
       const multiple = props.page.widgets[widget].kind === 'filter' && value !== undefined;
@@ -1387,7 +1505,11 @@ function Reader(props: { db: string; model: Model; page: Page; preview?: boolean
   );
   return (
     <DateContext.Provider value={{ range: date ? range : undefined, change }}>
-      <Links.Provider value={{ choices, widgets: props.page.widgets.map(w => ({...w,table:w.table || props.page.table})), select }}>
+      <ScopeContext.Provider value={{widgets,model:props.model,range:date ? range : undefined}}>
+      <Links.Provider value={{ choices, widgets, select }}>
+        {!props.preview && <div className="bi-actions"><button onClick={()=>void copyView()}>复制当前视图链接</button>
+          {share.startsWith('http') ? <input aria-label="当前视图链接" readOnly value={share} onFocus={e=>e.target.select()}/> : <small role="status">{share}</small>}
+          {!!initial.skipped && <small role="status">{initial.skipped} 个筛选条件已变化，未恢复。</small>}</div>}
         {choices.length > 0 && (
           <div className="bi-actions" aria-label="当前筛选条件">
             {choices.map((c) => {
@@ -1403,7 +1525,7 @@ function Reader(props: { db: string; model: Model; page: Page; preview?: boolean
           </div>
         )}
         {reader}
-      </Links.Provider>
+      </Links.Provider></ScopeContext.Provider>
     </DateContext.Provider>
   );
 }
@@ -1420,9 +1542,11 @@ function DateWidget({ field, width }: { field?: string; width?: WidgetWidth }) {
 }
 function SqlWidget({db,w,i,version,draft}:{db:string;w:Widget;i:number;version:number;draft?:Page}) {
   const result=useResult(db,{widget:i,version,operation:'sql'},draft);
-  return <article className={widthClass(w.kind,w.width)}><h3><WidgetIcon kind={w.kind}/> {labels[w.kind]} · {w.query?.value || 'SQL'}</h3>
+  return <article className={widthClass(w.kind,w.width)}><h3><WidgetIcon kind={w.kind}/> {w.query?.title || labels[w.kind]+' · '+(w.query?.value || 'SQL')}</h3>
+    <CardScope index={i}/>
+    {w.query?.description && <p>{w.query.description}</p>}
     {result?.error ? <p role="alert">{result.error}<RequestTrace database={db} id={result.requestID}/></p> : result?.data ? <>
-      <SqlOutput kind={w.kind} query={w.query!} data={result.data}/>
+      <SqlOutput kind={w.kind} query={w.query!} data={result.data} format={v=>displayValue(v,w.query?.format)+(w.query?.unit ? " "+w.query.unit : "")}/>
       {result.data.truncated && <small>已达到返回上限，仅显示部分结果。</small>}
     </> : <p>查询中…</p>}
   </article>;
@@ -1540,6 +1664,7 @@ function WidgetView({
       <h3>
         <WidgetIcon kind={w.kind} /> {title}
       </h3>
+      <CardScope index={i}/>
       {unavailable ? <p>{unavailable}</p> : type === 'filter' ? (
         <LinkedFilter title={title || '筛选'} index={i}
           rows={term === search ? rows.map(r => ({ key: w.binding === 'option' ? r.id : r.group_id, label: w.binding === 'option' ? r.label : label(r.label) })) : []}
@@ -1914,7 +2039,7 @@ function DetailRows({ db, dataset, w, i, version, draft, sort, orderBy }: TableW
   const columns = (data?.columns ?? []).map(id => ({ id, field: dataset.dimensions.find(d => d.id === id) }));
   return (
     <article className={widthClass(w.kind, w.width)}>
-      <h3><WidgetIcon kind="table" /> 数据明细</h3>
+      <h3><WidgetIcon kind="table" /> 数据明细</h3><CardScope index={i}/>
       {result?.error ? <p role="alert">{result.error}<RequestTrace database={db} id={result.requestID}/></p> : !data ? <p>查询中…</p>
         : !data.rows.length ? <p>暂无匹配数据</p> : (
           <div className="bi-scroll">
@@ -1981,6 +2106,7 @@ function TableChartWidget({db,w,i,dataset,version,draft}: TableWidgetProps) {
       <h3>
         <WidgetIcon kind={w.kind} /> {title}
       </h3>
+      <CardScope index={i}/>
       {w.kind === 'filter' ? (
         <LinkedFilter title={title || '筛选'} index={i}
           rows={search === term ? (data?.rows ?? []).map(r => ({ key: r.label, label: label(r.label) })) : []}
@@ -2075,7 +2201,7 @@ function Comparison({
   return (
     <div>
       <small>
-        {mode === 'year' ? '同比' : '环比'} · {prior.start} 至 {prior.end}
+        本期 {range?.start} 至 {range?.end} · {mode === 'year' ? '同比' : '环比'}基期 {prior.start} 至 {prior.end}
       </small>
       <p>
         上期 {base == null ? '—' : format(Number(base))}　增减 {delta == null ? '—' : format(delta)}　增幅{' '}
@@ -2106,11 +2232,20 @@ function SeriesWidget({
   format?: (value: number) => string;
   onPick: (r: Row) => void;
 }) {
+  const {widgets} = useContext(Links);
+  const control = widgets.findIndex(source=>(source.kind==='filter'||source.kind==='date') && !!linkedField(source,widgets[request.widget] ?? w));
   const pivot = w.kind === 'pivot' && !data.truncated;
   const row = useResult(db, pivot ? { ...request, operation: 'rowTotal' } : null, draft);
   const column = useResult(db, pivot ? { ...request, operation: 'columnTotal' } : null, draft);
   const grand = useResult(db, pivot ? { ...request, operation: 'grandTotal' } : null, draft);
-  if (w.kind === 'pivot' && data.truncated) return <p>透视结果已截断，请缩小筛选范围后查看合计。</p>;
+  if (w.kind === 'pivot' && data.truncated) return <>
+    <p role="status">仅显示已返回的分组，未返回的单元格用 — 表示。缩小日期或筛选范围后可查看合计。</p>
+    {control>=0 && <button onClick={e=>{
+      const card=e.currentTarget.closest('.bi-grid')?.children[control];
+      card?.querySelector<HTMLElement>('.bi-multiselect summary, input[type=date]')?.focus();
+    }}>调整关联筛选</button>}
+    <SeriesDisplay kind="pivot" rows={data.rows} format={format} labelGroup={label} labelSeries={seriesLabel}/>
+  </>;
   const error = row?.error || column?.error || grand?.error;
   if (error) return <p role="alert">{error}</p>;
   if (pivot && (!row?.data || !column?.data || !grand?.data)) return <p>正在查询合计…</p>;

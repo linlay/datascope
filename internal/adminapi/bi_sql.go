@@ -35,12 +35,16 @@ type biQueryOrigin struct {
 	Widget  int    `json:"widget"`
 }
 type biSQLCard struct {
-	Origin *biQueryOrigin    `json:"origin,omitempty"`
-	Text   string            `json:"text,omitempty"`
-	Value  string            `json:"value,omitempty"`
-	Label  string            `json:"label,omitempty"`
-	Series string            `json:"series,omitempty"`
-	Params map[string]string `json:"params,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Unit        string            `json:"unit,omitempty"`
+	Format      string            `json:"format,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Origin      *biQueryOrigin    `json:"origin,omitempty"`
+	Text        string            `json:"text,omitempty"`
+	Value       string            `json:"value,omitempty"`
+	Label       string            `json:"label,omitempty"`
+	Series      string            `json:"series,omitempty"`
+	Params      map[string]string `json:"params,omitempty"`
 }
 
 func (c biSQLCard) columns(kind string) []string {
@@ -197,6 +201,14 @@ func filterExpr(field string, input biInput, start, end, driver string, params m
 }
 
 func (c biSQLCard) compile(src biSources, p biPage, index int, selections []biSelection, start, end string) (string, map[string]any, error) {
+	if len([]rune(c.Title)) > 80 || len([]rune(c.Unit)) > 24 || len([]rune(c.Description)) > 512 {
+		return "", nil, errors.New("SQL 卡片标题、单位或口径说明过长")
+	}
+	switch c.Format {
+	case "", "integer", "decimal2", "percent", "cny":
+	default:
+		return "", nil, errors.New("未知的指标显示格式")
+	}
 	if len(c.Text) > 32768 {
 		return "", nil, errors.New("组件 SQL 最多 32 KiB")
 	}
