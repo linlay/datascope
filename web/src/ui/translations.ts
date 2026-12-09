@@ -63,6 +63,8 @@ export const english: Record<string,string> = {
  "退出导览":"Close tour",
  "可见数据源":"Visible sources",
  "已启用 MCP":"MCP-enabled sources",
+ "工作区导航":"Workspace navigation",
+ "筛选检查失败的数据源（{count}）":"Filter sources with failed checks ({count})",
  "最近检查失败":"Last check failed",
  "空间资产":"Workspace assets",
  "搜索资产名称":"Search asset names",

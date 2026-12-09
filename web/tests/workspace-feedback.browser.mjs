@@ -31,6 +31,7 @@ async function openWorkspace(t,hash,options={}) {
     else if(path==='/api/management/call') {
       const {action,arguments:args}=request.postDataJSON();
       if(action==='list_organizations') result=[organization];
+      if(action==='organization_settings') result={members:[],sources:[],permissions:[],business_accounts:[],space_authentication:{mode:'NONE'},mcp_endpoint:'/mcp'};
       if(action==='get_database') result=sources.find(s=>s.id===args.database_id);
       if(action==='get_auth_config') result={providers:[],policies:[],bindings:[]};
       if(action==='platform_directory') result={organizations:[organization],sources};
@@ -84,6 +85,43 @@ test('return to the same workspace asset, filter and page',async t=>{
   assert.equal(await row.evaluate(el=>el.contains(document.activeElement)),true);
 });
 
+test('mobile workspace navigation and failed checks lead to the selected database',async t=>{
+  const page=await openWorkspace(t,'workspace?organization=space&database=src-01',{viewport:{width:390,height:844}});
+  const menu=page.getByRole('button',{name:'工作区导航'});
+  await menu.click();
+  const drawer=page.getByRole('dialog',{name:'工作区导航'});
+  await drawer.getByRole('menuitem',{name:'空间设置'}).click();
+  await page.waitForURL(/space-settings/);
+  await menu.click();
+  await drawer.getByRole('menuitem',{name:'空间工作台'}).click();
+  await page.locator('.ws-assets').first().waitFor();
+  assert.equal(await page.getByRole('button',{name:/筛选检查失败/}).count(),0);
+  await page.route('**/api/databases',route=>route.fulfill({json:sources.map((db,i)=>i===10
+    ? {...db,last_check:{failed:true,at:'2026-12-09T08:00:00Z'}} : db)}));
+  await page.getByRole('button',{name:/刷新/}).click();
+  const search=page.getByRole('textbox',{name:'搜索资产名称'});
+  await search.fill('区域销售 01');
+  await page.getByRole('button',{name:'筛选检查失败的数据源（1）'}).press('Enter');
+  const row=page.locator('.ws-assets tr[data-return-id]');
+  await row.getByRole('button',{name:'排查连接'}).waitFor();
+  assert.equal(await row.count(),1);
+  assert.equal(await search.inputValue(),'');
+  assert.equal(await page.evaluate(()=>document.activeElement?.tagName),'H2');
+  for (const selector of ['.workspace-selectors','.ws-assets .ant-table-content']) {
+    assert.ok(await page.locator(selector).first().evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector);
+  }
+  await row.getByRole('button',{name:'排查连接'}).click();
+  await page.waitForURL(/database-configuration.*database=src-11/);
+  await page.goBack();
+  await row.getByRole('button',{name:'排查连接'}).waitFor();
+  assert.equal(await row.count(),1);
+  await page.evaluate(()=>localStorage.setItem('datascope-theme','dark'));
+  await page.reload();
+  await page.locator('.ws-banner').waitFor();
+  assert.match(await page.locator('body').evaluate(el=>getComputedStyle(el).backgroundImage),/background-dark/);
+  assert.equal(await page.locator('.app-content').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+});
+
 test('platform directory return restores its source category and opener',async t=>{
   const page=await openWorkspace(t,'platform/directory');
   await page.locator('.directory-category.sources').click();
@@ -104,8 +142,11 @@ test('dashboard prioritizes exceptions on desktop and stacks readable panels on 
   assert(right.x >= left.x+left.width-1);
   assert.equal(await issues.evaluate(el=>getComputedStyle(el).backdropFilter),'none');
   await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>localStorage.setItem('datascope-theme','system'));
+  await page.reload();
   await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
   await page.locator('html[data-theme="dark"]').waitFor();
+  await issues.getByText('数据源连续检查失败').waitFor();
   const top=await issues.boundingBox(),bottom=await trend.boundingBox();
   assert(bottom.y >= top.y+top.height-1);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));

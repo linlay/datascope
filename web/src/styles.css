@@ -609,6 +609,26 @@ details > summary {
 .app-header > .ant-space { min-width:0; flex-wrap:wrap; gap:6px !important; }
 .workspace-sidebar.ant-layout-sider { background:var(--glass-panel); backdrop-filter:var(--glass-blur); }
 .workspace-sidebar .ant-menu { background:transparent; }
+.workspace-sidebar .ant-menu-item-selected,
+.platform-bar nav button[aria-current=page] {box-shadow:inset 3px 0 var(--primary)}
+.workspace-sidebar .ant-menu-item:focus-visible,
+.platform-bar nav button:focus-visible {outline:2px solid var(--primary);outline-offset:-2px}
+@media (hover:hover) {
+ .ant-btn-primary:enabled:not(.ant-btn-loading):hover {
+  box-shadow:0 3px 10px color-mix(in srgb,var(--primary) 24%,transparent);
+ }
+}
+@media (prefers-reduced-motion:no-preference) {
+ .ant-btn-primary {transition:background-color .16s,color .16s,box-shadow .16s,translate .16s}
+ .ant-btn-primary:enabled:not(.ant-btn-loading):active {translate:0 1px}
+ .workspace-sidebar .ant-menu-item-icon,.platform-bar nav .anticon,
+ .xiaojun-launch .anticon-arrow-right {transition:translate .18s ease-out}
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+ .ant-btn-primary:enabled:not(.ant-btn-loading):hover:not(:active) {translate:0 -1px}
+ .workspace-sidebar .ant-menu-item:not(.ant-menu-item-disabled):hover .ant-menu-item-icon,
+ .platform-bar nav button:hover .anticon,.xiaojun-launch:hover .anticon-arrow-right {translate:2px 0}
+}
 .workspace-label { padding:16px 16px 12px; }
 .app-content,.ant-card-body,.ant-modal-body { overflow-wrap:anywhere; }
 .app-content,.workspace-sidebar .ant-layout-sider-children,.ant-modal-body { overscroll-behavior:contain; }
@@ -852,9 +872,13 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
 }
 .app-header.ant-layout-header { flex-wrap: nowrap; }
 .app-header > .workspace-selectors.ant-space { flex: 1; width: auto; }
-@media (max-width: 700px) {
-  .app-header > .workspace-selectors.ant-space { flex-wrap: nowrap; overflow-x: auto; }
-  .workspace-selectors > .ant-space-item { flex: none; }
+@media (max-width:760px) {
+ .app-header.ant-layout-header {display:grid;grid-template-columns:minmax(0,1fr) auto}
+ .workspace-nav-trigger {justify-self:start;max-width:100%;overflow:hidden}
+ .app-header .xiaojun-launch {grid-column:2;grid-row:1}
+ .app-header > .workspace-selectors.ant-space {grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));width:100%}
+ .workspace-selectors > .ant-space-item {min-width:0}
+ .app-header .workspace-selectors .ant-select {width:100%!important;max-width:100%}
 }
 
 .file-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }

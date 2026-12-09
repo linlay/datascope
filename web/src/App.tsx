@@ -4,8 +4,8 @@ import { useAutoHideScrollbars } from './autoHideScrollbars';
 import { capabilityEnabled } from './components/CapabilitySwitch';
 import { DatabaseDocumentation } from './components/DatabaseDocumentation';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Dropdown, Input, Layout, Menu, Modal, Result, Select, Space, Spin, type MenuProps } from 'antd';
-import { UserOutlined, MoreOutlined, LogoutOutlined, PlusOutlined, SettingOutlined, HistoryOutlined, DatabaseOutlined, FilterOutlined, CodeOutlined, BookOutlined, ConsoleSqlOutlined, TableOutlined, AuditOutlined, ApiOutlined, FileSearchOutlined, PlayCircleOutlined, LayoutOutlined, DesktopOutlined } from '@ant-design/icons';
+import { Alert, Button, Drawer, Dropdown, Input, Layout, Menu, Modal, Result, Select, Space, Spin, type MenuProps } from 'antd';
+import { MenuOutlined, UserOutlined, MoreOutlined, LogoutOutlined, PlusOutlined, SettingOutlined, HistoryOutlined, DatabaseOutlined, FilterOutlined, CodeOutlined, BookOutlined, ConsoleSqlOutlined, TableOutlined, AuditOutlined, ApiOutlined, FileSearchOutlined, PlayCircleOutlined, LayoutOutlined, DesktopOutlined } from '@ant-design/icons';
 import { XiaojunButton } from './components/XiaojunButton';
 import { UserGuide } from './components/UserGuide';
 import { SystemSettings } from './components/SystemSettings';
@@ -70,6 +70,14 @@ function Workspace({route,platformPage}:{route:Route & {page:Page};platformPage?
   const {dark,t}=usePreferences();
  const chatButton=useRef<HTMLButtonElement>(null);
  const [sidebarCollapsed,setSidebarCollapsed]=useState(false);
+ const [mobile,setMobile]=useState(()=>window.matchMedia('(max-width:760px)').matches);
+ const [navOpen,setNavOpen]=useState(false);
+ useEffect(()=>{
+  const query=window.matchMedia('(max-width:760px)');
+  const change=()=>{setMobile(query.matches);if(!query.matches)setNavOpen(false)};
+  query.addEventListener('change',change);
+  return ()=>query.removeEventListener('change',change);
+ },[]);
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [all,setItems]=useState<Database[]>([]);
  const [loaded,setLoaded]=useState(false);
@@ -159,11 +167,33 @@ function Workspace({route,platformPage}:{route:Route & {page:Page};platformPage?
     navigate('table', table, {display: current?.workbook ? 'database' : undefined, col: filter?.col, val: filter?.val});
   };
 
+  const platformLink=user.system_admin&&<Button onClick={()=>navigate('platform',platformPage)}>{t('平台管理控制台')}</Button>;
+  const databaseHelp=current&&activePage!=='overview'&&activePage!=='database'&&activePage!=='space-settings'&&<DatabaseDocumentation key={current.id} db={current}/>;
+  const navigation=<>
+         <div className="workspace-navigation">
+         <div className="workspace-label">{current?.name||org&&t(org.name)}</div>
+         <Menu mode="inline" theme={dark?'dark':'light'} selectedKeys={current || activePage ? [selectedPage] : []} onClick={({key})=>{setNavOpen(false);navigate(key as Page,undefined,{organization:orgID})}} items={navigationItems}/>
+         </div>
+         <div className="workspace-footer">
+          {mobile && <>{databaseHelp}{platformLink}</>}
+          <UserGuide compact={!mobile && sidebarCollapsed}/>
+          <Dropdown trigger={['click']} placement="topLeft" menu={{items:[
+           {key:'settings', icon:<SettingOutlined/>, label:t('系统设置'), onClick:()=>{setNavOpen(false);setSettingsOpen(true)}},
+           {key:'logout', icon:<LogoutOutlined/>, label:t('退出'), onClick:logout},
+          ]}}>
+           <Button type="text" className="workspace-account" aria-label={user.name||user.username} title={user.name||user.username} icon={<UserOutlined/>}>
+            {(mobile || !sidebarCollapsed) && <><span className="account-name">{user.name||user.username}</span><MoreOutlined/></>}
+           </Button>
+          </Dropdown>
+         </div>
+  </>;
   return (
     <>
       <Layout className="app-shell" style={{ minHeight: '100vh', background: 'transparent' }}>
         <Layout.Header className="app-header">
-          <Space className="workspace-selectors"><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform',platformPage)}>{t('平台管理控制台')}</Button>}
+          {mobile && <Button className="workspace-nav-trigger" type="text" icon={<MenuOutlined/>} aria-label={t('工作区导航')}
+            aria-haspopup="dialog" aria-expanded={navOpen} onClick={()=>setNavOpen(true)}>{t(titles[selectedPage])}</Button>}
+          <Space className="workspace-selectors">{!mobile && <span className="app-title">DataScope</span>}{!mobile && platformLink}
             <Select showSearch={{filterOption:(input,option)=>!!option?.search?.includes(input.trim().toLowerCase())}}
               title={t('按空间名称、说明、个人姓名或账号搜索')} aria-label={t('切换空间')} value={orgID||undefined} style={{width:160}}
               options={[{value:'/new',search:'',label:<Space><PlusOutlined/>{t('新增空间')}</Space>}, ...organizations.map(o=>{
@@ -180,32 +210,19 @@ function Workspace({route,platformPage}:{route:Route & {page:Page};platformPage?
             {org&&<Select aria-label={t('切换数据库')} placeholder={t('选择数据库')} value={current?.id} style={{width:190}}
               options={[{value:'/new',label:<Space><PlusOutlined/>{t('新增数据库')}</Space>}, ...items.map(d=>({value:d.id,label:<Space size={6}><DatabaseIcon driver={d.driver}/>{d.name}</Space>}))]}
               onChange={id=>id==='/new'?openAddDatabase():switchDB(id)}/>}
-            {current&&activePage!=='overview'&&activePage!=='database'&&activePage!=='space-settings'&&<DatabaseDocumentation key={current.id} db={current}/>}
+            {!mobile && databaseHelp}
           </Space>
           {org && <XiaojunButton buttonRef={chatButton} key={org.id} org={org}/>}
         </Layout.Header>
         <Layout className="workspace-layout" style={{background:'transparent'}}>
-        <Layout.Sider className="workspace-sidebar" theme={dark?'dark':'light'} width={184} breakpoint="lg" collapsedWidth={56} onCollapse={setSidebarCollapsed}>
-         <div className="workspace-navigation">
-         <div className="workspace-label">{current?.name||org&&t(org.name)}</div>
-         <Menu mode="inline" theme={dark?'dark':'light'} selectedKeys={current || activePage ? [selectedPage] : []} onClick={({key})=>navigate(key as Page,undefined,{organization:orgID})} items={navigationItems}/>
-         </div>
-         <div className="workspace-footer">
-          <UserGuide compact={sidebarCollapsed}/>
-          <Dropdown trigger={['click']} placement="topLeft" menu={{items:[
-           {key:'settings', icon:<SettingOutlined/>, label:t('系统设置'), onClick:()=>setSettingsOpen(true)},
-           {key:'logout', icon:<LogoutOutlined/>, label:t('退出'), onClick:logout},
-          ]}}>
-           <Button type="text" className="workspace-account" aria-label={user.name||user.username} title={user.name||user.username} icon={<UserOutlined/>}>
-            {!sidebarCollapsed && <><span className="account-name">{user.name||user.username}</span><MoreOutlined/></>}
-           </Button>
-          </Dropdown>
-         </div>
-        </Layout.Sider>
+        {mobile ? <Drawer title={t('工作区导航')} placement="left" size="min(320px, 90vw)" open={navOpen}
+          onClose={()=>setNavOpen(false)} styles={{body:{display:'flex',flexDirection:'column',padding:0}}}>
+          {navigation}
+        </Drawer> : <Layout.Sider className="workspace-sidebar" theme={dark?'dark':'light'} width={184} breakpoint="lg" collapsedWidth={56} onCollapse={setSidebarCollapsed}>{navigation}</Layout.Sider>}
         <Layout.Content className={`app-content${['tables', 'actions', 'knowledge', 'views', 'sources'].includes(activePage || '') ? ' configuration-content' : ''}`} key={activePage==='overview'?'overview:'+orgID:activePage==='space-settings'?'space-settings':activePage==='audit'?'audit':dbID}>
  <AuditAccess.Provider value={!!current && can('audit.read')}>
  {current?.workbook && can('query') && ['bi-read','bi-edit','sql-workbench'].includes(activePage || '') && <WorkbookFreshness key={current.id} database={current.id} canInspect={can('raw_query')}/>}
- {activePage==='overview'&&loaded&&<Suspense fallback={<Spin/>}><WorkspaceOverview openChat={org ? ()=>chatButton.current?.click() : undefined} key={orgID} spaceID={orgID} space={org ? t(org.name) : ''} assets={items} userID={user.id} admin={user.system_admin} refresh={refresh}/></Suspense>}
+ {activePage==='overview'&&loaded&&<Suspense fallback={<Spin/>}><WorkspaceOverview mobile={mobile} openChat={org ? ()=>chatButton.current?.click() : undefined} key={orgID} spaceID={orgID} space={org ? t(org.name) : ''} assets={items} userID={user.id} admin={user.system_admin} refresh={refresh}/></Suspense>}
  {activePage==='space-settings'&&org&&<SpaceSettings key={org.id} org={org} initialSource={route.selection==='permissions'?current?.id:undefined} permissionsTab={route.selection==='permissions'} onSectionChange={permissions=>navigate('space-settings',permissions?'permissions':undefined,{organization:org.id,database:dbID})} reload={loadOrganization}/>}
  {activePage==='database'&&<DatabaseSettings key={current?.id} db={current} onPermissions={org&&(org.owner_id===user.id||user.system_admin)?()=>navigate('space-settings','permissions',{organization:org.id,database:current?.id}):undefined} onSaved={()=>void refresh()} onRemoved={id=>{
   setItems(previous=>previous.filter(item=>item.id!==id));
