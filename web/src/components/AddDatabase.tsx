@@ -6,6 +6,7 @@ import { ConnectionFields } from './ConnectionFields';
 import { isMySQLDriver } from './connectionURL';
 import { DatabaseClone } from './DatabaseClone';
 import { ImportSchemaEditor } from './ImportSchemaEditor';
+import { FilePicker } from './FilePicker';
 
 import { useAuth } from "../Auth";
 import type { Organization } from "./Organizations";
@@ -100,7 +101,7 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
     <Form.Item name="sourceMode" label={<span className="configuration-label-text">{t('创建方式')}</span>}><Select options={[{ value: 'connection', label: t('配置数据库连接') }, { value: 'upload', label: t('上传文件') }]} /></Form.Item>
     {upload ? <Form.Item name="file" label={<span className="configuration-label-text">{t('数据文件')}</span>} preserve={false}
      extra={t('XLSX、CSV、TSV 可混合多选。')+t('支持 XLSX、CSV、TSV、JSON、JSONL、NDJSON、JSON-LD 和 SQLite，最大 20 MiB。CSV、TSV 可生成可编辑工作簿；XLSX 按可见工作表导入。')}
-     getValueProps={() => ({})} getValueFromEvent={event => Array.from(event.target.files || [])}
+     getValueProps={(value?: File[]) => ({ names: (value || []).map(file => file.name) })}
      rules={[{ required: true, message: t('请选择文件') }, { validator: async (_, files: File[] = []) => {
       if (files.length>1) {
        if (files.some(file=>!isWorkbookFile(file.name))) throw new Error(t('多选仅支持 XLSX、CSV、TSV'));
@@ -110,7 +111,7 @@ export function AddDatabase({ organization, sources, onClose, onAdded }: { organ
        if (!uploadFormat(file.name)) throw new Error(t('请选择支持的数据文件'));
        if (file.size > 20 * 1024 * 1024) throw new Error(t('文件不能超过 20 MiB'));
       }
-     } }]}><input multiple type="file" accept={uploadFileTypes} disabled={pending} /></Form.Item> : <ConnectionFields managedSQLite={!user.system_admin} form={form} preserveFields />}
+     } }]}><FilePicker label={t('选择数据文件')} names={[]} multiple accept={uploadFileTypes} disabled={pending} /></Form.Item> : <ConnectionFields managedSQLite={!user.system_admin} form={form} preserveFields />}
    </Form>
    {upload && preview && <ImportSchemaEditor books={preview} disabled={pending} onChange={books => {setPreview(books);setRequest(newRequest());setError(undefined);}} />}
    {upload && files?.length === 1 && uploadFormat(files[0].name) === 'sqlite' && <Alert type="info" title={t('SQLite 文件保留已有表结构，不参与导入命名和类型转换。')} />}

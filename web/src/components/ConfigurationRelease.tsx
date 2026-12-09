@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Button, Checkbox, Modal, Space, Table, Tabs, Typography, message } from 'antd';
 import { platformRequest, type Database } from '../api';
 import { useI18n } from '../ui/preferences';
+import { FilePicker } from './FilePicker';
 
 const scopes = { query: '表、字段及查询权限', actions: 'Actions 与公共库', views: '视图配置', knowledge: '知识条目' };
 const statuses = { added: '新增', modified: '修改', unchanged: '无变化', target_only: '仅目标环境存在' };
@@ -41,7 +42,9 @@ export function ConfigurationRelease({ db, onSaved }: { db: Database; onSaved: (
  const loadFile = (file: File) => run(async () => {
   setPreview(undefined); setPackage(undefined); setFileName(file.name);
   if (file.size > 16 * 1024 * 1024) throw Error(t('配置包超过 16 MiB'));
-  const data: ConfigPackage = JSON.parse(await file.text());
+  const contents = await file.text();
+  let data: ConfigPackage;
+  try { data = JSON.parse(contents); } catch { throw Error(t('文件不是有效的 JSON 配置包')); }
   if (data?.version !== 1 || typeof data.source !== 'string' || !Number.isSafeInteger(data.revision)) throw Error(t('配置包格式或版本无效'));
   setPackage(data); await inspect(data);
  });
@@ -72,8 +75,8 @@ export function ConfigurationRelease({ db, onSaved }: { db: Database; onSaved: (
     </Space> },
     { key: 'publish', label: t('导入并发布'), children: <Space orientation="vertical" style={{ width: '100%' }}>
      <Typography.Text>{t('选择开发环境导出的 JSON 配置包。仅目标环境存在的配置会保留。')}</Typography.Text>
-     <input aria-label={t('选择配置包')} type="file" accept=".json" disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void loadFile(f); }} />
-     {pkg && <Typography.Text>{fileName} · {t('来源库')} {pkg.source} (r{pkg.revision}) → {db.name} ({db.id})</Typography.Text>}
+     <FilePicker label={t('选择配置包')} accept=".json" disabled={busy} names={fileName ? [fileName] : []} onChange={([file]) => void loadFile(file)} />
+     {pkg && <Typography.Text>{t('来源库')} {pkg.source} (r{pkg.revision}) → {db.name} ({db.id})</Typography.Text>}
      {preview && <>
       <Table<Change> size="small" rowKey={r => JSON.stringify([r.kind, r.id])} dataSource={preview.changes} pagination={{ pageSize: 8 }} expandable={{
        rowExpandable: r => r.status === 'added' || r.status === 'modified',
@@ -82,7 +85,7 @@ export function ConfigurationRelease({ db, onSaved }: { db: Database; onSaved: (
        { title: t('变更'), dataIndex: 'status', render: (s: keyof typeof statuses) => t(statuses[s]), filters: Object.entries(statuses).map(([value,label])=>({value,text:t(label)})), onFilter: (v,r)=>r.status===v }]} />
       {!!preview.issues.length && <Alert type="error" showIcon title={t('无法发布')} description={<ul>{preview.issues.map((v,i) => <li key={i}>{v}</li>)}</ul>} />}
      </>}
-     <Space>
+     <Space wrap>
       <Button disabled={!pkg || busy} onClick={() => pkg && void run(async () => { setPreview(undefined); await inspect(pkg); })}>{t('重新预览')}</Button>
       <Button type="primary" loading={busy} disabled={!changed || !!preview?.issues.length} onClick={() => void publish()}>{t('确认发布到当前数据源')}</Button>
      </Space>

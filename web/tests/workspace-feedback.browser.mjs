@@ -45,6 +45,31 @@ async function openWorkspace(t,hash,options={}) {
   return page;
 }
 
+test('release package picker follows the interface language and accepts a corrected file with the same name',async t=>{
+  const page=await openWorkspace(t,'database-configuration?organization=space&database=src-01',{locale:'en-US'});
+  await page.route('**/api/management/release',route=>route.fulfill({json:{changes:[],issues:[],applied:false}}));
+  for (const en of [false,true]) {
+    if (en) {
+      await page.evaluate(()=>localStorage.setItem('datascope-language','en'));
+      await page.reload();
+    }
+    await page.getByRole('button',{name:en?'Configuration release':'配置发布',exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    await dialog.getByRole('tab',{name:en?'Import and publish':'导入并发布'}).click();
+    const button=dialog.getByRole('button',{name:en?'Choose package':'选择配置包'});
+    await dialog.getByRole('status').getByText(en?'No file selected':'尚未选择文件').waitFor();
+    for (const contents of ['{','{"version":1,"source":"dev","revision":1}']) {
+      const chooser=page.waitForEvent('filechooser');
+      await button.focus();
+      await button.press('Enter');
+      await (await chooser).setFiles({name:'release.json',mimeType:'application/json',buffer:Buffer.from(contents)});
+      await dialog.getByRole('status').getByText('release.json').waitFor();
+      if(contents==='{') await dialog.getByText(en?'This file is not a valid JSON package.':'文件不是有效的 JSON 配置包').waitFor();
+      else await dialog.getByText(/dev \(r1\)/).waitFor();
+    }
+  }
+});
+
 test('return to the same workspace asset, filter and page',async t=>{
   const page=await openWorkspace(t,'workspace?organization=space&database=src-01');
   const search=page.getByRole('textbox',{name:'搜索资产名称'});

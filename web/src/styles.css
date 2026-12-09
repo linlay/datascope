@@ -855,3 +855,6 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
   .app-header > .workspace-selectors.ant-space { flex-wrap: nowrap; overflow-x: auto; }
   .workspace-selectors > .ant-space-item { flex: none; }
 }
+
+.file-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.file-picker > .ant-typography { min-width: 0; overflow-wrap: anywhere; }
