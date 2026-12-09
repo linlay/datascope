@@ -57,8 +57,8 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
   }
 
   return <>
-    <Button ref={buttonRef} className="xiaojun-launch" type="primary" icon={<RobotOutlined/>} loading={!!status} onClick={() => void launch()}>{t(status || '去小君AI问')}{!status && <ArrowRightOutlined/>}</Button>
-    <Modal open={!!error} title={t('去小君AI问')} footer={null} onCancel={()=>setError('')}><p role="alert">{error}</p></Modal>
+    <Button ref={buttonRef} className="xiaojun-launch" type="primary" icon={<RobotOutlined/>} loading={!!status} onClick={() => void launch()}>{t(status || '问小君')}{!status && <ArrowRightOutlined/>}</Button>
+    <Modal open={!!error} title={t('问小君')} footer={null} onCancel={()=>setError('')}><p role="alert">{error}</p></Modal>
     <Modal open={!!prompt} title={t('授权空间连接器')} onCancel={() => prompt?.cancel()}
       okText={t('提交')} onOk={() => form.submit()} footer={prompt?.action.type === 'open_url' ? null : undefined}>
       {prompt?.action.type === 'open_url'

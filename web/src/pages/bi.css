@@ -1,6 +1,6 @@
 .bi {
-  --bi-accent: #4f46e5;
-  --bi-series-1: #6366f1;
+  --bi-accent: #0958d9;
+  --bi-series-1: #1677ff;
   --bi-series-2: #10b981;
   --bi-series-3: #38bdf8;
   --bi-series-4: #f59e0b;
@@ -8,11 +8,11 @@
   --bi-series-6: #e95786;
   --bi-series-7: #8b5cf6;
   --bi-series-8: #087e89;
-  --bi-bg: #f7f8fa;
+  --bi-bg: #fff;
   --bi-surface: #fff;
-  --bi-ink: #101828;
-  --bi-muted: #52617a;
-  --bi-border: #dde3ee;
+  --bi-ink: #262626;
+  --bi-muted: #595959;
+  --bi-border: #d9d9d9;
   padding: 18px;
   container: bi / inline-size;
   max-width: 1450px;

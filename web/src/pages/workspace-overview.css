@@ -1,4 +1,4 @@
-.ws-overview{--ws-banner:#eaf1fa;--ws-ink:#17365b;--ws-secondary:#475d75;--ws-panel:#fff;--ws-rule:#cbd8e8;--ws-link:#1d4ed8;--ws-ground:#f5f7fa}
+.ws-overview{--ws-banner:var(--primary-soft);--ws-ink:var(--ink);--ws-secondary:var(--muted);--ws-panel:#fff;--ws-rule:var(--border);--ws-link:var(--primary);--ws-ground:var(--bg-base)}
 [data-theme="dark"] .ws-overview{--ws-banner:#21354c;--ws-ink:#e0edff;--ws-secondary:#b2c5db;--ws-panel:#1d2836;--ws-rule:#415570;--ws-link:#93baff;--ws-ground:#16202c}
 .app-content:has(.ws-overview){background:var(--bg-base)}
 .ws-overview .ws-banner .ant-btn{color:var(--ws-link);background:var(--ws-panel);border:1px solid var(--ws-rule)}

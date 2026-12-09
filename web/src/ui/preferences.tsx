@@ -12,7 +12,7 @@ const PreferencesContext=createContext<Preferences|null>(null);
 export function usePreferences(){const value=useContext(PreferencesContext);if(!value)throw new Error('PreferencesProvider is required');return value}
 export function useI18n(){return usePreferences().t}
 function readLanguage():Language{return localStorage.getItem('datascope-language')==='en'?'en':'zh-CN'}
-function readAppearance():Appearance{const value=localStorage.getItem('datascope-theme');return value==='light'||value==='dark'?value:'system'}
+function readAppearance():Appearance{const value=localStorage.getItem('datascope-theme');return value==='system'||value==='dark'?value:'light'}
 export function PreferencesProvider({children}:{children:ReactNode}){
  const [language,updateLanguage]=useState<Language>(readLanguage);
  const [appearance,updateAppearance]=useState<Appearance>(readAppearance);
@@ -33,8 +33,8 @@ export function PreferencesProvider({children}:{children:ReactNode}){
 
 // Keep glass in the navigation chrome; data surfaces must stay readable over it.
 function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
- const primary=dark?'#499cff':'#007aff';
- const glass=dark?'rgba(35,41,47,.62)':'rgba(255,255,255,.62)';
+ const primary=dark?'#499cff':'#0958d9';
+ const glass=dark?'rgba(35,41,47,.62)':'#ffffff';
  const surface=dark?'#20272e':'#ffffff';
  const fieldBorders = {
   colorBorder:'var(--color-border-soft)',
@@ -54,8 +54,13 @@ function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", sans-serif',
    fontSize:13, controlHeight:touch?44:32, controlHeightSM:touch?44:32,
    borderRadius:6, borderRadiusSM:6, borderRadiusLG:12,
-   colorPrimary:primary, colorBgContainer:surface, colorBgElevated:surface, colorBgLayout:'transparent',
-   colorBorderSecondary:dark?'#38424c':'#e0e5ea',
+   colorPrimary:primary, colorBgContainer:surface, colorBgElevated:surface, colorBgLayout:dark?'transparent':surface,
+   colorBorderSecondary:dark?'#38424c':'#d9d9d9',
+   ...(!dark && {
+    colorText:'#262626', colorTextSecondary:'#595959', colorTextTertiary:'#595959', colorBorder:'#d9d9d9',
+    colorPrimaryHover:'#003eb3', colorPrimaryActive:'#003eb3', colorPrimaryBg:'#e6f4ff',
+    colorLink:primary, colorLinkHover:'#003eb3', colorInfo:'#1677ff', colorWarning:'#fadb14', colorWarningBg:'#fffbe6',
+   }),
   },
   components: {
    Layout:{headerBg:glass,headerHeight:52,siderBg:glass},
@@ -71,9 +76,9 @@ function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
    Form:{itemMarginBottom:12,verticalLabelPadding:'0 0 4px'},
    Card:{headerHeight:44,headerHeightSM:40,paddingLG:16,headerFontSize:15,headerFontSizeSM:15},
    Modal:{padding:16,paddingContentHorizontalLG:16},
-   Table:{colorBgContainer:surface,headerBg:dark?'#29323c':'#f3f6f9',
-    rowHoverBg:dark?'#2c3946':'#edf4fb',bodySortBg:'transparent',
-    headerSortActiveBg:dark?'#284252':'#deedf7',headerSortHoverBg:dark?'#324e60':'#d2e5f2',cellFontSize:13,cellFontSizeSM:13,
+   Table:{colorBgContainer:surface,headerBg:dark?'#29323c':'#fafafa',
+    rowHoverBg:dark?'#2c3946':'#fafafa',bodySortBg:'transparent',
+    headerSortActiveBg:dark?'#284252':'#e6f4ff',headerSortHoverBg:dark?'#324e60':'#e6f4ff',cellFontSize:13,cellFontSizeSM:13,
     cellPaddingBlock:touch?8:4,cellPaddingInline:10,cellPaddingBlockSM:touch?8:4,cellPaddingInlineSM:10},
   },
  };

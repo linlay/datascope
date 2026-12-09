@@ -6,15 +6,15 @@
   color-scheme: light;
   /* Ant Design light tokens, with offline fallbacks. */
   --surface: var(--ant-color-bg-container, #fff);
-  --layout: var(--ant-color-bg-layout, #f5f5f5);
+  --layout: var(--ant-color-bg-layout, #fff);
   --fill: var(--ant-color-fill-quaternary, rgb(0 0 0 / 2%));
-  --ink: var(--ant-color-text, rgb(0 0 0 / 88%));
-  --secondary: var(--ant-color-text-secondary, rgb(0 0 0 / 65%));
+  --ink: var(--ant-color-text, #262626);
+  --secondary: var(--ant-color-text-secondary, #595959);
   --muted: var(--ant-color-text-tertiary, rgb(0 0 0 / 45%));
   --line: var(--ant-color-border, #d9d9d9);
   --divider: var(--ant-color-border-secondary, #f0f0f0);
-  --primary: var(--ant-color-primary, #1677ff);
-  --primary-hover: var(--ant-color-primary-hover, #4096ff);
+  --primary: var(--ant-color-primary, #0958d9);
+  --primary-hover: var(--ant-color-primary-hover, #003eb3);
   --primary-active: var(--ant-color-primary-active, #0958d9);
   --primary-border: var(--ant-color-primary-border, #91caff);
   --primary-line: var(--ant-color-primary-border-hover, #69b1ff);
@@ -516,7 +516,7 @@
 </style></head><body><h1 class="sr">从订单文件到小君的回答</h1>
 <div class="command"><div class="chapter-steps" role="group" aria-label="跳至环节"><button type="button" class="iconbutton" id="prevChapter" title="上一环节" aria-label="上一环节">‹</button><button type="button" class="iconbutton" id="nextChapter" title="下一环节" aria-label="下一环节">›</button></div><button class="return-btn" id="toAnswer" hidden>返回回答 ↗</button><button class="iconbutton" id="pause" hidden aria-label="暂停播放">Ⅱ</button><details id="menu"><summary class="iconbutton" title="导览菜单" aria-label="导览菜单"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></summary><div class="command-panel"><div class="menu-tools"><button id="play">▶　自动播放</button><button id="full">⛶　浏览器全屏</button></div><nav aria-label="跳至环节"></nav><div class="credit">DataScope 产品导览 · 操作仅作用于本页订单</div></div></details></div>
 <main class="reel"><div class="desk"><div class="world" aria-hidden="true"><div class="scenery fog"></div><div class="scenery glass"></div><div class="scenery write"></div><div class="scenery knowledge"></div><div class="scenery plot"></div><div class="scenery boardroom"></div><div class="scenery conversation"></div></div>
-<div class="camera"><div class="browser"><div class="shell-paper"></div><div class="app-bar"><span class="mark"><i></i>DataScope</span><span class="crumb">经营分析空间</span><span class="worktab">orders</span><button class="ai" data-go="6"><svg viewBox="0 0 22 22"><rect x="3" y="3" width="16" height="14" rx="4"/><path d="M6 17v2l4-2M7 8h1m6 0h1M8 12h6"/></svg>去小君AI问 ↗</button></div><nav class="app-side" aria-label="工作区功能"></nav><div class="ui"></div></div></div>
+<div class="camera"><div class="browser"><div class="shell-paper"></div><div class="app-bar"><span class="mark"><i></i>DataScope</span><span class="crumb">经营分析空间</span><span class="worktab">orders</span><button class="ai" data-go="6"><svg viewBox="0 0 22 22"><rect x="3" y="3" width="16" height="14" rx="4"/><path d="M6 17v2l4-2M7 8h1m6 0h1M8 12h6"/></svg>问小君 ↗</button></div><nav class="app-side" aria-label="工作区功能"></nav><div class="ui"></div></div></div>
 <div class="nudge"><svg viewBox="0 0 24 24"><path d="M12 3v16m-5-6 5 6 5-6"/></svg>滚动，或拖入文件</div><i class="edge"></i><span class="sr" id="location" aria-live="polite"></span></div></main>
 <script>
 const tourOptions = new URLSearchParams(location.search);
@@ -545,7 +545,7 @@ const tourEnglish = {
   "下一环节": "Next chapter",
   "DataScope 产品导览 · 操作仅作用于本页订单": "DataScope tour · Changes apply to these orders only.",
   "经营分析空间": "Sales analytics",
-  "去小君AI问 ↗": "Ask Xiaojun AI ↗",
+  "问小君 ↗": "Ask Xiaojun ↗",
   "工作区功能": "Workspace tools",
   "滚动，或拖入文件": "Scroll or drag the file",
   "新增数据库": "Add database",
@@ -619,7 +619,7 @@ const tourEnglish = {
   "空间连接器": "Space connector",
   "当前业务身份": "Current identity",
   "本次提问": "This question",
-  "小君AI问": "Xiaojun AI",
+  "问小君": "Ask Xiaojun",
   "当前空间": "Current space",
   "当前空间已连接": "Space connected",
   "你": "You",
@@ -631,7 +631,7 @@ const tourEnglish = {
   "净额": "Net",
   "为什么只有两笔？": "Why only two orders?",
   "查看口径 ↗": "View definition ↗",
-  "向小君提问": "Ask Xiaojun AI",
+  "向小君提问": "Ask Xiaojun",
   "region = 华东": "region = East",
   "全部区域": "All regions",
   "华东 · 2 笔净额": "East · 2 orders",
@@ -897,7 +897,7 @@ for (const section of document.querySelectorAll('body > h1, body > .command, bod
   const icon=(k,size=20)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+glyph[k]+'</svg>';
   function head(iconName,title,detail) {
     const action = iconName === 'chat' && workspaceChat
-      ? '<button type="button" data-workspace-chat>'+tourText('去小君AI问 ↗')+'</button>'
+      ? '<button type="button" data-workspace-chat>'+tourText('问小君 ↗')+'</button>'
       : '<small>'+detail+'</small>';
     return '<div class="p4-head"><span>'+icon(iconName,22)+title+'</span>'+action+'</div>';
   }
@@ -925,7 +925,7 @@ for (const section of document.querySelectorAll('body > h1, body > .command, bod
       '<div class="p5-ports"><div><b>查询</b><code data-bridge="query">query</code><button data-set="tool" aria-label="切换受控查询"></button></div>'+
       '<div><b>知识</b><code>read_knowledge</code></div><div><b>视图</b><span data-bridge="view">订单贡献图</span></div><div><b>动作</b><code>invoke_action</code></div></div>'+
       '<div class="p5-hub">'+icon('plug',27)+'<b>空间连接器</b><small>当前业务身份</small></div><footer><i></i><span>本次提问</span><b class="p5-open-tools"></b></footer></div>',
-    head('chat','小君AI问','当前空间')+
+    head('chat','问小君','当前空间')+
       '<div class="p4-ready"><div class="p4-orbit"><i></i><i></i><span>'+icon('chat',30)+'</span></div><b>当前空间已连接</b><div class="p4-context"><code data-bridge="query">query</code><em>·</em><span></span></div></div>'+
       '<div class="p4-question"><small>你</small><b>我能看到的净销售额是多少？</b></div>'+
       '<div class="p4-answer"><div class="p4-robot">'+icon('chat',21)+'</div><div><small>小君</small><b class="p4-a-total"></b><div class="p5-lookup"><span>read_knowledge</span><i>→</i><span>query</span></div><p class="p4-a-eq"></p><button class="p4-proofbtn" data-set="proof">核对订单明细 ↗</button></div></div>'+
@@ -1253,7 +1253,7 @@ for (const section of document.querySelectorAll('body > h1, body > .command, bod
 </script>
 <script>
 const $=s=>document.querySelector(s),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,ease=x=>x*x*(3-2*x),at=(x,a,b)=>ease(clamp((x-a)/(b-a)));
-const names=['新增数据库','查询配置','动作配置','知识配置','视图配置','MCP 配置','小君AI问'].map(tourText),icons=['<ellipse cx="10" cy="5" rx="6" ry="2.7"/><path d="M4 5v10c0 4 12 4 12 0V5M4 10c0 4 12 4 12 0"/>','<path d="M2 4h16l-6 7v5l-4 2v-7z"/>','<path d="m6 5-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/>','<path d="M3 3h6l1 2 1-2h6v13h-6l-1 2-1-2H3zM10 5v12"/>','<rect x="2" y="3" width="16" height="13" rx="2"/><path d="M2 7h16m-11 0v9"/>','<path d="m7 6 3-3a4 4 0 0 1 5 6l-3 3m1 2-3 3a4 4 0 0 1-5-6l3-3m-1 5 6-6"/>','<rect x="2" y="3" width="16" height="13" rx="4"/><path d="m5 16-1 3 5-3m-3-7h1m5 0h1"/>'];
+const names=['新增数据库','查询配置','动作配置','知识配置','视图配置','MCP 配置','问小君'].map(tourText),icons=['<ellipse cx="10" cy="5" rx="6" ry="2.7"/><path d="M4 5v10c0 4 12 4 12 0V5M4 10c0 4 12 4 12 0"/>','<path d="M2 4h16l-6 7v5l-4 2v-7z"/>','<path d="m6 5-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/>','<path d="M3 3h6l1 2 1-2h6v13h-6l-1 2-1-2H3zM10 5v12"/>','<rect x="2" y="3" width="16" height="13" rx="2"/><path d="M2 7h16m-11 0v9"/>','<path d="m7 6 3-3a4 4 0 0 1 5 6l-3 3m1 2-3 3a4 4 0 0 1-5-6l3-3m-1 5 6-6"/>','<rect x="2" y="3" width="16" height="13" rx="4"/><path d="m5 16-1 3 5-3m-3-7h1m5 0h1"/>'];
 const model={east:true,confirmed:false,queryEnabled:true,asked:false,src:'excel'};
 const desk=$('.desk'),camera=$('.camera'),reduced=matchMedia('(prefers-reduced-motion:reduce)'),mobile=matchMedia('(max-width:700px)'),menu=$('#menu');
 const layers=[],renderers=[],worlds=[...document.querySelectorAll('.scenery')];

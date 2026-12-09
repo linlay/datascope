@@ -11,7 +11,7 @@
 .space-settings-toolbar {
   justify-content: space-between;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--ant-color-border-secondary, #d9dfe5);
+  border-bottom: 1px solid var(--ant-color-border-secondary, #d9d9d9);
 }
 .space-settings-section {
   display: grid;
@@ -38,7 +38,7 @@
 }
 /* Keep empty form controls visible against the space settings panel. */
 .space-settings {
-  --space-field-border: #8290a0;
+  --space-field-border: #d9d9d9;
   --space-field-bg: #fff;
 }
 :root[data-theme='dark'] .space-settings {

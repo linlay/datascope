@@ -1,7 +1,7 @@
 /* Shared materials and type scale for the platform administration shell. */
 .platform-shell.ant-layout {
   --surface: var(--glass-raised);
-  --ink: var(--ant-color-text, #182633);
+  --ink: var(--ant-color-text, #262626);
   --line: var(--border);
   --accent: var(--primary-strong);
   --tint: var(--primary-soft);
