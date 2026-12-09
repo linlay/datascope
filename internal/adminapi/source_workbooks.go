@@ -282,7 +282,7 @@ func changeWorkbooks(ctx context.Context, m *management.Store, source, id string
 	if err := m.DB.QueryRowContext(ctx, lookup, source, id, id).Scan(&path, &org); err != nil {
 		return err
 	}
-	db, err := openWorkbookProjection(ctx, m.Path, path)
+	db, err := catalog.OpenWorkbookProjection(ctx, m.Path, path)
 	if err != nil {
 		return err
 	}
@@ -327,40 +327,8 @@ func changeWorkbooks(ctx context.Context, m *management.Store, source, id string
 			}
 		}
 	}
-	if err = updateWorkbookStorage(ctx, tx, source); err != nil {
+	if err = catalog.UpdateWorkbookStorage(ctx, tx, source); err != nil {
 		return err
 	}
 	return tx.Commit()
-}
-
-func updateWorkbookStorage(ctx context.Context, tx *sql.Tx, source string) error {
-	var size, count int64
-	if err := tx.QueryRowContext(ctx, "PRAGMA projection.page_size").Scan(&size); err != nil {
-		return err
-	}
-	if err := tx.QueryRowContext(ctx, "PRAGMA projection.page_count").Scan(&count); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE main.ORG_REGISTRATION SET BYTES_=?+(SELECT SUM(length(B.CONTENT_)) FROM main.PERSONAL_WORKBOOK B JOIN main.SOURCE_WORKBOOK S ON B.ID_=S.BOOK_ WHERE S.SOURCE_=?) WHERE SOURCE_=?`, size*count, source, source)
-	if err != nil {
-		return err
-	}
-	for _, limit := range []struct {
-		column, key string
-		fallback    int
-	}{{"ORG_", "DATASCOPE_ORG_SOURCE_LIMIT", 100}, {"CREATOR_", "DATASCOPE_USER_SOURCE_LIMIT", 50}} {
-		_, capacity, err := management.RegistrationLimits(limit.key, limit.fallback)
-		if err != nil {
-			return err
-		}
-		var stored int64
-		query := fmt.Sprintf("SELECT COALESCE(SUM(BYTES_),0) FROM main.ORG_REGISTRATION WHERE %[1]s=(SELECT %[1]s FROM main.ORG_REGISTRATION WHERE SOURCE_=?)", limit.column)
-		if err = tx.QueryRowContext(ctx, query, source).Scan(&stored); err != nil {
-			return err
-		}
-		if stored > capacity {
-			return errors.New("登记文件累计容量已达上限")
-		}
-	}
-	return nil
 }

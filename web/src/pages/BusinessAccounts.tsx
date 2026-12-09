@@ -175,6 +175,7 @@ function ServiceGrants({org,sources,service}:{org:Item;sources:Item[];service:Sp
                 options={[
                   { value: 'query', label: t('权限查询') },
                   { value: 'knowledge.read', label: t('读取知识') },
+                  { value: 'workbook.write', label: t('工作簿写入') },
                   { value: 'raw_query', label: t('全量只读查询（绕过行权限）') },
                   { value: 'action', label: t('执行业务操作') },
                 ]}

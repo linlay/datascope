@@ -24,7 +24,7 @@ type BusinessAccount struct {
 	AuthVersion int64 `json:"revision"`
 }
 
-var BusinessPermissions = []string{"query", "knowledge.read", "raw_query", "action"}
+var BusinessPermissions = []string{"query", "knowledge.read", "raw_query", "action", "workbook.write"}
 
 type SpaceAccount struct {
 	Service  bool   `json:"service,omitempty"`

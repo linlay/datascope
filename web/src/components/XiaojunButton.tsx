@@ -18,6 +18,7 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
   const pending = useRef<Prompt>();
   const [prompt, setPrompt] = useState<Prompt>();
   const [status, setStatus] = useState('');
+  const [chatLink, setChatLink] = useState('');
   const [error, setError] = useState('');
   const [form] = Form.useForm();
   useEffect(() => () => {running.current?.abort(); pending.current?.cancel()}, []);
@@ -26,11 +27,20 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
     if (running.current) return;
     const controller = new AbortController();
     running.current = controller;
+    let tab = window.open('about:blank', '_blank');
+    if (tab) {
+      tab.opener = null;
+      tab.document.title = t('问小君');
+      tab.document.body.textContent = t('正在检查连接器');
+    }
+    const closePendingTab = () => { tab?.close(); tab = null; };
+    controller.signal.addEventListener('abort', closePendingTab, {once:true});
     setError('');
     const ask: Ask = action => new Promise<Record<string,string>>((resolve,reject) => {
       if (action.type === 'open_url' && !/^https?:\/\//i.test(action.url || '')) {
         reject(new Error('授权地址无效')); return;
       }
+      closePendingTab();
       const dialog = {action, finish: resolve, cancel: () => reject(new DOMException('取消','AbortError'))};
       pending.current = dialog;
       form.resetFields();
@@ -46,11 +56,19 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
         return {...buildConnectorZip(org, new URL(settings.mcp_endpoint, window.location.origin), settings), memberSpace:settings.auto_authorize_space, refreshMemberAuth:settings.session_auth === 'oauth'};
       };
       const url = await prepareChat(appURL('/api/xiaojun/'), buildPackage, controller.signal, ask, setStatus);
-      if (!controller.signal.aborted) window.location.assign(url);
+      if (controller.signal.aborted) return;
+      if (tab && !tab.closed) {
+        tab.location.replace(url);
+        tab = null;
+      } else {
+        setChatLink(url);
+      }
     } catch (e) {
       if (!controller.signal.aborted && !(e instanceof DOMException && e.name === 'AbortError'))
         setError(t((e as Error).message));
     } finally {
+      controller.signal.removeEventListener('abort', closePendingTab);
+      closePendingTab();
       running.current = undefined;
       if (!controller.signal.aborted) {setStatus(''); setPrompt(undefined)}
     }
@@ -58,6 +76,10 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
 
   return <>
     <Button ref={buttonRef} className="xiaojun-launch" type="primary" icon={<RobotOutlined/>} loading={!!status} onClick={() => void launch()}>{t(status || '问小君')}{!status && <ArrowRightOutlined/>}</Button>
+    <Modal open={!!chatLink} title={t('问小君')} footer={null} onCancel={() => setChatLink('')}>
+      <Button type="primary" href={chatLink} target="_blank" rel="noopener noreferrer"
+        onClick={() => setChatLink('')}>{t('打开聊天页面')}</Button>
+    </Modal>
     <Modal open={!!error} title={t('问小君')} footer={null} onCancel={()=>setError('')}><p role="alert">{error}</p></Modal>
     <Modal open={!!prompt} title={t('授权空间连接器')} onCancel={() => prompt?.cancel()}
       okText={t('提交')} onOk={() => form.submit()} footer={prompt?.action.type === 'open_url' ? null : undefined}>

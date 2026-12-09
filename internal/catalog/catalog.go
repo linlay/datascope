@@ -34,7 +34,7 @@ import (
 )
 
 var DefaultTools = []string{"list_tables", "describe_table", "query"}
-var Tools = []string{"list_tables", "describe_table", "query", "raw_query", "customer_scope", "search_knowledge", "read_knowledge", "list_actions", "describe_action", "invoke_action"}
+var Tools = []string{"read_workbook_range", "update_workbook_cells", "list_tables", "describe_table", "query", "raw_query", "customer_scope", "search_knowledge", "read_knowledge", "list_actions", "describe_action", "invoke_action"}
 var validID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 
 type SQLExample struct {

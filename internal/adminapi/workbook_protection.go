@@ -4,11 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
-	"path"
 	"slices"
 	"strconv"
-	"strings"
 
+	"datascope-server/internal/catalog"
 	"github.com/beevik/etree"
 	"github.com/xuri/excelize/v2"
 )
@@ -49,7 +48,7 @@ func editorWorkbook(data []byte, password string, linked ...string) ([]byte, err
 		case err == nil, errors.Is(err, excelize.ErrUnprotectSheet):
 			if visible {
 				var width int
-				headers[name], width, err = workbookHeader(book, name)
+				headers[name], width, err = catalog.WorkbookHeader(book, name)
 				if err == nil && width > 0 && width < excelize.MaxColumns && headers[name] < excelize.TotalRows {
 					err = guardOutsideHeader(book, name, headers[name], width)
 				}
@@ -82,26 +81,6 @@ func editorWorkbook(data []byte, password string, linked ...string) ([]byte, err
 	return applyWorkbookRowStyles(buffer.Bytes(), headers)
 }
 
-func workbookHeader(book *excelize.File, name string) (int, int, error) {
-	rows, err := book.Rows(name)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer rows.Close()
-	for line := 1; rows.Next(); line++ {
-		cells, err := rows.Columns()
-		if err != nil {
-			return 0, 0, err
-		}
-		for _, cell := range cells {
-			if strings.TrimSpace(cell) != "" {
-				return line, len(cells), nil
-			}
-		}
-	}
-	return 0, 0, rows.Error()
-}
-
 // Validation keeps the cells unlocked for whole-row deletion.
 func guardOutsideHeader(book *excelize.File, name string, row, width int) error {
 	first, err := excelize.CoordinatesToCellName(width+1, row+1)
@@ -129,68 +108,23 @@ func guardOutsideHeader(book *excelize.File, name string, row, width int) error 
 	return book.AddDataValidation(name, rule)
 }
 
-func workbookXML(file *zip.File) (*etree.Document, error) {
-	if file == nil {
-		return nil, errors.New("missing workbook part")
-	}
-	r, err := file.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	doc := etree.NewDocument()
-	if _, err = doc.ReadFrom(r); err != nil {
-		return nil, err
-	}
-	if doc.Root() == nil {
-		return nil, errors.New("empty workbook part")
-	}
-	return doc, nil
-}
-
 func applyWorkbookRowStyles(data []byte, headers map[string]int) ([]byte, error) {
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
 	}
-	files := make(map[string]*zip.File)
-	for _, f := range archive.File {
-		files[f.Name] = f
-	}
-	manifest, err := workbookXML(files["xl/workbook.xml"])
+	parts, styles, err := catalog.WorkbookParts(archive)
 	if err != nil {
 		return nil, err
 	}
-	rels, err := workbookXML(files["xl/_rels/workbook.xml.rels"])
-	if err != nil {
-		return nil, err
-	}
-	targets := make(map[string]string)
-	styles := ""
-	for _, rel := range rels.Root().ChildElements() {
-		target := rel.SelectAttrValue("Target", "")
-		if path.IsAbs(target) {
-			target = strings.TrimPrefix(target, "/")
-		} else {
-			target = path.Join("xl", target)
-		}
-		targets[rel.SelectAttrValue("Id", "")] = target
-		if strings.HasSuffix(rel.SelectAttrValue("Type", ""), "/styles") {
-			styles = target
-		}
-	}
-	sheets := make(map[string]int)
-	for _, sheet := range manifest.Root().FindElements("./sheets/sheet") {
-		target := targets[sheet.SelectAttrValue("r:id", "")]
-		if files[target] == nil {
-			return nil, errors.New("missing worksheet")
-		}
-		if header, protected := headers[sheet.SelectAttrValue("name", "")]; protected {
-			sheets[target] = header
+	sheets := map[string]int{}
+	for name, header := range headers {
+		if part := parts[name]; part != nil {
+			sheets[part.Name] = header
 		}
 	}
 	// Reuse equivalent styles on reopen; preserve number formats and appearance.
-	styleDoc, err := workbookXML(files[styles])
+	styleDoc, err := catalog.WorkbookXML(styles)
 	if err != nil {
 		return nil, err
 	}
@@ -253,17 +187,17 @@ func applyWorkbookRowStyles(data []byte, headers map[string]int) ([]byte, error)
 	out := zip.NewWriter(&result)
 	for _, f := range archive.File {
 		header, sheet := sheets[f.Name]
-		if !sheet && f.Name != styles {
+		if !sheet && f.Name != styles.Name {
 			if err := out.Copy(f); err != nil {
 				return nil, err
 			}
 			continue
 		}
 		// Styles are written after all worksheets have contributed their variants.
-		if f.Name == styles {
+		if f.Name == styles.Name {
 			continue
 		}
-		doc, err := workbookXML(f)
+		doc, err := catalog.WorkbookXML(f)
 		if err != nil {
 			return nil, err
 		}
@@ -396,7 +330,7 @@ func applyWorkbookRowStyles(data []byte, headers map[string]int) ([]byte, error)
 		}
 	}
 	xfs.CreateAttr("count", strconv.Itoa(len(xfs.ChildElements())))
-	dest, err := out.CreateHeader(&files[styles].FileHeader)
+	dest, err := out.CreateHeader(&styles.FileHeader)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,10 @@
 // Interface copy only. Database content, SQL and user-authored text remain unchanged.
 export const english: Record<string,string> = {
+ "工作簿写入": "Write workbooks",
+ "读取 Excel 区域": "Read Excel range",
+ "批量修改 Excel 单元格": "Update Excel cells",
+ "读取关联工作表的单元格和工作簿版本，需要全量查询权限。": "Read linked worksheet cells and their workbook revision. Requires full query access.",
+ "需要全量查询及工作簿写入权限，保存后同步数据库。": "Requires full query access and workbook write permission. Saves and synchronizes the database.",
  "第 {position} 位": "Position {position}",
  "拖到目标字段": "Drop on the target field",
  "查询中…": "Querying…",
@@ -1169,6 +1174,7 @@ export const english: Record<string,string> = {
   "正在安装或更新连接器": "Installing or updating connector",
   "正在授权连接器": "Authorizing connector",
   "授权空间连接器": "Authorize space connector",
+  "打开聊天页面": "Open chat page",
   "打开授权页面": "Open authorization page",
   "小君 AI 拒绝了企业 JWT。请重新登录 DataScope；若仍失败，请管理员核对 ID Token 的公钥、用户字段和受众。": "Xiaojun AI rejected the enterprise JWT. Sign in to DataScope again. If this persists, ask your administrator to check the ID token signing keys, user claim and audience.",
   "小君 AI": "Xiaojun AI",

@@ -194,8 +194,8 @@ func sourceMiddleware(c *catalog.Catalog, id string) mcp.Middleware {
 				if !enabled(call.Params.Name) {
 					return nil, fmt.Errorf("该数据库未开启接口 %s", call.Params.Name)
 				}
-				// Knowledge reads use configuration only, independently of SQL access.
-				if call.Params.Name == "search_knowledge" || call.Params.Name == "read_knowledge" {
+				// Knowledge and workbook tools operate without a query service.
+				if workbookTool(call.Params.Name) || call.Params.Name == "search_knowledge" || call.Params.Name == "read_knowledge" {
 					return next(ctx, method, req)
 				}
 				meta := audit.From(ctx)

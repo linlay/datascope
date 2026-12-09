@@ -7,6 +7,8 @@ import { databases, managementCall, type Database } from '../api';
 
 const { Text } = Typography;
 const toolOptions = [
+ { name: 'read_workbook_range', label: '读取 Excel 区域', help: '读取关联工作表的单元格和工作簿版本，需要全量查询权限。' },
+ { name: 'update_workbook_cells', label: '批量修改 Excel 单元格', help: '需要全量查询及工作簿写入权限，保存后同步数据库。' },
  {name:"list_actions",label:"动作列表",help:"列出可用 Action 的名称与说明，需要业务账号 action 能力。"},
  {name:"describe_action",label:"查看业务操作",help:"按名称读取单个 Action 的参数格式，需要业务账号 action 能力。"},
  {name:"invoke_action",label:"执行业务操作",help:"在独立事务中执行业务 Action，由动作总开关统一启停；需要业务账号 action 能力，人工确认在独立确认页完成。"},
@@ -80,7 +82,7 @@ export function McpManagement({ id, onSaved }: { id: string; onSaved: () => void
           <section className="mcp-capability-section" aria-label={t("Tools · 工具")} >
             <Text strong>{t("Tools · 工具")}</Text>
             <Checkbox.Group disabled={!db.permissions?.includes('mcp.write') || saving || capabilityBusy} value={tools} onChange={(values) => setTools(values as string[])} className="mcp-tool-options">
-              {toolOptions.filter(tool=>!actionTools.includes(tool.name)).map((tool) => (
+              {toolOptions.filter(tool=>!actionTools.includes(tool.name) && (db.workbook || !['read_workbook_range','update_workbook_cells'].includes(tool.name))).map((tool) => (
                 <div className="mcp-tool-option" key={tool.name}>
                   <Checkbox value={tool.name} disabled={!db.permissions?.includes('mcp.write') || saving || capabilityBusy}><span className="mono">{tool.name}</span> · {t(tool.label)}</Checkbox>
                   {tool.admin && <Tag color="orange">{t("管理员")}</Tag>}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"testing"
 
+	"datascope-server/internal/catalog"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -61,7 +62,7 @@ func TestEditorWorkbookProtection(t *testing.T) {
 			if part.Name != "xl/worksheets/sheet1.xml" {
 				continue
 			}
-			doc, err := workbookXML(part)
+			doc, err := catalog.WorkbookXML(part)
 			check(err)
 			cols := doc.Root().FindElements("./cols/col")
 			if len(cols) != 3 {
@@ -227,7 +228,7 @@ func TestEditorWorkbookPreservesFormatsAndBoundsStyleCount(t *testing.T) {
 			if part.Name != "xl/styles.xml" {
 				continue
 			}
-			doc, err := workbookXML(part)
+			doc, err := catalog.WorkbookXML(part)
 			if err != nil {
 				t.Fatal(err)
 			}

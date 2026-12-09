@@ -226,6 +226,9 @@ func GrantCapabilities(grant Grant) []string {
 			permissions = append(permissions, perm)
 		}
 	}
+	if slices.Contains(grant.Permissions, "config.write") && slices.Contains(grant.Permissions, "raw_query") {
+		permissions = append(permissions, "workbook.write")
+	}
 	if slices.Contains(grant.Permissions, "action.execute") {
 		permissions = append(permissions, "action")
 	}

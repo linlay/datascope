@@ -41,7 +41,9 @@ func spaceToolAllowed(a management.BusinessAccount, d *catalog.Database, tool st
 			return false
 		}
 		permission = "action"
-	case "raw_query", "customer_scope":
+	case "update_workbook_cells":
+		return slices.Contains(d.Tools, tool) && slices.Contains(a.Permissions, "raw_query") && slices.Contains(a.Permissions, "workbook.write")
+	case "raw_query", "customer_scope", "read_workbook_range":
 		permission = "raw_query"
 	}
 	return slices.Contains(d.Tools, tool) && slices.Contains(a.Permissions, permission)

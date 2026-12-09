@@ -50,7 +50,7 @@ func businessMiddleware(server *mcp.Server, h handlers) {
 			if tool == "list_actions" || tool == "describe_action" || tool == "invoke_action" {
 				permission = "action"
 			}
-			if tool == "raw_query" || tool == "customer_scope" {
+			if workbookTool(tool) || tool == "raw_query" || tool == "customer_scope" {
 				permission = "raw_query"
 			}
 			if method == "tools/call" || method != "tools/list" && method != "initialize" && method != "notifications/initialized" && method != "ping" {
@@ -66,7 +66,11 @@ func businessMiddleware(server *mcp.Server, h handlers) {
 				list := res.(*mcp.ListToolsResult)
 				allowed := []*mcp.Tool{}
 				for _, t := range list.Tools {
-					if t.Name == "list_actions" || t.Name == "describe_action" || t.Name == "invoke_action" {
+					if workbookTool(t.Name) {
+						if !spaceToolAllowed(a, d, t.Name) {
+							continue
+						}
+					} else if t.Name == "list_actions" || t.Name == "describe_action" || t.Name == "invoke_action" {
 						if !d.WriteEnabled || !slices.Contains(a.Permissions, "action") {
 							continue
 						}

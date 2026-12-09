@@ -107,6 +107,10 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if strings.HasPrefix(id, "source-") && !o.markEditor(ctx, id, generation) {
+			reply(409)
+			return
+		}
 		w.Header().Set("Content-Type", sheetMime)
 		w.Write(data)
 		return
@@ -122,6 +126,10 @@ func (o *workbookOffice) service(w http.ResponseWriter, r *http.Request) {
 	}
 	switch cb.Status {
 	case 1:
+		if strings.HasPrefix(id, "source-") && !o.markEditor(ctx, id, generation) {
+			reply(409)
+			return
+		}
 		reply(200)
 	case 4:
 		// No changes remain in the editor. The next open must get a fresh cache key.
@@ -218,7 +226,7 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 		if err != nil {
 			return err
 		}
-		db, err = openWorkbookProjection(ctx, o.store.Path, path)
+		db, err = catalog.OpenWorkbookProjection(ctx, o.store.Path, path)
 		if err != nil {
 			return err
 		}
@@ -288,23 +296,22 @@ func (o *workbookOffice) save(ctx context.Context, id string, generation int64, 
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE main.PERSONAL_WORKBOOK SET CONTENT_=?,REVISION_=REVISION_+1,GENERATION_=?,UPDATED_=? WHERE ID_=?", data, next, time.Now().UTC().Format(time.RFC3339Nano), id)
+	err = catalog.SaveWorkbookContent(ctx, tx, id, data, next)
 	if err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func openWorkbookProjection(ctx context.Context, storePath, path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: storePath, RawQuery: "mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"}).String())
+// Final callbacks retire the generation. An abandoned lease expires after
+// the signed editor callback's maximum lifetime.
+func (o *workbookOffice) markEditor(ctx context.Context, id string, generation int64) bool {
+	res, err := o.store.DB.ExecContext(ctx, `INSERT INTO WORKBOOK_EDITOR_LEASE(BOOK_,GENERATION_,EXPIRES_)
+ SELECT ID_,GENERATION_,? FROM PERSONAL_WORKBOOK WHERE ID_=? AND GENERATION_=?
+ ON CONFLICT(BOOK_) DO UPDATE SET GENERATION_=excluded.GENERATION_, EXPIRES_=excluded.EXPIRES_`, time.Now().Add(7*24*time.Hour).Unix(), id, generation)
 	if err != nil {
-		return nil, err
+		return false
 	}
-	db.SetMaxOpenConns(1)
-	target := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw"}).String()
-	if _, err = db.ExecContext(ctx, "ATTACH DATABASE ? AS projection", target); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
+	n, err := res.RowsAffected()
+	return err == nil && n == 1
 }
