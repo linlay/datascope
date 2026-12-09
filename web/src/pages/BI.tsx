@@ -1,5 +1,6 @@
 import { fieldLabels, calculationNames } from './biFieldLabels';
 import { Modal } from 'antd';
+import { useI18n } from '../ui/preferences';
 import { RequestTrace } from '../components/QueryStatus';
 import { platformRequest } from '../api';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -376,6 +377,7 @@ export default function BI(props:BIProps) {
 }
 function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}:BIProps) {
   const [modal, dialogHolder] = Modal.useModal();
+  const t = useI18n();
   function confirmChange(title: string, content: React.ReactNode, okText: string, danger = false) {
     return modal.confirm({
       title, content, okText, cancelText: '取消', centered: true,
@@ -1318,6 +1320,7 @@ function BoardEditor({db,editor,canConfigure=false,canRead=true,board='default'}
                   <div className={'bi-placeholder ' + widthClass(drag.kind, drag.from === undefined ? undefined : page.widgets[drag.from]?.width)}
                     style={{ order: dropSlot * 2 }}>
                     <WidgetIcon kind={drag.kind} /> 松开放置{labels[drag.kind]}
+                    <small>{t('第 {position} 位',{position:dropSlot + 1 - Number(drag.from !== undefined && drag.from < dropSlot)})}</small>
                   </div>
                 )}
               </div>
@@ -1418,6 +1421,29 @@ function selectionsFor(choices: LinkedChoice[], widgets: Widget[], target: numbe
   return selections;
 }
 type WidgetRequest = { widget: number; [key: string]: unknown };
+// Preserve card geometry during a query without showing stale results.
+function ResultCard({ loading, className, children }: { loading: boolean; className: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    const card = ref.current!;
+    if (loading) {
+      if (height.current) card.style.minHeight = height.current + 'px';
+      return;
+    }
+    card.style.removeProperty('min-height');
+    const measure = () => { height.current = card.offsetHeight; };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [loading]);
+  return <article ref={ref} className={className} aria-busy={loading}>{children}</article>;
+}
+function QueryPending() {
+  const t = useI18n();
+  return <p className="bi-query-pending" role="status">{t('查询中…')}</p>;
+}
 function useResult(db: string, input: WidgetRequest | null, draft?: Page) {
   const { range } = useContext(DateContext);
   const board=useContext(BoardContext);
@@ -1461,7 +1487,7 @@ function CardScope({index}:{index:number}) {
     if(!linkedField(w,target)) excluded.push(name);
     else included.push(name+'：'+(w.kind==='date' ? range?.start+' 至 '+range?.end : selected.map(c=>c.label).join('、')));
   }
-  return <details className="bi-scope-info"><summary>{excluded.length ? '未应用：'+excluded.join('、') : '查看统计范围'}</summary>
+  return <details className="bi-scope-info" data-excluded={excluded.length > 0}><summary>{excluded.length ? '未应用：'+excluded.join('、') : '查看统计范围'}</summary>
     <div>来源：{target.query ? '自定义 SQL' : source?.name || model.name || '专用模型'}</div>
     <div>{included.join('；') || '未应用看板筛选'}</div></details>;
 }
@@ -1507,7 +1533,7 @@ function Reader(props: { db: string; model: Model; page: Page; preview?: boolean
   const reader = props.page.table || props.page.widgets.some(w => w.table || w.query) ? (
     <TableReader key={props.page.table} {...props} />
   ) : props.model.dimensions.length ? (
-    <ModelReader key={date && range.start + range.end} {...props} />
+    <ModelReader {...props} />
   ) : (
     <p role="alert">此页面依赖专用数据模型。请恢复模型配置，或在编辑页选择数据表重新绑定。</p>
   );
@@ -1550,14 +1576,14 @@ function DateWidget({ field, width }: { field?: string; width?: WidgetWidth }) {
 }
 function SqlWidget({db,w,i,version,draft}:{db:string;w:Widget;i:number;version:number;draft?:Page}) {
   const result=useResult(db,{widget:i,version,operation:'sql'},draft);
-  return <article className={widthClass(w.kind,w.width)}><h3><WidgetIcon kind={w.kind}/> {w.query?.title || labels[w.kind]+' · '+(w.query?.value || 'SQL')}</h3>
+  return <ResultCard loading={!result} className={widthClass(w.kind,w.width)}><h3><WidgetIcon kind={w.kind}/> {w.query?.title || labels[w.kind]+' · '+(w.query?.value || 'SQL')}</h3>
     <CardScope index={i}/>
     {w.query?.description && <p>{w.query.description}</p>}
     {result?.error ? <p role="alert">{result.error}<RequestTrace database={db} id={result.requestID}/></p> : result?.data ? <>
       <SqlOutput kind={w.kind} query={w.query!} data={result.data} format={v=>displayValue(v,w.query?.format)+(w.query?.unit ? " "+w.query.unit : "")}/>
       {result.data.truncated && <small>已达到返回上限，仅显示部分结果。</small>}
-    </> : <p>查询中…</p>}
-  </article>;
+    </> : <QueryPending/>}
+  </ResultCard>;
 }
 function ModelReader({
   db,
@@ -1570,7 +1596,8 @@ function ModelReader({
   page: Page;
   preview?: boolean;
 }) {
-  const { choices } = useContext(Links);
+  const { range, change } = useContext(DateContext);
+  const date = page.widgets.find(w => w.kind === 'date');
   return (
     <>
       <p className="bi-context">
@@ -1578,10 +1605,13 @@ function ModelReader({
       </p>
       <div className="bi-grid">
         {page.widgets.map((w, i) =>
-          w.query ? <SqlWidget key={i} {...{db,w,i}} version={model.state.version} draft={preview?page:undefined}/> : w.kind === 'date' ? (
+          !w.query && w.kind === 'date' ? (
             <DateWidget key={i} width={w.width} field={model.dateName} />
           ) : (
-            <WidgetView key={w.kind === 'table' ? JSON.stringify([i,selectionsFor(choices,page.widgets,i)]) : i} draft={preview ? page : undefined} {...{ db, model, w, i }} />
+            <DateContext.Provider key={w.id || i} value={{range:date && linkedField(date,w,page.table) ? range : undefined, change}}>
+              {w.query ? <SqlWidget {...{db,w,i}} version={model.state.version} draft={preview?page:undefined}/> :
+                <WidgetView draft={preview ? page : undefined} {...{ db, model, w, i }} />}
+            </DateContext.Provider>
           ),
         )}
       </div>
@@ -1622,6 +1652,10 @@ function WidgetView({
     ids = cursor.key === key ? cursor.ids : [0],
     after = ids[ids.length - 1],
     rowKey = key + '/' + after;
+  useEffect(() => {
+    setCursor({ key, ids: [0] });
+    expand(undefined);
+  }, [key]);
   const base = { version: model.state.version, widget: i },
     type = w.kind;
   const request =
@@ -1668,7 +1702,7 @@ function WidgetView({
     table: '订单明细',
   }[type];
   return (
-    <article className={widthClass(w.kind, w.width)}>
+    <ResultCard loading={!unavailable && !warning && !ans} className={widthClass(w.kind, w.width)}>
       <h3>
         <WidgetIcon kind={w.kind} /> {title}
       </h3>
@@ -1687,7 +1721,7 @@ function WidgetView({
       ) : ans?.error ? (
         <p role="alert">{ans.error}<RequestTrace database={db} id={ans.requestID}/></p>
       ) : !ans?.data ? (
-        <p>查询中…</p>
+        <QueryPending/>
       ) : !rows.length ? (
         <p>暂无匹配数据</p>
       ) : type === 'kpi' && rows[0].value == null ? (
@@ -1771,7 +1805,7 @@ function WidgetView({
                       {lines.data.truncated && <small>明细已达返回上限</small>}
                     </>
                   ) : (
-                    <p>查询中…</p>
+                    <QueryPending/>
                   )}
                 </section>
               )}
@@ -1779,7 +1813,7 @@ function WidgetView({
           )}
         </>
       )}
-    </article>
+    </ResultCard>
   );
 }
 const groupLabel = (v: LinkedValue) => String(v ?? '空值');
@@ -2033,22 +2067,26 @@ function TableDetails(props: TableWidgetProps) {
   function orderBy(field: string) {
     setSort({ field, direction: sort?.field === field && sort.direction === 'asc' ? 'desc' : 'asc' });
   }
-  return <DetailRows key={scope} {...props} sort={sort} orderBy={orderBy} />;
+  return <DetailRows {...props} scope={scope} sort={sort} orderBy={orderBy} />;
 }
 
-function DetailRows({ db, dataset, w, i, version, draft, sort, orderBy }: TableWidgetProps & {
+function DetailRows({ db, dataset, w, i, version, draft, scope, sort, orderBy }: TableWidgetProps & {
+  scope: string;
   sort?: DetailSort;
   orderBy: (field: string) => void;
 }) {
-  const [offsets, setOffsets] = useState([0]);
+  const [pagination, setPagination] = useState({scope, offsets:[0]});
+  useEffect(() => setPagination({ scope, offsets: [0] }), [scope]);
+  const offsets = pagination.scope === scope ? pagination.offsets : [0];
+  const setOffsets = (next:number[]) => setPagination({scope, offsets:next});
   const offset = offsets[offsets.length - 1];
   const result = useResult(db, { widget: i, version, operation: 'rows', detailPage: { offset, ...sort } }, draft);
   const data = result?.data;
   const columns = (data?.columns ?? []).map(id => ({ id, field: dataset.dimensions.find(d => d.id === id) }));
   return (
-    <article className={widthClass(w.kind, w.width)}>
+    <ResultCard loading={!result} className={widthClass(w.kind, w.width)}>
       <h3><WidgetIcon kind="table" /> 数据明细</h3><CardScope index={i}/>
-      {result?.error ? <p role="alert">{result.error}<RequestTrace database={db} id={result.requestID}/></p> : !data ? <p>查询中…</p>
+      {result?.error ? <p role="alert">{result.error}<RequestTrace database={db} id={result.requestID}/></p> : !data ? <QueryPending/>
         : !data.rows.length ? <p>暂无匹配数据</p> : (
           <div className="bi-scroll">
             <table>
@@ -2080,7 +2118,7 @@ function DetailRows({ db, dataset, w, i, version, draft, sort, orderBy }: TableW
             onClick={() => data && setOffsets([...offsets, offset + data.rows.length])}>下一页</button>
         </footer>
       )}
-    </article>
+    </ResultCard>
   );
 }
 
@@ -2110,7 +2148,7 @@ function TableChartWidget({db,w,i,dataset,version,draft}: TableWidgetProps) {
         : '数据明细';
   const data = result?.data;
   return (
-    <article className={widthClass(w.kind, w.width)}>
+    <ResultCard loading={!warning && !result} className={widthClass(w.kind, w.width)}>
       <h3>
         <WidgetIcon kind={w.kind} /> {title}
       </h3>
@@ -2131,7 +2169,7 @@ function TableChartWidget({db,w,i,dataset,version,draft}: TableWidgetProps) {
       ) : result?.error ? (
         <p role="alert">{result.error}<RequestTrace database={db} id={result.requestID}/></p>
       ) : !data ? (
-        <p>查询中…</p>
+        <QueryPending/>
       ) : !data.rows?.length ? (
         <p>暂无匹配数据</p>
       ) : w.kind === 'kpi' && data.rows[0].value == null ? (
@@ -2180,7 +2218,7 @@ function TableChartWidget({db,w,i,dataset,version,draft}: TableWidgetProps) {
           {data.truncated && <small>已达到返回上限，仅展示部分结果。</small>}
         </>
       )}
-    </article>
+    </ResultCard>
   );
 }
 function Comparison({

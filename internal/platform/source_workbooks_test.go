@@ -151,11 +151,21 @@ func TestSourceWorkbookCollection(t *testing.T) {
 	code, data := request(t, client, "GET", srv.URL+base, nil)
 	var books []struct {
 		ID, Title string
+		SyncedAt  string `json:"synced_at"`
 		Tables    []string
 	}
 	must(t, json.Unmarshal(data, &books))
 	if code != 200 || len(books) != 4 || books[1].Tables[0] != "customers__Sheet1" {
 		t.Fatalf("list %d %s", code, data)
+	}
+	syncTimes := map[string]string{}
+	for _, item := range fresh {
+		syncTimes[item.Title] = item.At
+	}
+	for _, book := range books {
+		if book.SyncedAt == "" || book.SyncedAt != syncTimes[book.Title] {
+			t.Fatalf("missing or incorrect sync time for %s: %s", book.Title, book.SyncedAt)
+		}
 	}
 	db, err := sql.Open("sqlite", source.Path)
 	must(t, err)

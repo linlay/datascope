@@ -24,10 +24,12 @@ export function DatabaseSettings({ db, onSaved, onRemoved,onPermissions }: { db?
  const [removeError, setRemoveError] = useState<string>();
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState<string>();
+ const [feedback,setFeedback] = useState('');
+ useEffect(()=>setFeedback(''),[db?.id]);
  useEffect(() => { setName(db?.name ?? ''); setDetailsOpen(false); setError(undefined); }, [db?.id, db?.name]);
  const run = async (work: () => Promise<unknown>, text: string) => {
-  setBusy(true); setError(undefined);
-  try { await work(); message.success(text); onSaved(); }
+  setBusy(true); setError(undefined); setFeedback('');
+  try { await work(); setFeedback(text); onSaved(); }
   catch (e) { setError((e as Error).message); }
   finally { setBusy(false); }
  };
@@ -56,9 +58,10 @@ export function DatabaseSettings({ db, onSaved, onRemoved,onPermissions }: { db?
     <SaveButton type="primary" loading={busy} disabled={!can('config.write') || !name.trim() || name === db.name} onClick={() => void run(() => managementCall('update_database', { database_id: db.id, database: { id: db.id, revision: db.revision, name: name.trim() } }), t('数据库名称已保存'))} />
    </Space>}>
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+     {feedback && <Typography.Text role="status">{feedback}</Typography.Text>}
      <div className="database-basic-fields">
       <div className="database-inline-field"><label htmlFor="database-display-name">{t('显示名称')}</label>
-       <Input id="database-display-name" aria-label={t('数据库显示名称')} value={name} disabled={!can('config.write')} onChange={e => setName(e.target.value)} />
+       <Input id="database-display-name" aria-label={t('数据库显示名称')} value={name} disabled={!can('config.write')} onChange={e => {setName(e.target.value);setFeedback('');}} />
       </div>
       <div className="database-inline-field"><Typography.Text>{t('数据库类型')}</Typography.Text>
        <div className="database-type-controls">

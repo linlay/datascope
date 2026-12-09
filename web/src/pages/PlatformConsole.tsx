@@ -12,6 +12,7 @@ import { PlatformDashboard } from './PlatformDashboard';
 import { ApartmentOutlined, ArrowRightOutlined, DatabaseOutlined, UserOutlined, DashboardOutlined, AppstoreOutlined, HistoryOutlined, SettingOutlined, LogoutOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons';
 import './platform-console.css';
 import { navigate, useRoute } from '../navigation';
+import { useListReturn } from '../ui/listReturn';
 import { usePreferences } from '../ui/preferences';
 import { AuditPage } from './Audit';
 
@@ -33,8 +34,9 @@ export function PlatformConsole({audit}:{audit:boolean}) {
  const {user,logout}=useAuth();
  const [directory,setDirectory]=useState<Directory>();
  const [error,setError]=useState('');
- const [tab,setTab]=useState<Tab>('teams');
- const [query,setQuery]=useState('');
+ const position=useListReturn<{tab:Tab;query:string}>('platform-directory');
+ const [tab,setTab]=useState<Tab>(position.initial?.tab || 'teams');
+ const [query,setQuery]=useState(position.initial?.query || '');
  const [dialog,setDialog]=useState<'users'|'auth'|'oidc'|'settings'>();
  const [loading,setLoading]=useState(false);
  const reload=useCallback(async()=>{
@@ -76,7 +78,7 @@ export function PlatformConsole({audit}:{audit:boolean}) {
    </nav>
    <div className="platform-account"><UserGuide/><div className="platform-identity"><span className="identity-avatar"><UserOutlined/></span><strong>{user.name||user.username}</strong><Button type="text" aria-label={t('退出')} title={t('退出')} icon={<LogoutOutlined/>} onClick={logout}/></div></div>
   </header>
-  <Layout.Content className="platform-main">
+  <Layout.Content ref={element=>{position.root.current=element;}} className="platform-main">
    {error&&<Alert type="error" title={error} closable onClose={()=>setError('')}/>}
    {audit ? <AuditPage databases={directory?.sources??emptySources}/> : !list ? <PlatformDashboard enter={enter}/> : <>
     <div className="platform-heading"><Typography.Title level={2}>{t('资源目录')}</Typography.Title>
@@ -94,7 +96,7 @@ export function PlatformConsole({audit}:{audit:boolean}) {
     </div>
     {!directory && !error ? <Skeleton active/> : visibleResources.length ? <ul className="directory-grid">
      {visibleResources.map(resource=><li key={resource.id}>
-      <button className={'directory-card '+tab} onClick={()=>void enter(resource.org,resource.db)}>
+      <button className={'directory-card '+tab} data-return-id={resource.id} onClick={()=>{position.remember(resource.id,{tab,query});void enter(resource.org,resource.db);}}>
        <span className="directory-icon">{tab==='sources'?<DatabaseOutlined/>:tab==='personal'?<UserOutlined/>:<ApartmentOutlined/>}</span>
        <strong>{resource.name}</strong><code>{resource.id}</code>
        <span className="resource-meta"><span>{t('所有者')}</span><b>{resource.owner||'—'}</b></span>

@@ -48,7 +48,7 @@ async function open(t, { table, editor, widgets, query, write, configure = false
       await route.fulfill({ json: { saved: true, revision: ++state.revision,
         version: op === 'publish' ? ++state.version : state.version } });
     } else {
-      const rows = query(input, op);
+      const rows = await query(input, op);
       await route.fulfill({ json: Array.isArray(rows) ? { rows, columns: Object.keys(rows[0] ?? {}), truncated: false } : rows });
     }
   });
@@ -791,6 +791,39 @@ test('changing the default table preserves explicit bindings and SQL', async t =
   assert.equal(saved.widgets.length,3);
   assert.equal(saved.widgets[1].table,'sales');
   assert.deepEqual(saved.widgets[2].query,widgets[2].query);
+});
+
+test('a pending scoped query retains card height without stale data or unrelated requests', async t=>{
+  let release;
+  const delayed = new Promise(resolve=>{ release=resolve; });
+  const calls=[];
+  const page=await open(t,{editor:false,table:'sales',widgets:[
+    {kind:'filter',id:'region',binding:'region',targets:['local']},
+    {kind:'ranking',id:'local',binding:'region',metric:'count'},
+    {kind:'kpi',id:'global',binding:'count'}],
+    query:async ({widget,selections})=>{
+      calls.push(widget);
+      if(widget===0) return [{label:'East'}];
+      if(widget===2) return [{value:100}];
+      if(selections.length){await delayed;return [{label:'East',value:25}];}
+      return Array.from({length:8},(_,i)=>({label:'Region '+i,value:80-i}));
+    }});
+  const cards=page.locator('.bi-grid > article');
+  await cards.nth(1).getByText('Region 7').waitFor();
+  await cards.nth(2).getByText('100',{exact:true}).waitFor();
+  const height=(await cards.nth(1).boundingBox()).height;
+  const requests=calls.length;
+  await cards.first().locator('summary').last().click();
+  await cards.first().getByLabel('East',{exact:true}).check();
+  try {
+    await cards.nth(1).locator('.bi-query-pending').waitFor();
+    assert.equal(await cards.nth(1).getAttribute('aria-busy'),'true');
+    assert.equal(await cards.nth(1).getByText('Region 7').count(),0);
+    assert((await cards.nth(1).boundingBox()).height >= height-1);
+    assert.equal(await cards.nth(2).getAttribute('aria-busy'),'false');
+    assert.deepEqual(calls.slice(requests),[1]);
+  } finally {release();}
+  await cards.nth(1).getByText('25',{exact:true}).waitFor();
 });
 
 test('a scoped reader selection survives refresh and a copied view link', async t=>{

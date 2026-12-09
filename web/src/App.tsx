@@ -1,3 +1,4 @@
+import { ListReturnProvider } from './ui/listReturn';
 import { AuditAccess, WorkbookFreshness } from './components/QueryStatus';
 import { useAutoHideScrollbars } from './autoHideScrollbars';
 import { capabilityEnabled } from './components/CapabilitySwitch';
@@ -54,15 +55,17 @@ export function App() {
  const landing=()=>user.system_admin&&['','#/'].includes(window.location.hash) ? {...readRoute(),page:'platform' as const} : readRoute();
  const [route,setRoute]=useState(landing);
  useLayoutEffect(()=>startNavigation(()=>setRoute(landing())),[user.id,user.system_admin]);
+ const platformPage=useRef<string>();
+ useLayoutEffect(()=>{if(route.page==='platform') platformPage.current=route.selection;},[route]);
  const platform=route.page==='platform'||route.page==='platform-audit';
- return <NavigationContext.Provider value={route}>
+ return <ListReturnProvider key={user.id}><NavigationContext.Provider value={route}>
   {route.page==='files'?<Suspense fallback={<Spin/>}><PersonalFiles key={user.id} id={route.selection}/></Suspense>:platform ? user.system_admin ? <PlatformConsole audit={route.page==='platform-audit'}/> :
    <Alert type="error" title={t('需要系统管理员权限')} action={<Button onClick={()=>navigate('overview')}>{t('返回工作区')}</Button>}/> :
-   <Workspace key={user.id} route={route as Route & {page:Page}}/>}
- </NavigationContext.Provider>;
+   <Workspace key={user.id} platformPage={platformPage.current} route={route as Route & {page:Page}}/>}
+ </NavigationContext.Provider></ListReturnProvider>;
 }
 
-function Workspace({route}:{route:Route & {page:Page}}) {
+function Workspace({route,platformPage}:{route:Route & {page:Page};platformPage?:string}) {
  const {user,logout}=useAuth();
   const {dark,t}=usePreferences();
  const chatButton=useRef<HTMLButtonElement>(null);
@@ -160,7 +163,7 @@ function Workspace({route}:{route:Route & {page:Page}}) {
     <>
       <Layout className="app-shell" style={{ minHeight: '100vh', background: 'transparent' }}>
         <Layout.Header className="app-header">
-          <Space className="workspace-selectors"><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform')}>{t('平台管理控制台')}</Button>}
+          <Space className="workspace-selectors"><span className="app-title">DataScope</span>{user.system_admin&&<Button onClick={()=>navigate('platform',platformPage)}>{t('平台管理控制台')}</Button>}
             <Select showSearch={{filterOption:(input,option)=>!!option?.search?.includes(input.trim().toLowerCase())}}
               title={t('按空间名称、说明、个人姓名或账号搜索')} aria-label={t('切换空间')} value={orgID||undefined} style={{width:160}}
               options={[{value:'/new',search:'',label:<Space><PlusOutlined/>{t('新增空间')}</Space>}, ...organizations.map(o=>{
@@ -199,10 +202,10 @@ function Workspace({route}:{route:Route & {page:Page}}) {
           </Dropdown>
          </div>
         </Layout.Sider>
-        <Layout.Content className={`app-content${['tables', 'actions', 'knowledge', 'views', 'sources'].includes(activePage || '') ? ' configuration-content' : ''}`} key={activePage==='space-settings'?'space-settings':activePage==='audit'?'audit':dbID}>
+        <Layout.Content className={`app-content${['tables', 'actions', 'knowledge', 'views', 'sources'].includes(activePage || '') ? ' configuration-content' : ''}`} key={activePage==='overview'?'overview:'+orgID:activePage==='space-settings'?'space-settings':activePage==='audit'?'audit':dbID}>
  <AuditAccess.Provider value={!!current && can('audit.read')}>
  {current?.workbook && can('query') && ['bi-read','bi-edit','sql-workbench'].includes(activePage || '') && <WorkbookFreshness key={current.id} database={current.id} canInspect={can('raw_query')}/>}
- {activePage==='overview'&&loaded&&<Suspense fallback={<Spin/>}><WorkspaceOverview openChat={org ? ()=>chatButton.current?.click() : undefined} key={orgID} space={org ? t(org.name) : ''} assets={items} userID={user.id} admin={user.system_admin} refresh={refresh}/></Suspense>}
+ {activePage==='overview'&&loaded&&<Suspense fallback={<Spin/>}><WorkspaceOverview openChat={org ? ()=>chatButton.current?.click() : undefined} key={orgID} spaceID={orgID} space={org ? t(org.name) : ''} assets={items} userID={user.id} admin={user.system_admin} refresh={refresh}/></Suspense>}
  {activePage==='space-settings'&&org&&<SpaceSettings key={org.id} org={org} initialSource={route.selection==='permissions'?current?.id:undefined} permissionsTab={route.selection==='permissions'} onSectionChange={permissions=>navigate('space-settings',permissions?'permissions':undefined,{organization:org.id,database:dbID})} reload={loadOrganization}/>}
  {activePage==='database'&&<DatabaseSettings key={current?.id} db={current} onPermissions={org&&(org.owner_id===user.id||user.system_admin)?()=>navigate('space-settings','permissions',{organization:org.id,database:current?.id}):undefined} onSaved={()=>void refresh()} onRemoved={id=>{
   setItems(previous=>previous.filter(item=>item.id!==id));

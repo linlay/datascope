@@ -485,6 +485,13 @@
 .bi-board-menu > div {position:absolute; z-index:5; top:100%; left:0; background:var(--panel-bg,Canvas); color:var(--text-color,CanvasText); border:1px solid var(--bi-border);border-radius:8px;padding:10px;display:grid;gap:6px;min-width:12rem;max-width:min(34rem,85vw);max-height:65dvh;overflow:auto;overflow-wrap:anywhere}
 .bi-scope-info { font-size:.85em; margin-block:.3em; }
 .bi-scope-info summary { cursor:pointer }
+.bi-scope-info[data-excluded="true"] summary { font-weight:600; }
+.bi article[aria-busy] { box-sizing:border-box; }
+.bi article[aria-busy="true"] { border-block-start-color:var(--bi-accent); }
+.bi-query-pending { font-size:.9em; color:var(--bi-muted); }
+.bi-placeholder { flex-wrap:wrap; }
+.bi-placeholder small { font-variant-numeric:tabular-nums; }
+.bi-number,.bi-scroll :is(td,th) { font-variant-numeric:tabular-nums; }
 @container bi (max-width:600px) {
   .bi-board-menu {position:static}
   .bi-board-menu > div {position:relative;left:auto;top:auto;min-width:0}

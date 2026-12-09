@@ -498,17 +498,23 @@
   background: var(--xiaojun-fill) padding-box,
     conic-gradient(from var(--xiaojun-rim-angle, 0deg), #91caff 0deg 210deg, #1677ff 255deg, #e6f4ff 280deg, #4096ff 302deg, #91caff 360deg) border-box;
   box-shadow: 0 2px 6px rgb(22 119 255 / 14%);
-  animation: xiaojun-rim 4s linear infinite;
 }
 .app-bar .ai:hover, .app-bar .ai:active {
   --xiaojun-fill: linear-gradient(110deg, #f0f8ff, #bae0ff);
   color: #002c8c;
 }
-@media (prefers-reduced-motion: reduce) {
-  .app-bar .ai { animation: none; }
+@media (prefers-reduced-motion:no-preference) {
+  .app-bar .ai:focus-visible { animation:xiaojun-rim 1.2s ease-out 1 }
 }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .app-bar .ai:hover { animation:xiaojun-rim 1.2s ease-out 1 }
+}
+.chapter-steps {display:flex;gap:4px}
+.chapter-steps .iconbutton {font:600 18px/1 var(--sans)}
+.chapter-steps button:disabled {opacity:.45;cursor:default}
+@media (max-width:700px) { .chapter-steps .iconbutton{height:44px;min-width:44px} }
 </style></head><body><h1 class="sr">从订单文件到小君的回答</h1>
-<div class="command"><button class="return-btn" id="toAnswer" hidden>返回回答 ↗</button><button class="iconbutton" id="pause" hidden aria-label="暂停播放">Ⅱ</button><details id="menu"><summary class="iconbutton" title="导览菜单" aria-label="导览菜单"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></summary><div class="command-panel"><div class="menu-tools"><button id="play">▶　自动播放</button><button id="full">⛶　浏览器全屏</button></div><nav aria-label="跳至环节"></nav><div class="credit">DataScope 产品导览 · 操作仅作用于本页订单</div></div></details></div>
+<div class="command"><div class="chapter-steps" role="group" aria-label="跳至环节"><button type="button" class="iconbutton" id="prevChapter" title="上一环节" aria-label="上一环节">‹</button><button type="button" class="iconbutton" id="nextChapter" title="下一环节" aria-label="下一环节">›</button></div><button class="return-btn" id="toAnswer" hidden>返回回答 ↗</button><button class="iconbutton" id="pause" hidden aria-label="暂停播放">Ⅱ</button><details id="menu"><summary class="iconbutton" title="导览菜单" aria-label="导览菜单"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></summary><div class="command-panel"><div class="menu-tools"><button id="play">▶　自动播放</button><button id="full">⛶　浏览器全屏</button></div><nav aria-label="跳至环节"></nav><div class="credit">DataScope 产品导览 · 操作仅作用于本页订单</div></div></details></div>
 <main class="reel"><div class="desk"><div class="world" aria-hidden="true"><div class="scenery fog"></div><div class="scenery glass"></div><div class="scenery write"></div><div class="scenery knowledge"></div><div class="scenery plot"></div><div class="scenery boardroom"></div><div class="scenery conversation"></div></div>
 <div class="camera"><div class="browser"><div class="shell-paper"></div><div class="app-bar"><span class="mark"><i></i>DataScope</span><span class="crumb">经营分析空间</span><span class="worktab">orders</span><button class="ai" data-go="6"><svg viewBox="0 0 22 22"><rect x="3" y="3" width="16" height="14" rx="4"/><path d="M6 17v2l4-2M7 8h1m6 0h1M8 12h6"/></svg>去小君AI问 ↗</button></div><nav class="app-side" aria-label="工作区功能"></nav><div class="ui"></div></div></div>
 <div class="nudge"><svg viewBox="0 0 24 24"><path d="M12 3v16m-5-6 5 6 5-6"/></svg>滚动，或拖入文件</div><i class="edge"></i><span class="sr" id="location" aria-live="polite"></span></div></main>
@@ -535,6 +541,8 @@ const tourEnglish = {
   "⛶　浏览器全屏": "⛶　Enter fullscreen",
   "⛶　退出浏览器全屏": "⛶　Exit fullscreen",
   "跳至环节": "Tour chapters",
+  "上一环节": "Previous chapter",
+  "下一环节": "Next chapter",
   "DataScope 产品导览 · 操作仅作用于本页订单": "DataScope tour · Changes apply to these orders only.",
   "经营分析空间": "Sales analytics",
   "去小君AI问 ↗": "Ask Xiaojun AI ↗",
@@ -1260,6 +1268,13 @@ const range=()=>$('.reel').offsetHeight-desk.offsetHeight;
 function closeMenu(){menu.open=false}
 function schedule(){if(!raf)raf=requestAnimationFrame(draw)}
 function jump(i,t=.03,smooth=false){stop();closeMenu();const y=(starts[i]+clamp(t)*durations[i])*range()/length;scrollTo({top:y,behavior:smooth&&!reduced.matches?'smooth':'instant'});schedule()}
+function stepChapter(direction) {
+ const next=active+direction;
+ if(next<0 || next>=names.length)return;
+ jump(next,next===6?.93:.02);
+}
+$('#prevChapter').onclick=()=>stepChapter(-1);
+$('#nextChapter').onclick=()=>stepChapter(1);
 function runPatch(patch){for(const k of ['src','east','confirmed','queryEnabled','asked'])if(k in patch)model[k]=patch[k];if(patch.queryEnabled===false||'east'in patch)model.asked=false;schedule()}
 window.patchTour=window.patchV4=runPatch;window.stopTourMotion=stop;window.setImportTime=(t,dropped=false)=>{if(dropped&&!reduced.matches){jump(0,.74);requestAnimationFrame(()=>jump(0,t,true))}else jump(0,t)};
 window.traceFilter=()=>{traceActive=true;$('#toAnswer').hidden=false;jump(1,.96)};
@@ -1351,9 +1366,10 @@ function draw(){raf=0;progress=clamp(scrollY/Math.max(1,range()))*length;let i=0
  for(let n=0;n<7;n++){const vis=n===i||n===j;const layer=layers[n];layer.hidden=!vis;layer.inert=!vis||n!==focus;layer.setAttribute('aria-hidden',String(!vis||n!==focus));if(vis){readScene(n,n===i?t:0);revealLayer(layer,n!==i,i,k)}
  const weight=n===i?(trans&&k===1?0:1):n===j?ease(k):0;worlds[n].style.opacity=String(weight);worlds[n].style.visibility=weight?'visible':'hidden'}
  if(trans&&k>0&&k<1&&!reduced.matches)window.renderBridge({from:i,to:j,t:k,stage:desk,oldLayer:layers[i],newLayer:layers[j],model});else window.clearBridge();
- if(active!==focus){active=focus;$('#location').textContent=names[focus];for(const b of document.querySelectorAll('[data-go]')){if(+b.dataset.go===focus)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')}}
+ if(active!==focus){active=focus;$('#prevChapter').disabled=focus===0;$('#nextChapter').disabled=focus===names.length-1;$('#location').textContent=names[focus];for(const b of document.querySelectorAll('[data-go]')){if(+b.dataset.go===focus)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')}}
  $('.worktab').style.opacity=String((i===0?at(t,.78,1):1)*Number(desk.style.getPropertyValue('--chrome')));$('.edge').style.transform='scaleX('+progress/length+')';$('.nudge').style.opacity=String(i===0?1-at(t,.05,.18):0);
  $('.desk').classList.toggle('trace-order',focus===1&&traceActive);
 }
-window.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule);new ResizeObserver(schedule).observe(desk);reduced.addEventListener('change',schedule);draw();
+window.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule);new ResizeObserver(schedule).observe(desk);function motionPreference(){if(reduced.matches)stop();$('#play').hidden=reduced.matches;schedule()}
+reduced.addEventListener('change',motionPreference);motionPreference();draw();
 </script></body></html>

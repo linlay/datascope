@@ -16,7 +16,7 @@ export function ImportRunTable({ runs, onInspect, loading = false }: { runs: Imp
  return <Table<ImportRun> rowKey="id" loading={loading} dataSource={runs} size="small" scroll={{ x: 880 }} pagination={{ pageSize: 10 }} locale={{ emptyText: t('暂无运行记录') }} columns={[
   { title: t('任务名称'), dataIndex: 'task_name' }, { title: t('开始时间'), render: (_, run) => formatRunTime(run.started) },
   { title: t('触发方式'), render: (_, run) => t(run.trigger === 'trial' ? '回滚试运行' : run.trigger === 'schedule' ? '定时运行' : '手动运行') },
-  { title: t('状态'), render: (_, run) => importRunStatus(run, t) }, { title: t('读取 / 影响行数'), render: (_, run) => `${run.read} / ${run.written}` },
+  { title: t('状态'), render: (_, run) => <div>{importRunStatus(run,t)}{run.error && <small className="run-error-summary" title={run.error}>{run.error}</small>}</div> }, { title: t('读取 / 影响行数'), align:'right', render: (_, run) => `${run.read} / ${run.written}` },
   { title: t('操作'), render: (_, run) => <Button size="small" onClick={() => onInspect(run.id)}>{t('详情')}</Button> },
  ]} />;
 }
@@ -53,7 +53,7 @@ export function ImportRunDetails({ databaseID, runID, onClose }: { databaseID: s
   {!run && !error && <Spin />}
   {run && <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
    <Descriptions column={1} items={[
-    { key: 'task', label: t('任务名称'), children: run.task_name }, { key: 'id', label: t('运行编号'), children: run.id },
+    { key: 'task', label: t('任务名称'), children: run.task_name }, { key: 'id', label: t('运行编号'), children: <code>{run.id}</code> },
     { key: 'state', label: t('状态'), children: importRunStatus(run, t) }, { key: 'version', label: t('脚本版本'), children: run.revision },
     { key: 'started', label: t('开始时间'), children: formatRunTime(run.started) }, { key: 'finished', label: t('结束时间'), children: formatRunTime(run.finished) },
     { key: 'counts', label: t('读取 / 影响行数'), children: `${run.read} / ${run.written}` },

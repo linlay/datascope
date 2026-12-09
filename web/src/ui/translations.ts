@@ -1,5 +1,10 @@
 // Interface copy only. Database content, SQL and user-authored text remain unchanged.
 export const english: Record<string,string> = {
+ "第 {position} 位": "Position {position}",
+ "拖到目标字段": "Drop on the target field",
+ "查询中…": "Querying…",
+ "最近成功同步": "Last successful sync",
+ "工作簿已保存，数据库同步失败": "Workbook saved; database sync failed",
  "表、字段及查询权限": "Tables, fields and query policies",
  "Actions 与公共库": "Actions and shared libraries",
  "仅目标环境存在": "Target only",

@@ -376,7 +376,7 @@ export interface AuditResult {items:AuditEvent[];total:number;limit:number;offse
 // Global platform endpoints must never be rewritten into a selected database path.
 export interface ImportColumn { source: string; name: string; type: string; comment?: string }
 export interface ImportTable { source: string; name: string; columns: ImportColumn[] }
-export interface SourceWorkbook { schema?: ImportTable[]; id: string; prefix: string; title: string; tables: string[]; revision: number; sync_error?: string }
+export interface SourceWorkbook { schema?: ImportTable[]; id: string; prefix: string; title: string; tables: string[]; revision: number; sync_error?: string; synced_at?: string }
 export const workbookFileTypes = '.xlsx,.csv,.tsv';
 export const isWorkbookFile = (name: string) => ['xlsx', 'csv', 'tsv'].includes(uploadFormat(name) || '');
 export function validateWorkbookFiles(files: File[], replace = false) {

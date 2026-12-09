@@ -44,12 +44,17 @@ function LoginChart({data,hours}:{data:Summary & {activity:NonNullable<Summary["
 export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promise<void>}){
  const {t,language}=usePreferences();
  const [hours,setHours]=useState(24),[revision,setRevision]=useState(0);
- const [data,setData]=useState<Summary>(),[error,setError]=useState('');
+ const [snapshot,setSnapshot]=useState<{data:Summary;hours:number}>(),[error,setError]=useState('');
+ const [loading,setLoading]=useState(true);
+ const data=snapshot?.data;
  const [quota,setQuota]=useState<Issue>();
  const refresh=()=>setRevision(v=>v+1);
  useEffect(()=>{
-  let current=true;setData(undefined);setError('');
-  managementCall<Summary>('platform_dashboard',{window_hours:hours}).then(d=>{if(current)setData(d)}).catch(e=>{if(current)setError(e.message)});
+  let current=true;setLoading(true);setError('');
+  managementCall<Summary>('platform_dashboard',{window_hours:hours})
+   .then(data=>{if(current)setSnapshot({data,hours})})
+   .catch(e=>{if(current)setError(e.message)})
+   .finally(()=>{if(current)setLoading(false)});
   return ()=>{current=false};
  },[hours,revision]);
  const format=(n:number)=>n.toLocaleString(language);
@@ -62,7 +67,7 @@ export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promis
   if(item.kind==='quota')setQuota(item);
   if(item.kind==='oidc'&&data)navigate('platform-audit',undefined,{kind:'auth.login',tool:'oidc',status:'failed',scope:'__platform__',from:new Date(Date.parse(data.as_of)-15*60000).toISOString(),to:data.as_of});
  };
- const issueList = data && (<Card className={data.issues.length ? 'platform-priority' : undefined} title={t('待处理事项')} extra={<span className="platform-issue-count">{format(data.issues.length)}</span>}><Table<Issue> dataSource={data.issues} rowKey={v=>[v.kind,v.organization?.id,v.source?.id].join('/')} scroll={{x:680}} pagination={{pageSize:8,hideOnSinglePage:true}} locale={{emptyText:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(data.activity?'当前没有待处理事项':'暂无已知事项，登录统计暂不可用')}/>}} columns={[
+ const issueList = data && (<Card className={data.issues.length ? 'platform-issues platform-priority' : 'platform-issues'} title={t('待处理事项')} extra={<span className="platform-issue-count">{format(data.issues.length)}</span>}><Table<Issue> dataSource={data.issues} rowKey={v=>[v.kind,v.organization?.id,v.source?.id].join('/')} scroll={{x:680}} pagination={{pageSize:8,hideOnSinglePage:true}} locale={{emptyText:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(data.activity?'当前没有待处理事项':'暂无已知事项，登录统计暂不可用')}/>}} columns={[
     {title:t('级别'),render:(_,v)=>['source','oidc'].includes(v.kind)?<Tag color="red">{t('高')}</Tag>:<Tag color="orange">{t('中')}</Tag>},
     {title:t('事项'),render:(_,v)=>t(issueCopy[v.kind][0])},
     {title:t('影响范围'),render:(_,v)=>v.source?.name??(v.organization?.personal?t('个人空间')+' · '+v.organization.owner_username:v.organization?.name)??t('平台 OIDC 登录')},
@@ -71,20 +76,21 @@ export function PlatformDashboard({enter}:{enter:(org:string,db?:string)=>Promis
    ]}/></Card>);
  return <>
   <div className="platform-heading"><Typography.Title level={2}>{t('平台运行总览')}</Typography.Title>
-   <Space wrap>{data&&<Typography.Text type="secondary">{t('更新于')} {recent(data.as_of)}</Typography.Text>}
+   <Space wrap>{data&&<Typography.Text type="secondary">{snapshot?.hours!==hours && t(snapshot?.hours===24?'近 24 小时':'近 7 天')+' · '}{t('更新于')} {recent(data.as_of)}</Typography.Text>}
    <Select aria-label={t('统计周期')} value={hours} onChange={setHours} options={[{value:24,label:t('近 24 小时')},{value:168,label:t('近 7 天')}]}/>
-   <Button aria-label={t('刷新')} title={t('刷新')} icon={<ReloadOutlined/>} onClick={refresh}/></Space></div>
-  {error?<Alert type="error" title={error} action={<Button onClick={refresh}>{t('刷新')}</Button>}/>:!data?<Skeleton active/>:<>
+   <Button aria-label={t('刷新')} title={t('刷新')} icon={<ReloadOutlined/>} loading={loading} onClick={refresh}/></Space></div>
+  {error && <Alert type="error" title={error} action={<Button onClick={refresh}>{t('刷新')}</Button>}/>}
+  {!data ? !error && <Skeleton active/> : <div className="platform-summary-grid" data-issues={!!data.issues.length}>
    {!!data.issues.length && issueList}
    <div className="platform-kpis">{[
     [t('团队空间'),format(data.teams)],[t('个人空间'),format(data.personal)],[t('已登记数据源'),format(data.sources)],
     [t('活跃用户'),data.activity?format(data.activity.users):'—'],[t('登录成功率'),attempts&&data.activity?(data.activity.success/attempts).toLocaleString(language,{style:'percent',maximumFractionDigits:1}):'—']
    ].map(([label,value])=><div key={label} title={label===t('活跃用户')?t('周期内成功登录的去重平台用户'):undefined}><span>{label}</span><strong>{value}</strong></div>)}</div>
-   <div className="platform-charts"><Card title={t('平台登录趋势')} extra={<Typography.Text type="secondary">{t('登录次数')}</Typography.Text>}>{data.activity?<LoginChart data={{...data,activity:data.activity}} hours={hours}/>:<Alert type="warning" title={t('登录统计暂不可用')}/>}</Card>
-    <Card title={t('数据源最近检查结果')}><div className="platform-checks"><div className="platform-ring" style={{background:data.sources?`conic-gradient(var(--checked) 0 ${100*data.checked/data.sources}%,var(--failed) 0 ${100*(data.checked+data.failed)/data.sources}%,var(--unobserved) 0)`:'var(--unobserved)'}}><strong>{format(data.sources)}</strong></div>
-    <dl>{['检查成功','检查失败','暂无结果'].map((label,i)=><div key={label}><dt><i style={{background:['var(--checked)','var(--failed)','var(--unobserved)'][i]}}/>{t(label)}</dt><dd>{format(checkCounts[i])}</dd></div>)}</dl></div></Card></div>
+   <Card className="platform-activity" title={t('平台登录趋势')} extra={<Typography.Text type="secondary">{t('登录次数')}</Typography.Text>}>{data.activity?<LoginChart data={{...data,activity:data.activity}} hours={snapshot!.hours}/>:<Alert type="warning" title={t('登录统计暂不可用')}/>}</Card>
+    <Card className="platform-health" title={t('数据源最近检查结果')}><div className="platform-checks"><div className="platform-ring" style={{background:data.sources?`conic-gradient(var(--checked) 0 ${100*data.checked/data.sources}%,var(--failed) 0 ${100*(data.checked+data.failed)/data.sources}%,var(--unobserved) 0)`:'var(--unobserved)'}}><strong>{format(data.sources)}</strong></div>
+    <dl>{['检查成功','检查失败','暂无结果'].map((label,i)=><div key={label}><dt><i style={{background:['var(--checked)','var(--failed)','var(--unobserved)'][i]}}/>{t(label)}</dt><dd>{format(checkCounts[i])}</dd></div>)}</dl></div></Card>
    {!data.issues.length && issueList}
-  </>}
+  </div>}
   {quota&&data&&<Modal open title={t('核对配额')} onCancel={()=>setQuota(undefined)} footer={<Button onClick={()=>{if(quota.organization)void enter(quota.organization.id)}}>{t('进入工作区')}</Button>}>
    <h3>{quota.organization?.name}</h3><p>{t('已登记数据源')}　{quota.count??0} / {data.source_limit}</p>
    <p>{t('累计登记容量')}　{format(quota.bytes??0)} / {format(data.byte_limit)} B</p></Modal>}

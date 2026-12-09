@@ -13,7 +13,7 @@ let browser;
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base)).ok) break; } catch {} await pause(100); }
   browser = await chromium.launch({ headless: true, executablePath: process.env.DATASCOPE_CHROMIUM });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'zh-CN' });
-  const db = { id: 'target', name: 'Target database', driver: 'sqlite', revision: 1, permissions: ['config.read', 'source.write'], tools: [], config: { tables: [] } };
+  const db = { organization_id:'qa', id: 'target', name: 'Target database', driver: 'sqlite', revision: 1, permissions: ['config.read', 'source.write'], tools: [], config: { tables: [] } };
   const state = { connections: [], tasks: [], runs: [] }; const calls = [];
   await context.route('**/api/**', async route => {
    const request = route.request(); const path = new URL(request.url()).pathname; let result = {};
@@ -22,8 +22,9 @@ let browser;
    else if (path === '/api/databases') result = [db];
    else if (path === '/api/management/call') {
     const call = request.postDataJSON(); calls.push(call); const args = call.arguments;
-    assert.equal(args.database_id, db.id);
-    if (call.action === 'list_data_sources') result = state;
+    if (call.action !== 'list_organizations') assert.equal(args.database_id, db.id);
+    if (call.action === 'list_organizations') result = [{id:'qa',name:'QA',owner_id:1,personal:false}];
+    else if (call.action === 'list_data_sources') result = state;
     else if (call.action === 'save_source_connection') {
      assert.equal(args.source_connection.id, 'crm'); if (!state.connections.length) assert.equal(args.password, 'test-password');
      result = { ...args.source_connection, revision: 1, has_password: true }; state.connections = [result];
@@ -92,8 +93,9 @@ let browser;
   await mode.click(); await page.locator('.ant-select-dropdown:visible').getByText('每天运行', { exact: true }).click();
   await page.locator('.source-task-editor').getByRole('switch').click();
   await page.getByText('预计运行时间', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '保存', exact: true }).click().catch(async err => { console.error(await page.locator('body').innerText(), errors, calls); await page.screenshot({path:'/private/tmp/datascope-source-failure.png',fullPage:true}); throw err; });
+  await page.getByRole('button', { name: '保存', exact: true }).click().catch(async err => { console.error(await page.locator('body').innerText(), errors, calls); throw err; });
   await page.getByText('任务已保存', { exact: true }).waitFor();
+  await page.locator('.source-task-editor [role="status"]').getByText('已存版本 v1').waitFor();
   if (process.env.DATASCOPE_SOURCE_SCREENSHOT) await page.screenshot({ path: process.env.DATASCOPE_SOURCE_SCREENSHOT.replace(/\.png$/, '-editor.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: '回滚试运行', exact: true }).click();
   const trial = page.getByRole('dialog', { name: '回滚试运行', exact: true });

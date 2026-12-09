@@ -31,11 +31,11 @@ export function PreferencesProvider({children}:{children:ReactNode}){
  return <PreferencesContext.Provider value={{language,appearance,dark,setLanguage,setAppearance,t}}><ConfigProvider locale={language==='en'?enUS:zhCN} theme={buildTheme(dark,touch)}>{children}</ConfigProvider></PreferencesContext.Provider>;
 }
 
-// Shared compact controls and neutral glass surfaces, including imperative dialogs.
+// Keep glass in the navigation chrome; data surfaces must stay readable over it.
 function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
  const primary=dark?'#499cff':'#007aff';
  const glass=dark?'rgba(35,41,47,.62)':'rgba(255,255,255,.62)';
- const raised=dark?'rgba(33,40,47,.90)':'rgba(255,255,255,.88)';
+ const surface=dark?'#20272e':'#ffffff';
  const fieldBorders = {
   colorBorder:'var(--color-border-soft)',
   hoverBorderColor:'var(--field-hover-border, var(--color-border-control))',
@@ -54,8 +54,8 @@ function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", sans-serif',
    fontSize:13, controlHeight:touch?44:32, controlHeightSM:touch?44:32,
    borderRadius:6, borderRadiusSM:6, borderRadiusLG:12,
-   colorPrimary:primary, colorBgContainer:glass, colorBgElevated:raised, colorBgLayout:'transparent',
-   colorBorderSecondary:dark?'rgba(210,229,242,.13)':'rgba(255,255,255,.72)',
+   colorPrimary:primary, colorBgContainer:surface, colorBgElevated:surface, colorBgLayout:'transparent',
+   colorBorderSecondary:dark?'#38424c':'#e0e5ea',
   },
   components: {
    Layout:{headerBg:glass,headerHeight:52,siderBg:glass},
@@ -71,8 +71,8 @@ function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
    Form:{itemMarginBottom:12,verticalLabelPadding:'0 0 4px'},
    Card:{headerHeight:44,headerHeightSM:40,paddingLG:16,headerFontSize:15,headerFontSizeSM:15},
    Modal:{padding:16,paddingContentHorizontalLG:16},
-   Table:{colorBgContainer:'transparent',headerBg:dark?'rgba(149,173,190,.06)':'rgba(255,255,255,.28)',
-    rowHoverBg:dark?'rgba(144,169,187,.14)':'rgba(255,255,255,.8)',bodySortBg:'transparent',
+   Table:{colorBgContainer:surface,headerBg:dark?'#29323c':'#f3f6f9',
+    rowHoverBg:dark?'#2c3946':'#edf4fb',bodySortBg:'transparent',
     headerSortActiveBg:dark?'#284252':'#deedf7',headerSortHoverBg:dark?'#324e60':'#d2e5f2',cellFontSize:13,cellFontSizeSM:13,
     cellPaddingBlock:touch?8:4,cellPaddingInline:10,cellPaddingBlockSM:touch?8:4,cellPaddingInlineSM:10},
   },

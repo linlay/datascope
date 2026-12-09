@@ -84,8 +84,13 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
   const [imports, setImports] = useState<Relationship[]>();
   const [checked, setChecked] = useState<string[]>([]);
   const [selectedTable, setSelectedTable] = useState(selected || tables[0]?.name || '');
-  const canvas = useRef<HTMLDivElement>(null),
-    drag = useRef<Drag>();
+  const canvas = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<Drag>();
+  const [target, setTarget] = useState<{table: string; field: string}>();
+  function finishDrag() {
+    setDrag(undefined);
+    setTarget(undefined);
+  }
   const editing = !!draft || !!imports;
   useEffect(() => {
     onDraft(editing);
@@ -191,15 +196,15 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
     ...visible.map((x) => layout[x.name].y + headerHeight + columns(x).length * rowHeight + 70),
   );
   const startDrag = (e: React.DragEvent, payload: Drag) => {
-    drag.current = payload;
+    setDrag(payload);
     e.dataTransfer.setData('text/plain', payload.field || payload.table);
     e.dataTransfer.effectAllowed = 'move';
   };
   const drop = (e: React.DragEvent) => {
     e.preventDefault();
-    const d = drag.current,
+    const d = drag,
       box = canvas.current?.getBoundingClientRect();
-    drag.current = undefined;
+    finishDrag();
     if (!d || d.field || !box) return;
     show(d.table, {
       x: Math.max(0, (e.clientX - box.left) / zoom - (d.offset?.x || 0)),
@@ -218,9 +223,12 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
     (r) => allRelations || r.from === selectedTable || r.to === selectedTable,
   );
   return (
-    <div className="rel-root">
+    <div className="rel-root" onDragEnd={finishDrag}>
       <div className="rel-toolbar">
         <strong>{t('表关系')}</strong>
+        {drag?.field && <span className="rel-drag-status" role="status">
+          <code>{drag.table}.{drag.field}</code> → {target ? <code>{target.table}.{target.field}</code> : t('拖到目标字段')}
+        </span>}
         <Space wrap>
           <Button
             disabled={editing || busy}
@@ -279,7 +287,7 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
               ref={canvas}
               className="rel-canvas"
               style={{ width, height, transform: 'scale(' + zoom + ')' }}
-              onDragOver={(e) => e.preventDefault()}
+              onDragOver={(e) => { if (drag && !drag.field) e.preventDefault(); }}
               onDrop={drop}
             >
               <svg width={width} height={height} aria-label={t('关系连线')}>
@@ -353,16 +361,25 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
                   {columns(table).map((col) => (
                     <div
                       className="rel-field"
+                      data-link-state={!drag?.field ? undefined : target?.table === table.name && target.field === col.name
+                        ? 'target' : drag.table === table.name && drag.field === col.name ? 'source' : 'candidate'}
                       key={col.name}
                       draggable={writable && !editing}
                       onDragStart={(e) => startDrag(e, { table: table.name, field: col.name })}
-                      onDragOver={(e) => e.preventDefault()}
+                      onDragOver={(e) => {
+                        if (!drag?.field || !writable || editing) return;
+                        e.preventDefault();
+                        if (target?.table !== table.name || target.field !== col.name) setTarget({table:table.name, field:col.name});
+                      }}
+                      onDragLeave={(e) => {
+                        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setTarget(undefined);
+                      }}
                       onDrop={(e) => {
-                        const d = drag.current;
+                        const d = drag;
                         if (!d?.field || !writable || editing) return;
                         e.preventDefault();
                         e.stopPropagation();
-                        drag.current = undefined;
+                        finishDrag();
                         create(d.table, table.name, d.field, col.name);
                       }}
                     >

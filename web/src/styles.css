@@ -33,13 +33,8 @@ body {
   background-repeat: no-repeat;
 }
 :root[data-theme='dark'] body { background-image: url('./assets/compact/background-dark.svg'); }
-/* Frosted glass panels: shared by cards, the header, and popups. */
-.ant-card,
-.app-header.ant-layout-header,
-.ant-select-dropdown,
-.ant-dropdown-menu,
-.ant-popover-inner,
-.ant-modal-content {
+/* The navigation floats above the workspace; documents and controls are solid. */
+.app-header.ant-layout-header {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
@@ -594,7 +589,7 @@ details > summary {
  --primary-hover:rgba(0,122,255,.17); --primary-active:rgba(0,122,255,.23);
  --color-border-soft:rgba(34,37,42,.07); --color-border-control:rgba(82,107,148,.22);
  --color-primary-border:rgba(0,122,255,.24);
- --glass-panel:rgba(255,255,255,.62); --glass-raised:rgba(255,255,255,.88);
+ --glass-panel:rgba(255,255,255,.62); --glass-raised:#fff;
  --glass-field:rgba(255,255,255,.55); --glass-hover:rgba(255,255,255,.8);
  --neutral-soft:rgba(120,130,140,.08); --glass-fallback:#f5f7f9;
  --glass-border:rgba(255,255,255,.72); --danger:#c53636; --danger-soft:rgba(210,50,50,.10);
@@ -604,7 +599,7 @@ details > summary {
  --primary-hover:rgba(73,156,255,.27); --primary-active:rgba(73,156,255,.34);
  --color-border-soft:rgba(255,255,255,.07); --color-border-control:rgba(188,213,255,.22);
  --color-primary-border:rgba(110,181,255,.30);
- --glass-panel:rgba(35,41,47,.62); --glass-raised:rgba(33,40,47,.90);
+ --glass-panel:rgba(35,41,47,.62); --glass-raised:#20272e;
  --glass-field:rgba(13,20,27,.3); --glass-hover:rgba(144,169,187,.14);
  --neutral-soft:rgba(149,173,190,.08); --glass-fallback:#23292f;
  --glass-border:rgba(210,229,242,.13); --danger:#ff8585; --danger-soft:rgba(255,100,100,.12);
@@ -616,7 +611,7 @@ details > summary {
 .workspace-label { padding:16px 16px 12px; }
 .app-content,.ant-card-body,.ant-modal-body { overflow-wrap:anywhere; }
 .app-content,.workspace-sidebar .ant-layout-sider-children,.ant-modal-body { overscroll-behavior:contain; }
-.ant-card { background:var(--glass-panel); }
+.ant-card { background:var(--glass-raised); border-color:var(--border); }
 .ant-card .ant-card-head-title { font-size:15px; line-height:20px; }
 .ant-card:has(.ant-table-wrapper) > .ant-card-body { padding:12px; }
 .ant-btn { border-radius:6px; font-size:13px; line-height:20px; gap:4px; box-shadow:none; }
@@ -652,12 +647,12 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
 .ant-table-wrapper { min-width:0; max-width:100%; }
 .ant-table-content { overflow-x:auto; overscroll-behavior-x:contain; }
 .ant-modal-root .ant-modal { max-width:calc(100vw - 32px); padding-bottom:0; top:16px; }
-.ant-modal .ant-modal-container { display:flex; flex-direction:column; max-height:calc(100dvh - 32px); padding:16px; border-radius:12px; background:var(--glass-raised); backdrop-filter:var(--glass-blur); }
+.ant-modal .ant-modal-container { display:flex; flex-direction:column; max-height:calc(100dvh - 32px); padding:16px; border-radius:12px; background:var(--glass-raised); }
 .ant-modal .ant-modal-header { background:transparent; margin-bottom:12px; flex-shrink:0; }
 .ant-modal .ant-modal-body { overflow:auto; min-height:0; }
 .ant-modal .ant-modal-footer { margin-top:12px; flex-shrink:0; }
 .ant-modal .ant-modal-footer .ant-btn + .ant-btn { margin-inline-start:6px; }
-.ant-select-dropdown,.ant-picker-dropdown .ant-picker-panel-container,.ant-dropdown-menu,.ant-popover-inner { background:var(--glass-raised); backdrop-filter:var(--glass-blur); border-radius:6px; }
+.ant-select-dropdown,.ant-picker-dropdown .ant-picker-panel-container,.ant-dropdown-menu,.ant-popover-inner { background:var(--glass-raised); border-radius:6px; }
 .ant-select-dropdown { padding:4px; }
 .ant-select-dropdown .ant-select-item { border-radius:4px; margin-block:1px; }
 .ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) { background:var(--primary-soft); color:var(--primary-strong); }
@@ -744,6 +739,13 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
 .personal-files > .personal-sheet-host {flex:1 0 12rem;min-height:0}
 .personal-sheet-host {width:100%;border:0}
 .workbook-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin-bottom:8px;min-width:0}
+.run-error-summary {display:block;max-width:36ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--danger)}
+.workbook-save-status {display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0 8px;color:var(--ant-color-text-secondary,var(--muted));font-variant-numeric:tabular-nums}
+.workbook-save-status b {font-weight:600}
+.run-error-summary {display:block;max-width:34ch;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--danger)}
+@media (prefers-reduced-transparency:reduce) {
+  .workspace-sidebar.ant-layout-sider,.app-header.ant-layout-header,.platform-shell .platform-bar {background:var(--glass-raised);backdrop-filter:none;-webkit-backdrop-filter:none}
+}
 .workbook-picker {width:clamp(180px,22vw,280px);max-width:100%}
 .workbook-table-summary {display:flex;align-items:center;gap:8px;min-width:100px;flex:1 1 100px;font-size:12px;color:var(--muted)}
 .workbook-table-summary>span:first-child {white-space:nowrap;flex-shrink:0}
@@ -826,14 +828,16 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
   background: var(--xiaojun-fill) padding-box,
     conic-gradient(from var(--xiaojun-rim-angle, 0deg), #91caff 0deg 210deg, #1677ff 255deg, #e6f4ff 280deg, #4096ff 302deg, #91caff 360deg) border-box;
   box-shadow: 0 2px 6px rgb(22 119 255 / 14%);
-  animation: xiaojun-rim 4s linear infinite;
 }
 .app-header .xiaojun-launch.ant-btn:hover, .app-header .xiaojun-launch.ant-btn:active {
   --xiaojun-fill: linear-gradient(110deg, #f0f8ff, #bae0ff);
   color: #002c8c;
 }
-@media (prefers-reduced-motion: reduce) {
-  .app-header .xiaojun-launch.ant-btn { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .app-header .xiaojun-launch.ant-btn:focus-visible { animation: xiaojun-rim 1.2s ease-out 1; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .app-header .xiaojun-launch.ant-btn:hover { animation: xiaojun-rim 1.2s ease-out 1; }
 }
 .xiaojun-launch .ant-btn-icon {
   display: grid;

@@ -123,6 +123,7 @@ type sourceBook struct {
 	Title     string                   `json:"title"`
 	Sheets    []string                 `json:"tables"`
 	Revision  int64                    `json:"revision,omitempty"`
+	SyncedAt  string                   `json:"synced_at,omitempty"`
 	SyncError string                   `json:"sync_error,omitempty"`
 	Schema    []management.ImportTable `json:"schema,omitempty"`
 }
@@ -177,7 +178,7 @@ func handleSourceWorkbooks(w http.ResponseWriter, r *http.Request, m *management
 		return
 	}
 	if r.Method == "GET" && suffix == "" {
-		rows, err := m.DB.QueryContext(ctx, `SELECT B.ID_,B.TITLE_,S.SHEETS_,B.REVISION_,S.SYNC_ERROR_,S.PREFIX_ FROM main.SOURCE_WORKBOOK S JOIN main.PERSONAL_WORKBOOK B ON S.BOOK_=B.ID_ JOIN main.SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE' ORDER BY S.rowid`, source)
+		rows, err := m.DB.QueryContext(ctx, `SELECT B.ID_,B.TITLE_,S.SHEETS_,B.REVISION_,S.SYNC_ERROR_,S.PREFIX_,COALESCE(T.synced_at,'') FROM main.SOURCE_WORKBOOK S JOIN main.PERSONAL_WORKBOOK B ON S.BOOK_=B.ID_ JOIN main.SOURCE_REGISTRY R ON R.DATABASE_ID_=S.SOURCE_ LEFT JOIN main.workbook_sync_time T ON T.book=B.ID_ WHERE S.SOURCE_=? AND R.STATE_='ACTIVE' ORDER BY S.rowid`, source)
 		if err != nil {
 			platformError(w, err)
 			return
@@ -187,7 +188,7 @@ func handleSourceWorkbooks(w http.ResponseWriter, r *http.Request, m *management
 		for rows.Next() {
 			var b sourceBook
 			var sheets string
-			if err = rows.Scan(&b.ID, &b.Title, &sheets, &b.Revision, &b.SyncError, &b.Prefix); err == nil {
+			if err = rows.Scan(&b.ID, &b.Title, &sheets, &b.Revision, &b.SyncError, &b.Prefix, &b.SyncedAt); err == nil {
 				err = json.Unmarshal([]byte(sheets), &b.Sheets)
 			}
 			if err != nil {

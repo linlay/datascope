@@ -164,7 +164,7 @@ export default function DataSources({ db }: { db: Database }) {
      {!!data.tasks.length && !creating && !data.tasks.some(task => `${task.name} ${task.id} ${task.description}`.toLowerCase().includes(search.toLowerCase())) && <li><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('没有匹配的导入任务')} /></li>}
     </ul>
    </Card>
-   <Card className="action-editor-panel source-task-editor" title={<Space>{t('导入详情')}{dirty && <Tag color="orange">{t('未保存')}</Tag>}</Space>} extra={draft && <Space wrap>
+   <Card className="action-editor-panel source-task-editor" title={<Space>{t('导入详情')}{draft && <span role="status">{dirty || !draft.revision ? <Tag color="orange">{t('未保存')}</Tag> : <Tag>{t('已存版本')} v{draft.revision}</Tag>}</span>}</Space>} extra={draft && <Space wrap>
     <IconButton label={t('数据运行记录')} icon={<HistoryOutlined />} disabled={busy || !draft.revision} onClick={() => navigate('data-runs', undefined, { task: draft.id })} />
     <IconButton label={t('回滚试运行')} icon={<PlayCircleOutlined />} disabled={busy || dirty || !draft.revision} onClick={() => openRun(draft, true)} />
     <Button icon={<PlayCircleOutlined />} size="small" disabled={busy || dirty || !draft.revision} onClick={() => openRun(draft, false)}>{t('立即运行')}</Button>

@@ -5,26 +5,30 @@ import { managementCall, platformRequest, type KnowledgeSearch, type Database } 
 import { DatabaseIcon } from '../components/DatabaseIcon';
 import { navigate, type WorkspacePage } from '../navigation';
 import { usePreferences } from '../ui/preferences';
+import { useListReturn } from '../ui/listReturn';
 import WorkspaceTour from './WorkspaceTour';
 import './workspace-overview.css';
 
-type Props={openChat?:()=>void; space:string; assets:Database[]; userID:number; admin:boolean; refresh:()=>Promise<void>};
+type Props={openChat?:()=>void; space:string; spaceID:string; assets:Database[]; userID:number; admin:boolean; refresh:()=>Promise<void>};
 type Content={page:WorkspacePage;source:string;id:string;title:string;kind:string};
 const contentKey=(item:Content)=>JSON.stringify([item.source,item.page,item.id]);
 function status(db:Database){return !db.last_check?'尚未检查':db.last_check.failed?'检查失败':'检查成功';}
 
-export default function WorkspaceOverview({openChat,space,assets,userID,admin,refresh}:Props){
+export default function WorkspaceOverview({openChat,space,spaceID,assets,userID,admin,refresh}:Props){
  const {t,language}=usePreferences();
- const [query,setQuery]=useState(''),[filter,setFilter]=useState(''),[busy,setBusy]=useState(false);
+ const list=useListReturn<{query:string; filter:string; browse:boolean; term:string; recentOnly:boolean; assetPage:number; contentPage:number}>('space:'+spaceID);
+ const [query,setQuery]=useState(list.initial?.query || ''),[filter,setFilter]=useState(list.initial?.filter || ''),[busy,setBusy]=useState(false);
+ const [assetPage,setAssetPage]=useState(list.initial?.assetPage || 1),[contentPage,setContentPage]=useState(list.initial?.contentPage || 1);
  const seenKey='datascope-workspace-tour-'+userID;
  const [seen,setSeen]=useState(()=>localStorage.getItem(seenKey)==='1'),[tour,setTour]=useState(false);
  const failed=assets.filter(d=>d.last_check?.failed);
  const visible=assets.filter(d=>d.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())&&(!filter||status(d)===filter))
   .sort((a,b)=>Number(!!b.last_check?.failed)-Number(!!a.last_check?.failed)||a.name.localeCompare(b.name,language));
- const go=(page:WorkspacePage,d:Database)=>navigate(page,undefined,{organization:d.organization_id,database:d.id});
+ function remember(id:string) { list.remember(id,{query,filter,browse,term,recentOnly,assetPage,contentPage}); }
+ const go=(page:WorkspacePage,d:Database)=>{remember(d.id);navigate(page,undefined,{organization:d.organization_id,database:d.id});};
  const can=(d:Database,p:string)=>admin||!!d.permissions?.includes(p);
- const [browse,setBrowse]=useState(false),[content,setContent]=useState<Content[]>([]),[catalogError,setCatalogError]=useState(''),[loadingContent,setLoadingContent]=useState(false);
- const [term,setTerm]=useState(''),[recentOnly,setRecentOnly]=useState(false);
+ const [browse,setBrowse]=useState(list.initial?.browse || false),[content,setContent]=useState<Content[]>([]),[catalogError,setCatalogError]=useState(''),[loadingContent,setLoadingContent]=useState(false);
+ const [term,setTerm]=useState(list.initial?.term || ''),[recentOnly,setRecentOnly]=useState(list.initial?.recentOnly || false);
  const historyKey='datascope-content-'+userID+'-'+(assets[0]?.organization_id || space);
  const [recent,setRecent]=useState<string[]>(()=>{
   try {const keys=JSON.parse(localStorage.getItem(historyKey)||'[]');return Array.isArray(keys)?keys:[];}catch{return [];}
@@ -63,6 +67,7 @@ export default function WorkspaceOverview({openChat,space,assets,userID,admin,re
  const contentRows=content.filter(item=>(!recentOnly||recent.includes(contentKey(item))) && [item.title,item.kind,item.source].join(' ').toLowerCase().includes(term.trim().toLowerCase()));
  if(recentOnly)contentRows.sort((a,b)=>recent.indexOf(contentKey(a))-recent.indexOf(contentKey(b)));
  function openContent(item:Content){
+  remember(contentKey(item));
   const key=contentKey(item),next=[key,...recent.filter(k=>k!==key)].slice(0,30);
   setRecent(next);try{localStorage.setItem(historyKey,JSON.stringify(next));}catch{}
   navigate(item.page,item.id,{organization:assets.find(d=>d.id===item.source)?.organization_id,database:item.source,
@@ -79,17 +84,17 @@ export default function WorkspaceOverview({openChat,space,assets,userID,admin,re
   return match?<Button type="link" onClick={()=>go(match[1],d)}>{t(match[2])} →</Button>:'—';
  }
  const openTour=()=>{localStorage.setItem(seenKey,'1');setSeen(true);setTour(true)};
- return <section className="ws-overview">
+ return <section ref={list.root} className="ws-overview">
   <header className="ws-banner"><div><small>{space}</small><h1>{t('空间工作台')}</h1>
-   <Button icon={<BookOutlined/>} type={!seen||!assets.length?'primary':'default'} onClick={openTour}>{t(!seen||!assets.length?'了解 DataScope 工作流程':'系统导览')}</Button></div>
+   <Button aria-label={t(!seen||!assets.length?'了解 DataScope 工作流程':'系统导览')} icon={<BookOutlined/>} type={!seen||!assets.length?'primary':'default'} onClick={openTour}>{t(!seen||!assets.length?'了解 DataScope 工作流程':'系统导览')}</Button></div>
    <dl>{[['可见数据源',assets.length],['已启用 MCP',assets.filter(d=>d.mcp_enabled).length],['最近检查失败',failed.length]].map(([label,n])=><div key={label}><dt>{t(String(label))}</dt><dd>{n.toLocaleString(language)}</dd></div>)}</dl></header>
   <section className="ws-assets"><header><h2>{t('空间资产')}</h2><Space wrap>
-   <Input allowClear value={query} aria-label={t('搜索资产名称')} placeholder={t('搜索资产名称')} onChange={e=>setQuery(e.target.value)}/>
-   <Select value={filter} aria-label={t('最近检查')} onChange={setFilter} options={['','检查失败','检查成功','尚未检查'].map(v=>({value:v,label:t(v||'全部检查结果')}))}/>
+   <Input allowClear value={query} aria-label={t('搜索资产名称')} placeholder={t('搜索资产名称')} onChange={e=>{setQuery(e.target.value);setAssetPage(1);}}/>
+   <Select value={filter} aria-label={t('最近检查')} onChange={value=>{setFilter(value);setAssetPage(1);}} options={['','检查失败','检查成功','尚未检查'].map(v=>({value:v,label:t(v||'全部检查结果')}))}/>
    <Button loading={busy} icon={<ReloadOutlined/>} onClick={async()=>{setBusy(true);try{await refresh()}finally{setBusy(false)}}}>{t('刷新')}</Button>
   </Space></header>
-  <Table<Database> rowKey="id" size="small" dataSource={visible} scroll={{x:640}} pagination={{pageSize:8,hideOnSinglePage:true}}
-   locale={{emptyText:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(assets.length?'没有匹配的资产':'当前工作区暂无可用数据源')}/>}} columns={[
+  <Table<Database> rowKey="id" size="small" dataSource={visible} scroll={{x:640}} pagination={{current:assetPage,onChange:setAssetPage,pageSize:8,hideOnSinglePage:true}}
+   onRow={d=>({'data-return-id':d.id} as React.HTMLAttributes<HTMLElement>)} locale={{emptyText:<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t(assets.length?'没有匹配的资产':'当前工作区暂无可用数据源')}/>}} columns={[
     {title:t('数据源'),render:(_,d)=><Space><DatabaseIcon driver={d.driver}/><strong>{d.name}</strong></Space>},
     {title:t('类型'),render:(_,d)=>d.workbook?t('工作簿'):d.driver},
     {title:t('最近检查'),render:(_,d)=><div><Tag color={d.last_check?.failed?'red':d.last_check?'green':undefined}>{t(status(d))}</Tag>
@@ -99,10 +104,10 @@ export default function WorkspaceOverview({openChat,space,assets,userID,admin,re
    ]}/>
   </section>
   <section className="ws-assets"><header><h2>{t('已发布内容')}</h2><Button onClick={()=>setBrowse(v=>!v)}>{t(browse?'收起目录':'浏览目录')}</Button></header>
-   {browse && <><Space><Input allowClear placeholder={t('搜索')} value={term} onChange={e=>setTerm(e.target.value)}/>
-    <Button type={recentOnly?'primary':'default'} onClick={()=>setRecentOnly(v=>!v)}>{t('最近打开')}</Button></Space>
+   {browse && <><Space><Input allowClear placeholder={t('搜索')} value={term} onChange={e=>{setTerm(e.target.value);setContentPage(1);}}/>
+    <Button type={recentOnly?'primary':'default'} onClick={()=>{setRecentOnly(v=>!v);setContentPage(1);}}>{t('最近打开')}</Button></Space>
     {catalogError && <p role="alert">{t('部分目录加载失败')} · {catalogError}</p>}
-    <Table<Content> loading={loadingContent} size="small" rowKey={contentKey} dataSource={contentRows} pagination={{pageSize:8,hideOnSinglePage:true}} columns={[
+    <Table<Content> loading={loadingContent} size="small" rowKey={contentKey} dataSource={contentRows} onRow={item=>({'data-return-id':contentKey(item)} as React.HTMLAttributes<HTMLElement>)} pagination={{current:contentPage,onChange:setContentPage,pageSize:8,hideOnSinglePage:true}} columns={[
      {title:t('名称'),render:(_,item)=><Button type="link" onClick={()=>openContent(item)}>{item.title}</Button>},
      {title:t('类型'),render:(_,item)=>t(item.kind)},{title:t('数据源'),render:(_,item)=>assets.find(d=>d.id===item.source)?.name},
     ]}/></>}

@@ -14,7 +14,7 @@ export function IconButton({ label, help, ...props }: Omit<ButtonProps, 'childre
 
 export function SaveButton(props: Omit<ButtonProps, 'children' | 'icon' | 'aria-label'>) {
  const t = useI18n();
- return <Button type="primary" {...props} icon={<SaveOutlined />}>{t('保存')}</Button>;
+ return <Button type="primary" {...props} aria-label={t('保存')} icon={<SaveOutlined />}>{t('保存')}</Button>;
 }
 
 export function useSaveModalProps() {

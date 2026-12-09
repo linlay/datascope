@@ -1,6 +1,6 @@
 /* Shared materials and type scale for the platform administration shell. */
 .platform-shell.ant-layout {
-  --surface: var(--glass-panel);
+  --surface: var(--glass-raised);
   --ink: var(--ant-color-text, #182633);
   --line: var(--border);
   --accent: var(--primary-strong);
@@ -26,7 +26,7 @@
   flex-direction: column;
   padding: 30px 14px 16px;
   border-inline-end: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--glass-panel);
   backdrop-filter: var(--glass-blur);
   overflow-y: auto;
 }
@@ -60,20 +60,29 @@
 .platform-shell .ant-card-head,.platform-shell .ant-card-body {padding-inline:clamp(14px,1.7vw,26px)}
 .platform-main .ant-space-item {min-width:0}
 .platform-kpis {
-  position:relative;isolation:isolate;overflow:hidden;
+  position:relative;isolation:isolate;overflow:hidden;container-type:inline-size;
   display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;
   padding:clamp(18px,2.3vw,32px) 8px;border:1px solid var(--line);border-radius:10px;color:var(--ink);
   background:linear-gradient(110deg,var(--primary-soft),transparent 68%),var(--glass-raised);
 }
-.platform-kpis>div {display:flex;flex-direction:column;justify-content:space-between;gap:16px;min-width:0;padding:0 clamp(10px,1.6vw,26px);border-inline-start:1px solid var(--line)}
+.platform-kpis>div {display:flex;flex-direction:column;justify-content:center;gap:12px;min-width:0;padding:0 clamp(10px,1.6vw,26px);border-inline-start:1px solid var(--line)}
 .platform-kpis>div:first-child {border:0}
 .platform-kpis span {font-weight:550;color:var(--muted)}
-.platform-kpis strong {font:550 clamp(26px,3.1vw,50px)/1 "Segoe UI",sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.platform-kpis strong {font:550 clamp(24px,4cqi,44px)/1 "Segoe UI",sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.platform-kpis>div:last-child strong {white-space:nowrap}
 .platform-shell .ant-table {font-variant-numeric:tabular-nums}
-.platform-shell .platform-main .platform-priority {margin-bottom:18px;border-inline-start:3px solid var(--primary)}
+.platform-shell .platform-main .platform-priority {border-inline-start:3px solid var(--danger)}
 .platform-priority .ant-table-thead th {font-weight:600}
 .platform-issue-count {font-variant-numeric:tabular-nums;color:var(--muted)}
-.platform-charts {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;margin:18px 0}
+.platform-summary-grid {display:grid;gap:16px;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-areas:"kpis kpis" "trend health" "issues issues"}
+.platform-summary-grid[data-issues=true] {grid-template-areas:"issues issues" "kpis kpis" "trend health"}
+.platform-kpis {grid-area:kpis}
+.platform-activity {grid-area:trend;min-width:0}
+.platform-health {grid-area:health;min-width:0}
+.platform-issues {grid-area:issues;min-width:0}
+@media (min-width:1500px) {
+  .platform-summary-grid[data-issues=true] {grid-template-areas:"issues trend" "kpis health"}
+}
 .platform-trend {width:100%;display:block;max-height:240px;color:var(--muted)}
 .platform-trend text {font:12px monospace;fill:currentColor}
 .platform-checks {display:flex;align-items:center;justify-content:space-around;gap:15px;min-height:160px;flex-wrap:wrap}
@@ -115,14 +124,14 @@
 .directory-action {display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding-top:11px;border-top:1px solid var(--line);color:var(--accent);font-weight:600}
 @media (prefers-reduced-motion:no-preference) {
   .directory-card,.directory-category {transition:border-color .16s,box-shadow .16s,transform .16s}
-  .directory-card:hover {transform:translateY(-2px);box-shadow:var(--glass-shadow)}
+  .directory-card:hover {box-shadow:var(--glass-shadow)}
 }
 @media (max-width:1000px) {
   .platform-shell.ant-layout {grid-template-columns:174px minmax(0,1fr)}
   .platform-bar {padding-inline:10px}
   .platform-brand {gap:8px;padding-inline:2px}
   .platform-main {padding:24px 18px}
-  .platform-charts {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+  .platform-summary-grid {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
 }
 @media (max-width:760px) {
   .platform-shell.ant-layout {display:block}
@@ -137,7 +146,8 @@
   .platform-bar nav button {flex-direction:column;justify-content:flex-start;min-height:46px;text-align:center;padding:6px 2px;gap:3px;font-size:12px;line-height:1.25;overflow-wrap:anywhere}
   .platform-main {padding:22px 14px}
   .platform-heading {margin-bottom:16px}
-  .platform-charts {grid-template-columns:minmax(0,1fr)}
+  .platform-summary-grid {grid-template-columns:minmax(0,1fr);grid-template-areas:"kpis" "trend" "health" "issues"}
+  .platform-summary-grid[data-issues=true] {grid-template-areas:"issues" "kpis" "trend" "health"}
   .platform-kpis {grid-template-columns:repeat(3,minmax(0,1fr));row-gap:24px;padding:20px 6px}
   .platform-kpis>div:nth-child(4) {border:0}
   .platform-kpis>div {gap:8px}

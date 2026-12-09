@@ -145,7 +145,7 @@ export function AuditPage({databases}:{databases:Pick<Database,'id'|'name'|'perm
   <Card title={t('日志记录')} extra={<IconButton label={t('刷新')} icon={<ReloadOutlined />} loading={busy} onClick={()=>setQuery(old=>({...old,refresh:old.refresh+1}))} />}>
    {error&&<Alert type="error" showIcon title={t('日志查询失败')} description={error} style={{marginBottom:12}}/>}
    <Table<AuditEvent> rowKey="id" size="small" loading={busy} dataSource={result?.items??[]} scroll={{x:1400}} locale={{emptyText:<Empty description={t('没有符合条件的日志')}/>}} pagination={{current:query.page,pageSize:query.size,total:result?.total??0,showSizeChanger:true,pageSizeOptions:[20,50,100,200],showTotal:total=>t('共 {count} 条',{count:total}),onChange:(page,size)=>setQuery(old=>({...old,page:size===old.size?page:1,size}))}} columns={[
-    {title:t('时间'),dataIndex:'started_at',width:180,render:value=>new Date(value).toLocaleString()},
+    {title:t('时间'),dataIndex:'started_at',width:180,render:value=><time dateTime={value}>{new Date(value).toLocaleString()}</time>},
     {title:t('数据库'),dataIndex:'database_id',width:150,render:dbName},
     {title:t('操作用户'),dataIndex:'actor_id',width:160,render:(_,event)=>eventActor(event)},
     {title:t('来源'),dataIndex:'source',width:130,render:value=>t(sourceLabels[value]??value)},

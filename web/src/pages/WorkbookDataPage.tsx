@@ -7,14 +7,14 @@ import { ImportSchemaEditor } from '../components/ImportSchemaEditor';
 import { WorkbookEditor } from '../components/WorkbookEditor';
 import { TableFileActions } from '../components/TableFileActions';
 import { navigate, useRouteChoice } from '../navigation';
-import { useI18n } from '../ui/preferences';
+import { usePreferences } from '../ui/preferences';
 
 export function WorkbookDataPage(props: { db: Database; canEdit: boolean; children: ReactNode }) {
   return <WorkbookSource key={props.db.id} {...props}/>;
 }
 
 function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: boolean; children: ReactNode }) {
-  const t = useI18n();
+  const { t, language } = usePreferences();
   const [mode, setMode] = useRouteChoice('display', canEdit ? 'edit' : 'database', canEdit ? ['edit', 'database'] : ['database']);
   const [error, setError] = useState('');
   const [books, setBooks] = useState<SourceWorkbook[]>([]);
@@ -169,9 +169,13 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
         ]} onChange={value=>{setError('');setMode(value);}}/>}
     </div>
     {error && <Alert type="error" showIcon title={t(error)}/>}
+    {book && <div className="workbook-save-status" role="status">
+      <span>{t('已存版本')} <b>v{book.revision}</b></span>
+      <span>{t('最近成功同步')} {book.synced_at ? <time dateTime={book.synced_at}>{new Date(book.synced_at).toLocaleString(language)}</time> : '—'}</span>
+    </div>}
     {rejection && <Alert type="error" showIcon title={t('工作簿未保存')}
       description={t(rejection[1])+'「'+rejection[2]+'」'}/>}
-    {book?.sync_error && !rejection && <Alert type="warning" showIcon title={t('工作簿同步失败')} description={book.sync_error}/>}
+    {book?.sync_error && !rejection && <Alert type="warning" showIcon title={t('工作簿已保存，数据库同步失败')} description={book.sync_error}/>}
     <div className="workbook-drop-host" ref={tableHost}>
       {mode === 'database' ? <Fragment key={books.map(b=>b.id+'-'+b.revision).join(',')}>{children}</Fragment> :
         book && <WorkbookEditor key={editorVersion} id={db.id} book={book.id} database onError={setError}/>}

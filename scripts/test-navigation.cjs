@@ -75,5 +75,5 @@ for (const path of ['database', 'database-configuration']) {
  assert.equal(location.hash, '#/audit?database=default&outcome=success');
 }
 assert.equal(readRoute('#/view-configuration/%invalid').selection, undefined);
-assert.equal(readRoute('#/unknown').page, 'database');
+assert.equal(readRoute('#/unknown').page, 'overview');
 console.log('PASS configuration and workbench routes, old bookmarks, resource selection, parameters, and database switching');

@@ -148,6 +148,11 @@
   border: 1px solid #738497;
   border-radius: 50%;
 }
+.rel-drag-status { flex:1; color:var(--primary-strong); overflow-wrap:anywhere; }
+.rel-field[data-link-state="candidate"] i { border:2px dashed var(--rel-accent); }
+.rel-field[data-link-state="source"] { box-shadow:inset 3px 0 var(--rel-accent); }
+.rel-field[data-link-state="target"] { background:var(--primary-soft); outline:2px solid var(--rel-accent); outline-offset:-2px; }
+.rel-field:is([data-link-state="source"],[data-link-state="target"]) i { background:var(--rel-accent); border-color:var(--rel-accent); }
 .rel-expand {
   width: 100%;
   padding: 5px;

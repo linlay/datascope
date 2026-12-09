@@ -2,11 +2,15 @@
 
 ## Workspace overview
 
+Open an asset or published item, then return to the same workspace to restore your search, filters and page. If the item is still visible, focus returns to its row. In the tour, use Previous chapter or Next chapter, or jump to a chapter from the menu. Autoplay is unavailable when the system requests reduced motion.
+
 Regular users signing in from the default entry open Workspace overview. Return from the sidebar or open `#/workspace`. Switch spaces in the header to see authorized sources. Failed checks appear first. Search by asset name or filter by check result, then open the workbook, query or configuration according to your permissions. Last observed check shows the result and time recorded by this server process. Sources without an observation since restart show Not checked yet. Refresh reads existing observations. On first use or in an empty space, choose Explore the DataScope workflow. Reopen it from System tour. The tour fills the window. Scroll or choose a chapter from the menu at the top right to follow three orders from Excel or a relational database through queries, actions, knowledge, views, MCP and a Xiaojun answer. Drag the workbook, switch identities, confirm an action or inspect the orders behind the total. These interactions use the orders in the tour. When a space is selected, choose Ask Xiaojun AI to open a live chat with that space’s connector. Choose Close tour at the top right or press Esc to return to the workspace.
 
 In the workspace, open **Published content → Browse directory** to search accessible views and knowledge by name. Platform administrators can also search published BI dashboards. Opening a view from the directory uses business preview and loads it after any required space authentication. **Recently opened** lists still-visible items opened from the directory in this browser.
 
 ## Platform console
+
+On wide screens, outstanding issues take priority with their impact and actions; narrow screens stack the panels. After entering a workspace from the resource directory, the Platform console button returns to the same category, search and resource position.
 
 When issues need attention, the overview shows their count, affected resources and actions first. Hover over a failed audit status to read its recorded error, or expand the row for full details.
 
@@ -23,6 +27,8 @@ Choose Open workspace or Open data source to manage the target as yourself, with
 In the database workspace, regular users see their own spaces and authorized sources. After removal from a team, subsequent requests from existing web and management MCP sessions lose that team's access. Rejoining requires fresh grants.
 
 ## Excel workbooks and table data
+
+Below the workbook selector, check the version saved on the server and the last successful database sync time (a dash means no time is recorded). “Workbook saved; database sync failed” means queries still use the previous successful data. “Workbook not saved” means the edit was rejected and the saved version did not advance. Check the accompanying reason.
 
 The online editor's menus, toolbar and messages follow the DataScope interface language: Simplified Chinese or English. The language is applied when opening a workbook. After changing the interface language, reopen the workbook to apply it; changing language does not reload an active editing session.
 
@@ -124,6 +130,8 @@ Publication updates the selected configuration groups. Business data, connection
 
 ## Query configuration, SQL workbench and table data
 
+When dragging a field in the relationship graph, dashed ports mark available targets and a solid outline marks the current target. The toolbar names both endpoints. Dropping opens the relationship editor without saving. Alternatively, use New relationship to choose the endpoints without dragging.
+
 On desktop, the relationship canvas fills the space between the toolbar and the relationship list. On narrow screens, the table list, canvas and open relationship editor stack vertically. The SQL workbench also stacks the original and rewritten SQL panes when space is limited.
 
 In Query configuration → Relationship graph, search for or drag in registered tables. Drag a header to move a card. Drag a source field onto a target field, or choose New relationship to select both endpoints. Give it a business name, an optional reverse name and a cardinality. Add field mapping keeps composite keys together and combines the pairs with AND. Import database foreign keys lists constraints with both tables registered. For older snapshots, check the schema and confirm changes first. Viewing configuration requires config.read; saving and disabling require config.write. Layouts are stored in this browser per user and database.
@@ -145,6 +153,8 @@ The SQL workbench and MCP `query` also support `SHOW TABLES`, `SHOW COLUMNS FROM
 In **Table data**, click a column header to cycle through ascending, descending and default order. Click its filter icon, enter an exact value and select **Apply filter**. One column filter can be combined with the all-column search. Click × on the filter tag to clear it. Sorting and filtering apply across pages. Expand **SQL editor** to edit the SELECT statement for the current table. Click **Execute** to return up to 200 rows, then collapse the editor to continue browsing. This page requires full query access. To check a business user's visibility, use that identity in the SQL workbench.
 
 ## Data sources, import scripts and schedules
+
+The import detail header distinguishes an unsaved draft from its saved version. Run history shows the error summary next to the status; open the details for the full reason and logs. Save and connection-test results also remain in the database basic-information panel.
 
 Import list and Import details align at the top and scroll independently, keeping panel headings and actions visible. Task name and identifier fields share a row when the details pane is wide enough and stack when space is limited.
 
@@ -212,6 +222,8 @@ Create entries for business terms, metric definitions or query examples in knowl
 In View configuration, Preview HTML opens a separate dialog with scrolling confined to the preview frame; closing it returns to the original editor position. Create an HTML view from a template, enter its identifier, name and HTML, and save the draft. In the view workbench, preview with sample data, then use an identity preview to verify visible records, fields and empty results. After publication, load it in the real business preview with your own business identity. Actions invoked there can perform real writes. To recommend the view for queries, select MCP display recommendation in View configuration and choose it in the dialog. This is optional: clients decide whether to use it, and it does not change query data or the SQL workbench. If only the identity preview is empty, run the underlying query with the same database and identity and check the field names.
 
 ## Editing and reading BI pages
+
+While dragging a component, the placeholder shows its destination, width and final position. Changing a reader filter queries only linked cards. A pending card keeps its previous height without displaying the previous values. Unlinked cards retain their results and identify excluded conditions under the scope summary.
 
 For daily spending per user, set the line chart’s **X axis** to `booked_on` and its date grain to Day. Under **Y axis**, select `amount` as the field and Sum as the calculation. Set **Split lines by** to `user_id` for one point per user per day. Leave the split empty to show a single total across users. Dedicated models offer a predefined metric directly.
 
