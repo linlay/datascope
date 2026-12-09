@@ -46,6 +46,23 @@ async function openWorkspace(t,hash,options={}) {
   return page;
 }
 
+test('database upload exposes one picker and lists the selected files',async t=>{
+  const page=await openWorkspace(t,'database?organization=space&database=src-01');
+  await page.getByRole('combobox',{name:'切换数据库'}).click();
+  await page.locator('.ant-select-dropdown:visible').getByText('新增数据库',{exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:/新增数据库/});
+  await dialog.getByLabel('创建方式',{exact:true}).click();
+  await page.locator('.ant-select-dropdown:visible').getByText('上传文件',{exact:true}).click();
+  const button=dialog.getByRole('button').filter({hasText:'选择数据文件'});
+  await button.waitFor();
+  assert.equal(await dialog.locator('input[type=file]:visible').count(),0);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button.click()]);
+  await chooser.setFiles(['first.csv','second.tsv'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('id\n1')})));
+  const status=dialog.getByRole('status');
+  await status.getByText(/first\.csv.*second\.tsv/).waitFor();
+  await dialog.getByRole('button',{name:'预览并编辑导入结构'}).waitFor();
+});
+
 test('release package picker follows the interface language and accepts a corrected file with the same name',async t=>{
   const page=await openWorkspace(t,'database-configuration?organization=space&database=src-01',{locale:'en-US'});
   await page.route('**/api/management/release',route=>route.fulfill({json:{changes:[],issues:[],applied:false}}));
@@ -59,6 +76,7 @@ test('release package picker follows the interface language and accepts a correc
     await dialog.getByRole('tab',{name:en?'Import and publish':'导入并发布'}).click();
     const button=dialog.getByRole('button',{name:en?'Choose package':'选择配置包'});
     await dialog.getByRole('status').getByText(en?'No file selected':'尚未选择文件').waitFor();
+    assert.equal(await dialog.locator('input[type=file]:visible').count(),0);
     for (const contents of ['{','{"version":1,"source":"dev","revision":1}']) {
       const chooser=page.waitForEvent('filechooser');
       await button.focus();

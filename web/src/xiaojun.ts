@@ -74,7 +74,11 @@ export async function prepareChat(base: string, build: () => Archive | Promise<A
   }
   const waitOp = (op: Operation) => poll('connector-operations/' + encodeURIComponent(op.operationId), op);
   const active = detail?.activeOperations.find(op => ['install','update'].includes(op.kind));
-  if (active) {await waitOp(active); detail = await request<Detail>(path)}
+  if (active) {
+    progress('正在安装或更新连接器');
+    await waitOp(active);
+    detail = await request<Detail>(path);
+  }
   const digest = packageDigest(pkg.files);
   const matches = (d?: Detail) => {
     if (d?.installationState !== 'installed' || !d.installation) return false;

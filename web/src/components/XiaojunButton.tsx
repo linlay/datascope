@@ -5,6 +5,8 @@ import { buildConnectorZip, type ConnectorOption } from '../connectorZip';
 import { appURL, managementCall } from '../api';
 import { prepareChat, type Ask } from '../xiaojun';
 import { useI18n } from '../ui/preferences';
+import waitPage from './xiaojun-wait.html?raw';
+import connectorArt from '../assets/xiaojun-connector.png';
 
 type Prompt = {
   action: Parameters<Ask>[0];
@@ -28,10 +30,21 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
     const controller = new AbortController();
     running.current = controller;
     let tab = window.open('about:blank', '_blank');
+    let heading: HTMLHeadingElement | null = null;
     if (tab) {
       tab.opener = null;
-      tab.document.title = t('问小君');
-      tab.document.body.textContent = t('正在检查连接器');
+      const doc = tab.document;
+      const viewport = doc.createElement('meta');
+      viewport.name = 'viewport';
+      viewport.content = 'width=device-width, initial-scale=1';
+      doc.head.append(viewport);
+      doc.body.innerHTML = waitPage;
+      doc.documentElement.lang = document.documentElement.lang;
+      doc.title = t('问小君');
+      doc.querySelector('header span')!.textContent = doc.title;
+      doc.querySelector('img')!.src = new URL(connectorArt, document.baseURI).href;
+      doc.querySelector('p')!.textContent = t('如需安装，将自动继续。');
+      heading = doc.querySelector('h1');
     }
     const closePendingTab = () => { tab?.close(); tab = null; };
     controller.signal.addEventListener('abort', closePendingTab, {once:true});
@@ -55,7 +68,10 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
         controller.signal.throwIfAborted();
         return {...buildConnectorZip(org, new URL(settings.mcp_endpoint, window.location.origin), settings), memberSpace:settings.auto_authorize_space, refreshMemberAuth:settings.session_auth === 'oauth'};
       };
-      const url = await prepareChat(appURL('/api/xiaojun/'), buildPackage, controller.signal, ask, setStatus);
+      const url = await prepareChat(appURL('/api/xiaojun/'), buildPackage, controller.signal, ask, stage => {
+        setStatus(stage);
+        if (tab && !tab.closed && heading) heading.textContent = t(stage);
+      });
       if (controller.signal.aborted) return;
       if (tab && !tab.closed) {
         tab.location.replace(url);

@@ -881,5 +881,7 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
  .app-header .workspace-selectors .ant-select {width:100%!important;max-width:100%}
 }
 
+/* Ant Design forms set file inputs to display: block, overriding the native hidden attribute. */
+input[type="file"][hidden] { display: none !important; }
 .file-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .file-picker > .ant-typography { min-width: 0; overflow-wrap: anywhere; }

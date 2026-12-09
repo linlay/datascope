@@ -1171,6 +1171,7 @@ export const english: Record<string,string> = {
   "无法读取小君 AI 会话密钥": "The Xiaojun AI session key could not be read.",
   "问小君": "Ask Xiaojun",
   "正在检查连接器": "Checking connector",
+  "如需安装，将自动继续。": "Installation will start automatically if needed.",
   "正在安装或更新连接器": "Installing or updating connector",
   "正在授权连接器": "Authorizing connector",
   "授权空间连接器": "Authorize space connector",
