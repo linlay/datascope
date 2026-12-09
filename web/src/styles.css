@@ -26,13 +26,14 @@ body {
 body {
   margin: 0;
   -webkit-font-smoothing: antialiased;
-  background-color: var(--bg-base);
+  background-color: #f5f7f9;
+  background-image: url('./assets/compact/background-light.svg');
   color: var(--ink);
   background-size: 100% 100%;
   background-attachment: fixed;
   background-repeat: no-repeat;
 }
-:root[data-theme='dark'] body { background-image: url('./assets/compact/background-dark.svg'); }
+:root[data-theme='dark'] body { background-color: var(--bg-base); background-image: url('./assets/compact/background-dark.svg'); }
 /* The navigation floats above the workspace; documents and controls are solid. */
 .app-header.ant-layout-header {
   -webkit-backdrop-filter: var(--glass-blur);

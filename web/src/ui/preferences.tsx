@@ -54,7 +54,7 @@ function buildTheme(dark: boolean, touch: boolean): ThemeConfig {
    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", sans-serif',
    fontSize:13, controlHeight:touch?44:32, controlHeightSM:touch?44:32,
    borderRadius:6, borderRadiusSM:6, borderRadiusLG:12,
-   colorPrimary:primary, colorBgContainer:surface, colorBgElevated:surface, colorBgLayout:dark?'transparent':surface,
+   colorPrimary:primary, colorBgContainer:surface, colorBgElevated:surface, colorBgLayout:'transparent',
    colorBorderSecondary:dark?'#38424c':'#d9d9d9',
    ...(!dark && {
     colorText:'#262626', colorTextSecondary:'#595959', colorTextTertiary:'#595959', colorBorder:'#d9d9d9',
