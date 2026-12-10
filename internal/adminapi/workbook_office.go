@@ -213,6 +213,10 @@ func (o *workbookOffice) editor(w http.ResponseWriter, file workbookInfo, user m
 	if !strings.HasSuffix(strings.ToLower(title), ".xlsx") {
 		title += ".xlsx"
 	}
+	displayName := strings.TrimSpace(user.Name)
+	if displayName == "" {
+		displayName = user.Username
+	}
 	config := jwt.MapClaims{
 		"documentType": "cell", "type": "desktop", "height": "100%", "width": "100%",
 		"document": map[string]any{
@@ -224,7 +228,7 @@ func (o *workbookOffice) editor(w http.ResponseWriter, file workbookInfo, user m
 			"lang":          lang,
 			"mode":          "edit",
 			"callbackUrl":   o.serviceURL(base+"save", 7*24*time.Hour),
-			"user":          map[string]string{"id": strconv.FormatInt(user.ID, 10), "name": user.Username},
+			"user":          map[string]string{"id": strconv.FormatInt(user.ID, 10), "name": displayName},
 			"customization": map[string]bool{"forcesave": true},
 		},
 	}

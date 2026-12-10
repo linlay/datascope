@@ -1,0 +1,399 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DataScope · 业务工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f3;color:#1c332d;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}button,input,select{font:inherit}button{cursor:pointer;color:inherit;background:white;border:1px solid #d3ddd5;border-radius:8px;padding:8px 14px}button:hover{background:#eef3ee}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #dfae58}header{background:#173a32;color:white;padding:17px clamp(18px,5vw,80px);display:flex;align-items:center;justify-content:space-between}header strong{font-size:22px;letter-spacing:-1px}header span{color:#c6d7cb;font-size:13px}.brand{display:flex;align-items:center;gap:12px}.mark{width:24px;height:24px;background:repeating-linear-gradient(90deg,#b9dc99 0 5px,transparent 5px 9px);transform:skew(-12deg)}main{max-width:1440px;margin:auto;padding:32px clamp(16px,4vw,60px)}.layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:32px}aside{border-right:1px solid #d6ddd5;padding-right:20px}small,.muted{color:#62736b}aside button{display:block;text-align:left;width:100%;margin:6px 0;border:0;background:transparent}aside button.active{background:#dfead9;font-weight:650}.eyebrow{letter-spacing:2px;font-size:12px;color:#62736b;margin:3px 0 14px}.hero,.bar,.line{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:clamp(26px,3vw,40px);line-height:1.2;margin:6px 0}h2{font-size:19px;margin:0}.hero{margin:20px 0 28px}.primary{background:#235442;color:white;border-color:#235442}.primary:hover{background:#306a55}.card,details.panel{background:#fff;border:1px solid #d6ded5;border-radius:13px;overflow:hidden}.bar,.pad{padding:18px 22px}.bar input{width:180px}input,select{background:white;border:1px solid #cfd8ce;border-radius:7px;padding:7px 10px;max-width:100%}.row{padding:17px 22px;display:grid;grid-template-columns:minmax(140px,1fr) 105px 110px;gap:14px;align-items:center;border-top:1px solid #e3e7e0}.name{display:flex;align-items:center;gap:14px;min-width:0}.name div{overflow-wrap:anywhere}.name b,.name small{display:block}.icon{display:grid;place-items:center;width:38px;height:40px;flex:none;border-radius:8px;color:#28654a;background:#e5f1df;font:700 13px monospace}.db{background:#f4ead7;color:#86662b}.tag{font-size:13px;color:#4e6559}.panel{margin-top:20px}summary{cursor:pointer;padding:14px 20px;font-weight:600}.calls{padding:0 20px 15px;overflow-wrap:anywhere}.calls p{border-top:1px solid #e1e7df;padding-top:10px}.calls code,.log{font:13px/1.65 ui-monospace,Consolas,monospace}.log{background:#203a32;color:#d3e9c9;padding:14px 18px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}dialog{border:1px solid #ced9cd;border-radius:14px;padding:24px;width:min(470px,94vw);color:inherit}dialog::backdrop{background:#15291f66}dialog label{display:block;margin:15px 0}dialog input,dialog select{display:block;width:100%;margin-top:5px}.sheet{overflow:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d7dfd6;padding:7px;text-align:left}th{background:#edf2e9;font-size:13px}td input{border:0;width:100%;min-width:90px}.note{color:#526c58;background:#eef4e9;padding:10px 14px;border-radius:6px}.sheetbar{margin:16px 0}#status{min-height:1.5em;color:#446349}.back{padding:4px 10px}button[disabled]{opacity:.55;cursor:default}@media(max-width:599px){.layout{grid-template-columns:1fr;gap:10px}aside{border:0;padding:0}aside button{display:inline-block;width:auto}aside .eyebrow{margin:0}.row{grid-template-columns:1fr auto}.row .tag{display:none}.hero{margin:15px 0}.bar,.row,.pad{padding:14px}}
+
+aside .space-toggle,aside .source-link{display:flex;width:100%;align-items:center;gap:9px;text-align:left;margin:2px 0}
+.space-toggle{font-weight:650}.space-toggle::before{content:'›';width:12px;text-align:center;color:#718275}.space-toggle[aria-expanded=true]::before{transform:rotate(90deg)}
+.source-list{margin:4px 0 10px 19px;padding-left:8px;border-left:1px solid #cdd9cb}.source-link{font-size:14px;overflow-wrap:anywhere}.source-link .icon{width:24px;height:25px;font-size:10px;border-radius:5px}.source-link[aria-current=page]{background:#dcebd7;color:#204d37;font-weight:650}
+.source-list small{display:block;padding:6px}#filter{width:100%;margin:0 0 10px}.stat{font-size:32px;font-weight:650;color:#24563f}#view dl{display:grid;grid-template-columns:max-content 1fr;gap:10px 22px}#view dd{margin:0;overflow-wrap:anywhere}
+@media(min-width:600px){.layout{grid-template-columns:clamp(180px,21vw,245px) minmax(0,1fr)}}@media(max-width:599px){aside{padding:12px;background:white;border:1px solid #d6ded5;border-radius:10px}}
+.space-heading{display:flex;align-items:center;gap:4px}.space-heading .space-toggle{flex:1;min-width:0}.space-heading .space-add{flex:none;display:grid;place-items:center;width:32px;height:32px;margin:0;padding:0;font-size:21px;color:#325d46}.space-add:hover{background:#dfebdb}
+#sqlInput{display:block;margin:14px 0;width:100%;min-height:155px;resize:vertical;border:1px solid #476855;border-radius:8px;background:#182f29;color:#e6f3da;padding:16px;font:15px/1.7 Consolas,monospace}#sqlOutput{margin-top:15px;overflow:auto}#sqlOutput td{white-space:pre-wrap}#sqlSchema{font:13px Consolas,monospace;color:#52735c}.dbdetail{margin-top:20px;border-top:1px solid #d6ded5}.db-nav-row{display:flex;align-items:center}.db-nav-row .source-link{min-width:0}.db-nav-row button[aria-expanded]{flex:none;width:30px;padding:4px;margin:0;text-align:center}.table-nav{border-left:1px solid #cdd9cb;margin:2px 0 6px 20px;padding-left:10px}.table-nav button{display:block;margin:2px 0;width:100%;padding:5px 9px;font:14px/1.6 Consolas,monospace;text-align:left}.table-nav button[aria-current=page]{background:#dcebd7;color:#204d37;font-weight:650}.table-preview{margin-top:16px;overflow-x:auto}#view .card>table{margin-top:10px}
+.table-nav .book-link{font-family:inherit;overflow-wrap:anywhere}.identity{font-size:13px}.identity select{margin-left:6px}.permission-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.permission-form{width:min(540px,94vw)}.permission-form fieldset{border:1px solid #d6ded5;border-radius:8px;margin:14px 0}.permission-form .check{display:flex;align-items:center;gap:9px;margin:8px 0}.permission-form .check input{width:auto;margin:0}.permission-form footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.quick-open{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:12px;padding:14px;text-align:left}aside .search-result{display:block;width:100%;margin:4px 0;padding:9px;text-align:left}.result-name{display:flex;align-items:baseline;justify-content:space-between;gap:6px}.result-name strong,.result-path{overflow-wrap:anywhere}.result-name small{flex:none}.result-path{display:block;margin-top:2px;font-size:12px}.collab-row{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #d6ded5;padding:9px 0}.collab-row small{display:block}</style><header><div class="brand"><i class="mark"></i><strong>DataScope</strong><span>业务工作台</span></div><span>陈宁 · 演示空间</span></header><main><div class="layout"><aside><p class="eyebrow">我的空间</p><input id="filter" type="search" aria-label="跨空间搜索数据源、数据表和工作簿" placeholder="搜索数据源、表或工作簿…"><nav id="spaces" aria-label="空间与数据源"></nav></aside><section><small id="crumb"></small><div class="hero"><div><h1 id="title" tabindex="-1"></h1><span id="sub" class="muted"></span></div><button id="action" class="primary"></button></div><div id="view"></div><p id="status" role="status"></p></section></div></main>
+<dialog id="modal"><form id="form"><div class="line"><h2>添加 Excel 工作簿</h2><button type="button" id="cancel">关闭</button></div><p class="muted" id="target"></p><label>显示名称<input id="newname" required maxlength="80" placeholder="例如：年度预算"></label><div id="upload"><label>工作簿<input id="file" type="file" accept=".xlsx"></label><small>可使用内置示例，或选择文件演示导入。原型仅使用文件名，表内均为示例数据。</small></div><p id="preview" class="note" hidden></p><button class="primary" id="submit">预览导入</button></form></dialog>
+<script>
+'use strict';
+if(location.protocol==='file:'){
+const el=id=>document.getElementById(id),set=(id,v)=>el(id).textContent=v;
+const groups=[['ops','经营分析空间'],['team','项目协作空间'],['private','个人空间']];
+const rows=()=>[['华东','陈宁','128000'],['华南','周予','96500'],['华北','方舟','114800']];
+function book(id,title){return {id,title,rev:1,rows:rows()}}
+let sources=[{id:'sales',space:'ops',name:'销售运营台账',books:[book('summary','销售汇总.xlsx'),book('plan','区域计划.xlsx')]},{id:'warehouse',space:'ops',name:'经营指标库',books:[]},{id:'budget',space:'team',name:'项目预算',books:[book('budget-book','项目预算.xlsx')]}];
+// 示例数据代表服务端已按当前成员权限返回的记录。
+const tables={
+  sales:{title:'区域销售明细',columns:['区域','负责人','销售额（元）'],rows:rows()},
+  targets:{title:'区域销售目标',columns:['区域','目标金额（元）'],rows:[['华东','180000'],['华南','110000'],['华北','120000']]}
+};
+sources.find(s=>s.id==='warehouse').tableNames=['sales','targets'];
+let space='ops',source=null,active=null,phase=false,request='',history=[],draft,dirty=false;
+const path=()=>'/api/databases/'+source.id, list=()=>'/api/databases?organization_id='+space;
+function node(tag,txt,cls){const n=document.createElement(tag);n.textContent=txt;if(cls)n.className=cls;return n}
+function button(txt,fn){const n=node('button',txt);n.onclick=fn;return n}
+function leave(){return !dirty||confirm('离开会放弃本次未保存的单元格修改。继续吗？')}
+let expanded=true;
+let selectedTable=null;
+const tableLabel=id=>tables[id].title;
+function home(id){
+  if(!leave())return;
+  space=id;selectedTable=null;source=active=null;dirty=false;expanded=true;history=[];
+  el('filter').value='';
+
+  render();
+}
+function openResource(db,book,table){
+  const searching=!!el('filter').value.trim();
+  const sameBook=!!book&&source===db&&active===book;
+  if(!sameBook&&!leave())return;
+  el('filter').value='';space=db.space;expanded=true;db.childrenOpen=true;
+  if(sameBook){navigation()}
+  else{
+    source=db;selectedTable=table||null;dirty=false;
+    if(book)openBook(book);
+    else{active=null;render()}
+  }
+  if(searching)el('title').focus();
+}
+function choose(db){openResource(db,db.books[0],db.tableNames?.[0])}
+function selectBook(db,book){openResource(db,book,null)}
+function searchResources(nav,term){
+  function result(db,kind,title,open,alias=''){
+    if(![title,alias].some(name=>name.toLowerCase().includes(term)))return;
+    const item=button('',open),line=node('span','','result-name');
+    item.className='search-result';
+    line.append(node('strong',title),node('small',kind));
+    const spaceName=groups.find(([id])=>id===db.space)[1];
+    item.append(line,node('small',spaceName+' / '+db.name,'result-path'));nav.append(item);
+  }
+  for(const db of sources){
+    result(db,'数据源',db.name,()=>choose(db));
+    for(const table of db.tableNames||[])result(db,'数据表',tableLabel(table),()=>openResource(db,null,table),table);
+    for(const book of db.books)result(db,'工作簿',book.title,()=>selectBook(db,book));
+  }
+  if(!nav.children.length)nav.append(node('p','没有匹配的结果，请试试其他名称。','muted'));
+}
+function navigation(){
+  const nav=el('spaces');nav.replaceChildren();
+  const term=el('filter').value.trim().toLowerCase();
+  if(term){searchResources(nav,term);return}
+  for(const [id,label] of groups){
+    const selected=id===space,open=selected&&expanded,group=node('div','');
+    const toggle=button(label,()=>{
+      if(!selected){home(id);return;}
+      expanded=!expanded;navigation();el('group-'+id).focus();
+    });
+    toggle.id='group-'+id;toggle.className='space-toggle'+(selected?' active':'');
+    toggle.setAttribute('aria-expanded',String(open));
+    const heading=node('div','','space-heading'),add=button('＋',()=>openForm(id));
+    add.className='space-add';
+    add.title='在'+label+'下添加工作簿';
+    add.setAttribute('aria-label',add.title);
+    heading.append(toggle,add);group.append(heading);
+    if(open){
+      const list=node('div','','source-list');
+      for(const s of sources.filter(s=>s.space===id)){
+        const link=button('',()=>choose(s));link.className='source-link';
+        const icon=node('span',s.books.length?'XL':'DB','icon'+(s.books.length?'':' db'));
+        icon.setAttribute('aria-hidden','true');link.append(icon,node('span',s.name));
+        if(s===source&&!selectedTable&&!active)link.setAttribute('aria-current','page');
+        const row=node('div','','db-nav-row'),toggleChildren=button(s.childrenOpen?'▾':'▸',()=>{
+          s.childrenOpen=!s.childrenOpen;
+          navigation();
+          document.getElementById('expand-'+s.id)?.focus();
+        });
+        toggleChildren.id='expand-'+s.id;
+        toggleChildren.setAttribute('aria-label',(s.childrenOpen?'收起':'展开')+s.name+(s.books.length?'的工作簿':'的数据表'));
+        toggleChildren.setAttribute('aria-expanded',String(!!s.childrenOpen));
+        row.append(link,toggleChildren);list.append(row);
+        if(s.childrenOpen){
+          const tables=node('div','','table-nav');
+          for(const book of s.books){
+            const item=button(book.title,()=>selectBook(s,book));
+            item.className='book-link';item.title=book.title;
+            if(source===s&&active===book)item.setAttribute('aria-current','page');
+            tables.append(item);
+          }
+          for(const name of s.tableNames||[]){
+            const item=button(tableLabel(name),()=>openResource(s,null,name));
+            if(source===s&&selectedTable===name)item.setAttribute('aria-current','page');
+            tables.append(item);
+          }
+          if(!tables.children.length)tables.append(node('small',s.catalogError?'读取失败，请重新展开':s.tableNames?'暂无数据表':'读取中…'));
+          list.append(tables);
+        }
+      }
+      if(!list.children.length)list.append(node('small','暂无数据源'));
+      group.append(list);
+    }
+    nav.append(group);
+  }
+}
+el('filter').oninput=navigation;
+function render(){
+  set('status','');navigation();
+  const label=groups.find(g=>g[0]===space)[1],count=sources.filter(s=>s.space===space).length;
+  set('crumb',source?label+'  /  '+source.name:'工作台  /  '+label);
+  set('title',source?source.name:label);
+  set('sub',source?(active?'选择工作簿，编辑并查看同步结果':'SQLite 数据库'):'空间概览');
+  el('action').hidden=!source;set('action',active?'协作人':'分享');
+  el('action').onclick=()=>connectDialog(active?.title||tableLabel(selectedTable));
+  if(active){set('crumb',label+'  /  '+source.name+'  /  '+active.title);set('title',active.title);set('sub',source.name+' · Excel 工作簿');editor();return;}
+  if(source&&selectedTable){
+    set('crumb',label+' / '+source.name+' / '+tableLabel(selectedTable));
+    set('title',tableLabel(selectedTable));set('sub','可见记录 · '+source.name);
+    showRecords(tables[selectedTable]);return;
+  }
+  const card=node('section','','card pad');
+  card.append(node('h2','选择要打开的数据'));
+  for(const db of sources.filter(d=>d.space===space)){
+    const item=button('',()=>choose(db));item.className='quick-open';
+    item.append(node('b',db.name),node('small',db.books.length?'打开工作簿 →':'查询记录 →'));card.append(item);
+  }
+  if(!count)card.append(node('p','暂无数据。点击空间名称旁的 ＋ 添加 Excel 工作簿。'));
+  el('view').replaceChildren(card);
+}
+function showRecords(table){
+  const card=node('section','','card pad');
+  const search=node('input',''),label=node('label','搜索记录 '),result=node('div','','sheet'),count=node('p','','muted');
+  search.type='search';search.placeholder='输入区域、姓名或金额';label.append(search);
+  function filter(){
+    const term=search.value.trim().toLowerCase(),rows=table.rows.filter(row=>row.some(v=>String(v).toLowerCase().includes(term)));
+    count.textContent=rows.length+' 条记录';result.replaceChildren();
+    if(!rows.length){result.append(node('p','没有匹配的记录，请更换关键词。'));return}
+    const grid=node('table',''),head=grid.createTHead().insertRow();
+    table.columns.forEach(c=>head.append(node('th',c)));
+    const body=grid.createTBody();rows.forEach(r=>{const tr=body.insertRow();r.forEach(v=>tr.insertCell().textContent=v)});result.append(grid);
+  }
+  search.oninput=filter;card.append(label,count,result);el('view').replaceChildren(card);filter();
+}
+const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('datascope-business-demo-v1'):null;
+const storageKey=id=>'datascope-business-demo-v1:'+id;
+let edits=new Map();
+function reloadBook(b){
+  try{const v=JSON.parse(localStorage.getItem(storageKey(b.id)));if(v&&Array.isArray(v.rows)){b.rows=v.rows;b.rev=v.rev}}catch{}
+}
+function openBook(b){active=b;reloadBook(b);draft=b.rows.map(r=>r.slice());edits.clear();dirty=false;render()}
+function editor(){
+  const host=node('section','','card pad');
+  const bar=node('div','','line'),state=node('small','已保存 · 版本 '+active.rev);
+  bar.append(node('h2','工作表 · 明细'),state);host.append(bar);
+  const grid=node('table',''),head=grid.createTHead().insertRow();
+  ['区域','负责人','金额（元）'].forEach(c=>head.append(node('th',c)));
+  const save=button('保存修改',()=>{reloadBook(active);for(const [key,value] of edits){const [i,j]=key.split(',');active.rows[i][j]=value}
+    active.rev++;try{localStorage.setItem(storageKey(active.id),JSON.stringify({rows:active.rows,rev:active.rev}))}catch{}
+    channel?.postMessage({id:active.id,rows:active.rows,rev:active.rev});edits.clear();dirty=false;draft=active.rows.map(r=>r.slice());editor();set('status','修改已保存到本机。');
+  });
+  save.className='primary';save.disabled=!dirty;
+  const body=grid.createTBody();
+  draft.forEach((row,i)=>{const tr=body.insertRow();row.forEach((v,j)=>{const input=node('input','');input.value=v;input.setAttribute('aria-label',['区域','负责人','金额'][j]+' 第'+(i+1)+'行');input.dataset.cell=[i,j].join(',');
+    input.oninput=()=>{draft[i][j]=input.value;edits.set(input.dataset.cell,input.value);dirty=true;save.disabled=false;state.textContent='有未保存的修改'};tr.insertCell().append(input);
+  })});
+  const wrap=node('div','','sheet sheetbar');wrap.append(grid);
+  const foot=node('div','','line');foot.append(node('small','协同演示：在同一浏览器的另一标签打开此工作簿，可查看已保存的修改。'),save);
+  host.append(wrap,foot);el('view').replaceChildren(host);
+}
+if(channel)channel.onmessage=({data})=>{
+  const b=sources.flatMap(s=>s.books).find(b=>b.id===data.id);if(!b||data.rev<b.rev)return;
+  b.rows=data.rows;b.rev=data.rev;if(b!==active)return;
+  for(const inp of el('view').querySelectorAll('[data-cell]')){if(edits.has(inp.dataset.cell))continue;const [i,j]=inp.dataset.cell.split(',');draft[i][j]=b.rows[i][j];inp.value=b.rows[i][j]}
+  if(!dirty)el('view').querySelector('.line small').textContent='已同步 · 版本 '+b.rev;
+  set('status','已同步另一标签页保存的修改。');
+};
+let targetSpace;
+function openForm(id){targetSpace=id;el('form').reset();el('preview').hidden=true;set('submit','添加工作簿');set('target','目标空间 · '+groups.find(g=>g[0]===id)[1]);el('modal').showModal()}
+el('cancel').onclick=()=>el('modal').close();
+el('form').onsubmit=e=>{e.preventDefault();const f=el('file').files[0],name=el('newname').value.trim();
+  if(!name)return;
+  if(f&&(!/\.xlsx$/i.test(f.name)||f.size>20*1024*1024)){set('preview','请选择不超过 20 MiB 的 XLSX 文件。');el('preview').hidden=false;return}
+  if(!leave())return;
+  const id='demo-'+Date.now(),db={id,space:targetSpace,name,books:[book(id,f?.name||name+'.xlsx')]};
+  sources.push(db);dirty=false;space=targetSpace;expanded=true;el('filter').value='';el('modal').close();selectBook(db,db.books[0]);
+};
+function connectDialog(resource){
+ const modal=document.createElement('dialog'),form=node('form',''),field=node('input','');field.type='url';field.required=true;field.placeholder='https://datascope.example/';const label=node('label','DataScope 主站地址');label.append(field);
+ const close=button('取消',()=>modal.close());close.type='button';const submit=node('button','打开业务工作台','primary');submit.type='submit';
+ form.append(node('h2',resource?(active?'协作人 · ':'分享「')+resource+(active?'':'」'):'连接 DataScope'));
+ if(resource)form.append(node('p','当前显示本机演示数据。打开已部署的业务工作台，选择实际的数据表或工作簿，工作簿点“协作人”管理成员，数据表点“分享”复制链接。'));
+ form.append(label,close,submit);modal.append(form);document.body.append(modal);
+ form.onsubmit=e=>{e.preventDefault();const url=new URL(field.value);if(!['https:','http:'].includes(url.protocol)){field.setCustomValidity('需要 HTTP 或 HTTPS 地址');field.reportValidity();return}url.search='';url.hash='';if(!url.pathname.endsWith('/business.html'))url.pathname=url.pathname.replace(/\/?$/,'/')+'business.html';location.assign(url.href)};
+ field.oninput=()=>field.setCustomValidity('');modal.onclose=()=>modal.remove();modal.showModal();field.focus();
+}
+const connect=button('连接 DataScope',()=>connectDialog());
+document.querySelector('header>span').append(' ',connect);
+home('ops');
+}else{businessWorkspace()}
+async function businessWorkspace(){
+ const $=id=>document.getElementById(id),status=msg=>$('status').textContent=msg;
+ const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+ const button=(label,act,cls)=>{const b=node('button',label,cls);b.onclick=()=>Promise.resolve().then(act).catch(e=>status(e.message));return b};
+ const base=new URL('./',location.href);
+ const dbPath=id=>'api/databases/'+encodeURIComponent(id);
+ async function api(path,body){
+  const response=await fetch(new URL(path,base),{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body instanceof FormData?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});
+  if(response.status===401){sessionStorage.setItem('datascope-business-return',location.search);location.replace(base.href);throw Error('请先登录')}
+  const payload=await response.json().catch(()=>({}));if(!response.ok)throw Error(payload.error||'请求失败（'+response.status+'）');return payload;
+ }
+ const rewrite=(id,sql,max_rows=100)=>api(dbPath(id)+'/rewrite',{sql,max_rows});
+ const quote=name=>'"'+name.replaceAll('"','""')+'"';
+ const tableSQL=name=>name.split('.').map(quote).join('.');
+ const spaces=new Map(),sources=new Map();
+ let currentSpace='',current=null,viewer=null,generation=0,scriptURL='',scriptPromise;
+ function clear(){
+  generation++;viewer?.destroyEditor();viewer=null;current=null;
+  $('view').replaceChildren();$('action').hidden=true;status('');
+ }
+ function rootURL(){history.replaceState(null,'',base.pathname+'business.html')}
+ function heading(title,sub,crumb){$('title').textContent=title;$('sub').textContent=sub;$('crumb').textContent=crumb}
+ async function linkFor(res){
+  const link=await api(dbPath(res.db)+'/sharing/link',{kind:res.kind,key:res.key});
+  const url=new URL('business.html',base);url.searchParams.set('db',res.db);url.searchParams.set('link',link.id);return url.href;
+ }
+ async function share(){
+  const res=current;if(!res)return;
+  const modal=node('dialog'),feedback=node('p','','muted'),body=node('section'),footer=node('div','','line');
+  const book=res.kind==='workbook';
+  modal.append(node('h2',book?'工作簿协作人':'分享数据表'),node('p',res.name,'muted'),body,feedback,footer);
+  modal.onclose=()=>modal.remove();document.body.append(modal);modal.showModal();
+  const copy=button('复制链接',async()=>{
+   try{const url=await linkFor(res);
+    try{await navigator.clipboard.writeText(url);feedback.textContent='已复制链接。'}
+    catch{const field=node('input');field.readOnly=true;field.value=url;feedback.replaceChildren(field);field.focus();field.select()}
+   }catch(e){feedback.textContent=e.message}
+  });
+  footer.append(copy,button('关闭',()=>modal.close()));
+  if(!book){feedback.textContent='接收人登录后按本人权限打开。';return}
+  const endpoint=dbPath(res.db)+'/sharing/',membersURL=endpoint+'collaborators?book='+encodeURIComponent(res.key);
+  async function mutate(path,data,message){
+   body.inert=true;
+   try{await api(path,data);await load();feedback.textContent=message}
+   catch(e){feedback.textContent=e.message}finally{body.inert=false}
+  }
+  async function load(){
+   const data=await api(membersURL);body.replaceChildren(node('h3','可编辑的空间成员（'+data.members.length+'）'));
+   for(const person of data.members){
+    const row=node('div',undefined,'collab-row'),info=node('div');
+    info.append(node('strong',person.name||person.username),node('small',person.username+' · '+({owner:'空间所有者',source:'数据源编辑权限',workbook:'此工作簿可编辑'}[person.role])));
+    row.append(info);
+    if(person.grant)row.append(button('移除',()=>mutate(endpoint+'revoke',{request:person.grant},'已移除该成员的工作簿授权。')));
+    body.append(row);
+   }
+   if(data.manage){
+    body.append(node('h3','添加协作人'));
+    if(!data.available.length){body.append(node('p','当前空间的可选成员都已有编辑权限。','muted'));return}
+    const picker=node('select');picker.setAttribute('aria-label','选择空间成员');
+    picker.add(new Option('选择空间成员',''));for(const p of data.available)picker.add(new Option((p.name||p.username)+'（'+p.username+'）',String(p.id)));
+    const add=button('添加',()=>mutate(membersURL,{userid:Number(picker.value)},'已添加协作人，可复制链接发给对方。'),'primary');
+    add.disabled=true;picker.onchange=()=>add.disabled=!picker.value;
+    const row=node('div',undefined,'line');row.append(picker,add);body.append(row);
+   }
+  }
+  try{await load()}catch(e){feedback.textContent=e.message}
+ }
+ function editorAPI(url){
+  const src=new URL(url);if(!['http:','https:'].includes(src.protocol)||src.pathname!='/web-apps/apps/api/documents/api.js')throw Error('编辑器地址无效');
+  if(scriptPromise&&scriptURL===src.href)return scriptPromise;
+  scriptURL=src.href;scriptPromise=new Promise((resolve,reject)=>{const script=node('script');script.src=src.href;
+   script.onload=()=>{if(window.DocsAPI)resolve(window.DocsAPI);else{scriptPromise=null;reject(Error('编辑器加载失败'))}};
+   script.onerror=()=>{script.remove();scriptPromise=null;reject(Error('文档服务不可用，请重试'))};document.head.append(script);
+  });return scriptPromise;
+ }
+ function records(data){
+  const search=node('input'),result=node('div',undefined,'sheet'),count=node('p');search.type='search';search.placeholder='搜索已返回的记录';search.setAttribute('aria-label',search.placeholder);
+  const refresh=()=>{const term=search.value.trim().toLowerCase(),rows=data.rows.filter(r=>data.columns.some(c=>String(r[c]??'').toLowerCase().includes(term)));
+   const table=node('table'),head=table.createTHead().insertRow();for(const c of data.columns)head.append(node('th',c));
+   const body=table.createTBody();for(const r of rows){const row=body.insertRow();for(const c of data.columns)row.insertCell().textContent=r[c]??''}
+   count.textContent=rows.length+' 条记录'+(data.truncated?'（已达到返回上限）':'');result.replaceChildren(table);
+  };
+  const card=node('section',undefined,'card pad');card.append(search,count,result);search.oninput=refresh;refresh();$('view').replaceChildren(card);
+ }
+ async function open(res,fromLink=false){
+  clear();if(!fromLink)rootURL();current=res;currentSpace=res.space;const db=sources.get(res.db);if(db)db.expanded=true;$('filter').value='';nav();
+  const ticket=generation;heading(res.name,res.kind==='workbook'?'在线协同编辑':'权限查询',res.source);
+  $('action').hidden=false;$('action').textContent=res.kind==='workbook'?'协作人':'分享';$('action').onclick=()=>share().catch(e=>status(e.message));status('加载中…');
+  try{
+   if(res.kind==='workbook'){
+    const {documentServerApiUrl,sessionId,...config}=await api(dbPath(res.db)+'/workbook/editor-config?book='+encodeURIComponent(res.key)+'&lang=zh-CN',{});
+    const client=await editorAPI(documentServerApiUrl);if(ticket!==generation)return;
+    const host=node('div');host.style.height='70vh';const target=node('div');target.id='sheet-'+sessionId;host.append(target);$('view').append(host);
+    viewer=new client.DocEditor(target.id,{...config,events:{onError:()=>status('文档服务报告编辑错误，请检查保存状态后重试。')}});
+   }else{
+    const name=tableSQL(res.key),fields=await rewrite(res.db,'DESCRIBE '+name,1000);
+    if(!fields.rows?.length)throw Error('没有可见字段');
+    const cols=fields.rows.map(r=>quote(r.field)).join(', ');
+    const data=await rewrite(res.db,'SELECT '+cols+' FROM '+name);
+    if(ticket!==generation)return;records(data);
+   }
+   status('');
+  }catch(e){if(ticket===generation)status(e.message)}
+ }
+ function home(space){
+  clear();rootURL();currentSpace=space;nav();heading(spaces.get(space)||'我的空间','选择数据源、数据表或工作簿','业务工作台');
+  const card=node('section',undefined,'card pad');
+  for(const db of sources.values())if(db.space===space)card.append(button(db.name,()=>sourceView(db),'quick-open'));
+  if(!card.children.length)card.append(node('p','当前空间暂无可访问的数据源。'));$('view').append(card);
+ }
+ function sourceView(db){
+  clear();rootURL();currentSpace=db.space;db.expanded=true;nav();heading(db.name,'选择要打开的资源',spaces.get(db.space));const card=node('section',undefined,'card pad');
+  for(const r of db.resources)card.append(button(r.name,()=>open(r),'quick-open'));
+  if(!card.children.length)card.append(node('p',db.error||'暂无可访问的表或工作簿'));$('view').append(card);
+ }
+ function nav(){
+  const term=$('filter').value.trim().toLowerCase(),host=$('spaces');host.replaceChildren();
+  for(const [id,name] of spaces){
+   if(!term){
+    const row=node('div',undefined,'space-heading');row.append(button(name,()=>home(id),'space-toggle'+(id===currentSpace?' active':'')),button('＋',()=>importBook(id),'space-add'));host.append(row);
+   }
+   if(!term&&currentSpace!==id)continue;
+   for(const db of sources.values()){
+    if(db.space!==id)continue;
+    if(!term||db.name.toLowerCase().includes(term)){const b=button(db.name,()=>sourceView(db),'source-link');if(term)b.append(node('small',name+' / '+db.name,'result-path'));host.append(b)}
+    const children=node('div',undefined,'table-nav');
+    for(const r of db.resources){if(term?!r.name.toLowerCase().includes(term):!db.expanded)continue;
+     const b=button(r.name,()=>open(r));if(current?.db===r.db&&current.kind===r.kind&&current.key===r.key)b.setAttribute('aria-current','page');if(term)b.append(node('small',name+' / '+db.name,'result-path'));children.append(b);
+    }if(children.children.length)host.append(children);
+   }
+  }if(term&&!host.children.length)host.append(node('small','没有匹配的资源'));
+ }
+ async function importBook(space){
+  const modal=$('modal'),form=$('form');form.reset();$('file').required=true;$('preview').hidden=true;$('submit').textContent='导入工作簿';$('target').textContent=spaces.get(space);
+  $('upload').querySelector('small').textContent='选择 XLSX 文件，最多 20 MiB。';$('cancel').onclick=()=>modal.close();
+  let request=crypto.randomUUID?.()||String(Date.now());form.oninput=()=>{request=crypto.randomUUID?.()||String(Date.now())};
+  form.onsubmit=async e=>{e.preventDefault();const f=$('file').files[0];if(!f)return;
+   $('submit').disabled=true;try{const data=new FormData();data.append('files',f);await api('api/databases/import?'+new URLSearchParams({name:$('newname').value.trim(),organization_id:space,request_id:request}),data);
+    modal.close();await directory();home(space);status('工作簿已导入。');
+   }catch(err){$('preview').hidden=false;$('preview').textContent=err.message}finally{$('submit').disabled=false}
+  };modal.showModal();
+ }
+ function add(db,kind,key,name){if(!db.resources.some(r=>r.kind===kind&&r.key===key))db.resources.push({db:db.id,space:db.space,source:db.name,kind,key,name})}
+ async function directory(){
+  const [orgs,dbs,books]=await Promise.all([api('api/management/call',{action:'list_organizations',arguments:{}}),api('api/databases'),api('api/shared-books')]);
+  spaces.clear();sources.clear();for(const o of orgs)spaces.set(o.id,o.name);
+  for(const d of dbs)sources.set(d.id,{id:d.id,name:d.name,space:d.organization_id,resources:[],permissions:d.permissions||[],workbook:d.workbook});
+  for(const b of books){if(!sources.has(b.db))sources.set(b.db,{id:b.db,name:b.source,space:b.space,resources:[],permissions:[],workbook:true});add(sources.get(b.db),'workbook',b.id,b.title)}
+  for(const db of sources.values()){
+   if(current?.db===db.id)db.expanded=true;
+   try{if(db.workbook&&db.permissions.includes('raw_query')&&db.permissions.includes('config.write')){
+    for(const b of await api(dbPath(db.id)+'/workbooks'))add(db,'workbook',b.id,b.title)}
+    if(db.permissions.includes('query'))for(const r of (await rewrite(db.id,'SHOW TABLES',1000)).rows)add(db,'table',r.table_name,r.table_name);
+   }catch(e){db.error=e.message}
+  }
+  nav();
+ }
+ async function follow(id,link){
+  const endpoint=dbPath(id)+'/sharing/',res=await api(endpoint+'open?link='+encodeURIComponent(link));
+  if(res.allowed){await open({db:id,space:res.space,source:res.source,key:res.key,name:res.title,kind:res.kind},true);return}
+  clear();heading('需要访问权限',res.kind==='workbook'?'申请仅编辑这份工作簿':'申请该数据源的权限查询','资源分享');
+  const card=node('section',undefined,'card pad');$('view').append(card);
+  if(res.status==='pending'){card.append(node('p','申请已提交，等待审批。'),button('检查审批结果',()=>follow(id,link)));return}
+  if(res.status==='rejected'||res.status==='revoked')card.append(node('p',res.status==='rejected'?'上次申请已拒绝。':'工作簿授权已撤销。'));
+  card.append(button('申请访问',async()=>{await api(endpoint+'request',{link});await follow(id,link)},'primary'));
+ }
+ $('filter').oninput=nav;
+ const params=new URLSearchParams(location.search);
+ try{
+  const user=await api('api/auth/me');document.querySelector('header>span').textContent=user.name||user.username;
+  if(params.has('db')&&params.has('link')){await follow(params.get('db'),params.get('link'));await directory()}
+  else{await directory();home(spaces.keys().next().value)}
+ }catch(e){status(e.message)}
+}
+
+</script></html>

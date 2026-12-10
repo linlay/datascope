@@ -149,6 +149,10 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 		audit.UpdateRequest(ctx, "", u.ID)
 		ctx = guard.WithUser(audit.With(ctx, meta), u)
 		r = r.WithContext(ctx)
+		if r.URL.Path == "/api/shared-books" && r.Method == "GET" {
+			sharedBooks(w, r, m, u)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, xiaojunPrefix) {
 			xiaojun(w, r, credentials, m, u.SystemAdmin)
 			return
@@ -338,6 +342,10 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			writeJSON(w, 200, out)
 			return
 		}
+		if op, ok := strings.CutPrefix(rest, "sharing/"); ok {
+			serveSharing(w, r, app, u, id, op)
+			return
+		}
 		if rest == "freshness" && r.Method == "GET" {
 			if e := guard.Require(ctx, m, id, "query"); e != nil {
 				platformError(w, e)
@@ -379,7 +387,8 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			return
 		}
 		if rest == "workbook/editor-config" || rest == "workbook/status" {
-			if err := guard.Require(ctx, m, id, "raw_query"); err != nil {
+			scoped := m.SharedBook(ctx, u.ID, id, r.URL.Query().Get("book"))
+			if err := guard.Require(ctx, m, id, "raw_query"); !scoped && err != nil {
 				platformError(w, err)
 				return
 			}
@@ -397,7 +406,7 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			if err := guard.Require(ctx, m, id, "config.write"); err != nil {
+			if err := guard.Require(ctx, m, id, "config.write"); !scoped && err != nil {
 				platformError(w, err)
 				return
 			}

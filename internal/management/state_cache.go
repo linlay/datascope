@@ -103,6 +103,7 @@ func cloneSourceState(st *sourceState) *sourceState {
 		out.Database = cloneConfigurationValue(st.Database).(map[string]any)
 	}
 	out.Credentials = maps.Clone(st.Credentials)
+	out.Sharing = Sharing{slices.Clone(st.Sharing.Links), slices.Clone(st.Sharing.Requests)}
 	out.Grants = slices.Clone(st.Grants)
 	for i := range out.Grants {
 		out.Grants[i].Permissions = slices.Clone(st.Grants[i].Permissions)

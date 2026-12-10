@@ -92,6 +92,7 @@ export default function WorkspaceOverview({mobile,openChat,space,spaceID,assets,
  const openTour=()=>{localStorage.setItem(seenKey,'1');setSeen(true);setTour(true)};
  return <section ref={list.root} className="ws-overview">
   <header className="ws-banner"><div><small>{space}</small><h1>{t('空间工作台')}</h1>
+   <Button href={import.meta.env.BASE_URL+'business.html'}>{t('业务工作台')}</Button>
    <Button aria-label={t(!seen||!assets.length?'了解 DataScope 工作流程':'系统导览')} icon={<BookOutlined/>} type={!assets.length?'primary':'default'} onClick={openTour}>{t(!seen||!assets.length?'了解 DataScope 工作流程':'系统导览')}</Button></div>
    <dl>{[['可见数据源',assets.length],['已启用 MCP',assets.filter(d=>d.mcp_enabled).length],['最近检查失败',failed.length]].map(([label,n])=><div key={label}><dt>{t(String(label))}</dt><dd>{label==='最近检查失败' && failed.length>0
     ? <button className="ws-failed-count" aria-label={t('筛选检查失败的数据源（{count}）',{count:failed.length})} onClick={showFailures}>{failed.length.toLocaleString(language)} ↗</button>

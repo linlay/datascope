@@ -21,6 +21,7 @@ import (
 func lockRetry() <-chan time.Time { return time.After(10 * time.Millisecond) }
 
 type sourceState struct {
+	Sharing         Sharing
 	BindingPolicyID string
 	Database        map[string]any
 	Credentials     map[string]string
@@ -458,7 +459,11 @@ func documentName(id string) (string, error) {
 }
 
 func stateFiles(state *sourceState) (map[string]any, error) {
-	files := map[string]any{"grant.yml": map[string]any{"grants": state.Grants}}
+	grantFile := map[string]any{"grants": state.Grants}
+	if len(state.Sharing.Links) > 0 {
+		grantFile["sharing"] = state.Sharing
+	}
+	files := map[string]any{"grant.yml": grantFile}
 	d, _ := jsonValue(state.Database).(map[string]any)
 	if d == nil {
 		d = map[string]any{}
@@ -707,12 +712,14 @@ func readStateUsing(path string, read func(string, any) error) (*sourceState, er
 		state.Database["authentication"] = auth.Authentication
 	}
 	var grants struct {
-		Grants []Grant `json:"grants"`
+		Sharing Sharing `json:"sharing"`
+		Grants  []Grant `json:"grants"`
 	}
 	if err := read(filepath.Join(path, "grant.yml"), &grants); err != nil {
 		return nil, err
 	}
 	state.Grants = grants.Grants
+	state.Sharing = grants.Sharing
 	for _, dir := range []string{"tables", "actions", "action-libraries", "views", "knowledges"} {
 		entries, err := os.ReadDir(filepath.Join(path, dir))
 		if os.IsNotExist(err) && (dir == "action-libraries" || dir == "views") {

@@ -51,6 +51,15 @@ const navigationGroups: Page[][] = [
 export function App() {
  useAutoHideScrollbars();
  const {user}=useAuth();
+ useLayoutEffect(()=>{
+  const saved=sessionStorage.getItem('datascope-business-return');
+  if(saved===null)return;
+  sessionStorage.removeItem('datascope-business-return');
+  // Restore only the local business page and its two resource coordinates.
+  const params=new URLSearchParams(saved),dest=new URL('business.html',new URL(import.meta.env.BASE_URL,location.origin));
+  for(const key of ['db','link']){const v=params.get(key);if(v)dest.searchParams.set(key,v)}
+  location.replace(dest.href);
+ },[]);
  const {t}=usePreferences();
  const landing=()=>user.system_admin&&['','#/'].includes(window.location.hash) ? {...readRoute(),page:'platform' as const} : readRoute();
  const [route,setRoute]=useState(landing);

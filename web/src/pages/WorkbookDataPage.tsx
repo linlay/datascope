@@ -153,7 +153,7 @@ function WorkbookSource({ db, canEdit, children }: { db: Database; canEdit: bool
         <Button disabled={busy || !book} onClick={()=>replaceInput.current?.click()}>{t('替换所选工作簿')}</Button>
         <input ref={replaceInput} type="file" accept={workbookFileTypes} hidden onChange={e=>{choose(Array.from(e.target.files || []),true);e.target.value='';}}/>
         <Tooltip trigger={['hover','focus']} title={<>
-          <div>{t('追加的工作簿共享数据源「{0}」的访问权限。', {'0': db.name})}</div>
+          <div>{t('数据源「{0}」的权限对所有工作簿生效。业务工作台支持单独授权编辑指定工作簿。', {'0': db.name})}</div>
           <div>{t('可拖入 XLSX、CSV、TSV 文件追加或替换工作簿。')}</div>
         </>}>
           <Button type="text" icon={<InfoCircleOutlined/>} aria-label={t('工作簿说明')}/>

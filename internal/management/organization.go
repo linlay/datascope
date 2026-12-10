@@ -579,7 +579,15 @@ func (s *Store) removeMember(ctx context.Context, org string, user int64) error 
 			if e = x.withStateUncached(ctx, false, func(st *sourceState) error {
 				before := len(st.Grants)
 				st.Grants = slices.DeleteFunc(st.Grants, func(g Grant) bool { return g.UserID == user })
-				if len(st.Grants) != before {
+				changed := false
+				for i := range st.Sharing.Requests {
+					r := &st.Sharing.Requests[i]
+					if r.UserID == user && (r.State == "pending" || r.State == "approved") {
+						r.State = "removed"
+						changed = true
+					}
+				}
+				if changed || len(st.Grants) != before {
 					change.Sources[db] = st
 				}
 				return nil

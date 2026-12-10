@@ -1,3 +1,4 @@
+import { ShareReviews } from '../components/ShareReviews';
 import { ConfigurationRelease } from '../components/ConfigurationRelease';
 import { DatabaseDocumentation, DatabaseDocumentationSettings } from '../components/DatabaseDocumentation';
 import { SchemaScopeSettings } from '../components/SchemaScopeSettings';
@@ -46,6 +47,7 @@ export function DatabaseSettings({ db, onSaved, onRemoved,onPermissions }: { db?
  };
  const connection = db?.connection;
  return <div className="database-settings-page">
+  {db && can('grant') && <ShareReviews key={db.id} database={db.id}/>}
   {!db && <Alert type="info" title={t('先添加数据库，再配置表、字段与访问权限。')} />}
   {error && <Alert type="error" showIcon title={t('操作失败')} description={error} closable onClose={() => setError(undefined)} />}
   {db && can('config.read') && <>
