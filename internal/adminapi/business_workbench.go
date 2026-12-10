@@ -113,8 +113,8 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 				return
 			}
 		}
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if p.Policy.Mode != "NONE" && (token == "" || token == r.Header.Get("Authorization")) {
+		token := strings.TrimPrefix(r.Header.Get("X-DataScope-Business-Authorization"), "Bearer ")
+		if p.Policy.Mode != "NONE" && (token == "" || token == r.Header.Get("X-DataScope-Business-Authorization")) {
 			platformError(w, fmt.Errorf("请先通过业务身份认证"))
 			return
 		}

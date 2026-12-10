@@ -165,6 +165,36 @@ func TestPlatformOIDCLoginSwitch(t *testing.T) {
 	if user.ID == f.reader.ID || user.SystemAdmin || user.Source != "oidc" {
 		t.Fatal(user)
 	}
+	t.Setenv("DATASCOPE_AUTH_BEARER_AUDIENCE", "datascope-api")
+	t.Setenv("DATASCOPE_AUTH_BEARER_JWKS_URL", keys.JWKSURL)
+	bearer := func(claims map[string]any) string { return "Bearer " + sign(claims, "RS256") }
+	good := bearer(map[string]any{"iss": issuer, "aud": "datascope-api", "sub": "subject-oidc-reader"})
+	for _, test := range []struct {
+		header string
+		want   int
+	}{
+		{good, 200},
+		{"", 401},
+		{"Basic invalid", 401},
+		{"Bearer invalid", 401},
+		{bearer(map[string]any{"iss": issuer, "aud": "datascope-api", "exp": 1}), 401},
+		{bearer(map[string]any{"iss": issuer, "aud": "other"}), 401},
+		{bearer(map[string]any{"iss": "other", "aud": "datascope-api"}), 401},
+	} {
+		req, err := http.NewRequest("GET", base+"/api/auth/me", nil)
+		must(t, err)
+		req.Header.Set("Authorization", test.header)
+		resp, err := local.Do(req) // a different valid Cookie must never take precedence
+		must(t, err)
+		var got management.User
+		err = json.NewDecoder(resp.Body).Decode(&got)
+		resp.Body.Close()
+		must(t, err)
+		if resp.StatusCode != test.want || test.want == 200 && got.ID != user.ID {
+			t.Fatalf("Bearer priority: status %d, user %d", resp.StatusCode, got.ID)
+		}
+	}
+	check(browser(), "/api/auth/me", 401)
 	check(oidc, "/api/personal-files", 200)
 	// The document service accepts a signed access token. Xiaojun expects the
 	// signed JWT from the same OIDC exchange, with the user's staff identity.

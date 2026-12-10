@@ -322,3 +322,42 @@ func (s *Store) ResolveOIDCUser(ctx context.Context, cfg PlatformOIDCConfig, ide
 	s.auditChange(ctx, s.Audit, "", "user.oidc.create", map[string]any{"user_id": u.ID})
 	return u, nil
 }
+
+// PlatformBearerUser authenticates an upstream user without creating a web session.
+func (s *Store) PlatformBearerUser(ctx context.Context, raw string) (User, error) {
+	audience := strings.TrimSpace(os.Getenv("DATASCOPE_AUTH_BEARER_AUDIENCE"))
+	if audience == "" || raw == "" {
+		return User{}, ErrDenied
+	}
+	cfg, err := s.PlatformOIDC(ctx)
+	if err != nil || !cfg.Enabled {
+		return User{}, ErrDenied
+	}
+	provider := AuthProvider{Issuer: cfg.Issuer, Audience: audience}
+	var pinned *oneIDKey
+	if cfg.PublicJWK != "" {
+		pinned, err = cfg.pinnedKey()
+		if err != nil {
+			return User{}, err
+		}
+	} else {
+		provider.JWKSURL = os.Getenv("DATASCOPE_AUTH_BEARER_JWKS_URL")
+		if !authURL(provider.JWKSURL) {
+			return User{}, ErrDenied
+		}
+	}
+	claims, err := verifyIDToken(ctx, provider, raw, pinned)
+	if err != nil {
+		return User{}, err
+	}
+	sub, ok := claims["sub"].(string)
+	if !ok || strings.TrimSpace(sub) == "" {
+		return User{}, ErrDenied
+	}
+	username := sub
+	if cfg.UsernameClaim != "" {
+		username = claimString(claims[cfg.UsernameClaim])
+	}
+	name, _ := claims["name"].(string)
+	return s.ResolveOIDCUser(ctx, cfg, oidcIdentity{issuer: cfg.Issuer, subject: sub, username: username, name: strings.TrimSpace(name)})
+}

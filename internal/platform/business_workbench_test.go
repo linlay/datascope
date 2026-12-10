@@ -107,7 +107,7 @@ func TestBusinessWorkbenchUsesActualMCPAuthentication(t *testing.T) {
 				must(t, err)
 				req.Header.Set("Content-Type", "application/json")
 				if bearer != "" {
-					req.Header.Set("Authorization", "Bearer "+bearer)
+					req.Header.Set("X-DataScope-Business-Authorization", "Bearer "+bearer)
 				}
 				res, err := client.Do(req)
 				must(t, err)

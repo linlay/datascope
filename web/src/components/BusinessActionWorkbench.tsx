@@ -33,7 +33,7 @@ export default function BusinessActionWorkbench({ db, viewsOnly = false }: { db:
  const submitted = useRef(false);
  const active = useRef(true), pending = useRef(false);
  const trace=useRef('');
- const post = <T,>(body: Record<string, unknown>, bearer = token) => platformRequest<T>(path, { method: 'POST', headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify(body) },id=>{trace.current=id;});
+ const post = <T,>(body: Record<string, unknown>, bearer = token) => platformRequest<T>(path, { method: 'POST', headers: bearer ? { 'X-DataScope-Business-Authorization': `Bearer ${bearer}` } : {}, body: JSON.stringify(body) },id=>{trace.current=id;});
  const work = async (fn: () => Promise<void>) => {
   if (pending.current) return;
   pending.current = true; trace.current=''; setBusy(true); setError('');

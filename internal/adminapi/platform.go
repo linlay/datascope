@@ -135,14 +135,33 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			writeJSON(w, 200, webUser{u, filesEnabled})
 			return
 		}
-		token := ""
-		if c, e := r.Cookie("platform_session"); e == nil {
-			token = c.Value
-		}
-		u, credentials, e := m.SessionIdentity(ctx, token, "web")
-		if e != nil {
-			writeJSON(w, 401, map[string]string{"error": "请先登录"})
-			return
+		var u management.User
+		var credentials management.SessionCredentials
+		var e error
+		var session string
+		if headers := r.Header.Values("Authorization"); len(headers) > 0 {
+			fields := strings.Fields(headers[0])
+			if len(headers) != 1 || len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
+				e = management.ErrDenied
+			} else {
+				u, e = m.PlatformBearerUser(ctx, fields[1])
+			}
+			if e != nil {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "用户 Token 无效或已过期"})
+				return
+			}
+			// Downstream integrations use their own credentials.
+			r.Header.Del("Authorization")
+		} else {
+			if c, err := r.Cookie("platform_session"); err == nil {
+				session = c.Value
+			}
+			u, credentials, e = m.SessionIdentity(ctx, session, "web")
+			if e != nil {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "请先登录"})
+				return
+			}
 		}
 		meta := audit.From(ctx)
 		meta.ActorID = u.ID
@@ -170,7 +189,11 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			return
 		}
 		if r.URL.Path == "/api/auth/logout" && r.Method == "POST" {
-			e := m.Logout(ctx, token)
+			if session == "" {
+				writeJSON(w, 200, map[string]bool{"ok": true})
+				return
+			}
+			e := m.Logout(ctx, session)
 			if e != nil {
 				platformError(w, e)
 				return
