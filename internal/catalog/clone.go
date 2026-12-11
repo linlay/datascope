@@ -417,9 +417,29 @@ func checkCloneSQL(ctx context.Context, st *store.Store, query string, actual []
 		out.Issues = append(out.Issues, label+": "+err.Error())
 		return
 	}
+	checkCloneReferences(stmt, actual, st.Driver(), st.DefaultSchema(), label, out)
+	if err := st.CheckCloneSQL(ctx, query); err != nil {
+		out.Issues = append(out.Issues, label+": "+err.Error())
+	}
+}
+
+func checkCloneReferences(stmt parser.Statement, actual []store.TableSchema, driver, defaultSchema, label string, out *ClonePreview) {
 	known := map[string]store.TableSchema{}
 	for _, t := range actual {
 		known[strings.ToLower(t.Name)] = t
+	}
+	tableKey := func(schema, name *parser.Ident) string {
+		owner, table := parser.IdentName(schema), parser.IdentName(name)
+		if driver == "sqlite" {
+			return table
+		}
+		if owner == "" {
+			owner = defaultSchema
+		}
+		if owner == "" {
+			return table
+		}
+		return owner + "." + table
 	}
 	ctes := map[string]bool{}
 	aliases := map[string]string{}
@@ -442,11 +462,11 @@ func checkCloneSQL(ctx context.Context, st *store.Store, query string, actual []
 		switch x := n.(type) {
 		case *parser.QualifiedTableName:
 			if x.Schema != nil || !ctes[strings.ToLower(parser.IdentName(x.Name))] {
-				table = parser.IdentName(x.Name)
+				table = tableKey(x.Schema, x.Name)
 				addAlias(x.TableName(), table)
 			}
 		case *parser.InsertStatement:
-			table = parser.IdentName(x.Table)
+			table = tableKey(x.Schema, x.Table)
 		}
 		if table != "" {
 			if _, ok := known[strings.ToLower(table)]; !ok {
@@ -477,20 +497,17 @@ func checkCloneSQL(ctx context.Context, st *store.Store, query string, actual []
 			}
 		case *parser.InsertStatement:
 			for _, col := range x.Columns {
-				checkColumn(parser.IdentName(x.Table), parser.IdentName(col))
+				checkColumn(tableKey(x.Schema, x.Table), parser.IdentName(col))
 			}
 		case *parser.UpdateStatement:
 			for _, a := range x.Assignments {
 				for _, col := range a.Columns {
-					checkColumn(parser.IdentName(x.Table.Name), parser.IdentName(col))
+					checkColumn(tableKey(x.Table.Schema, x.Table.Name), parser.IdentName(col))
 				}
 			}
 		}
 		return n, nil
 	}), stmt)
-	if err := st.CheckCloneSQL(ctx, query); err != nil {
-		out.Issues = append(out.Issues, label+": "+err.Error())
-	}
 }
 
 func checkCloneDependencies(ctx context.Context, st *store.Store, next *Database, actual []store.TableSchema, preview *ClonePreview) {

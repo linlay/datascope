@@ -124,15 +124,21 @@ var safeFunctions = map[string]bool{
 // Compile also checks raw queries. Named bindings are resolved in SQL occurrence
 // order (including repeats), independently of Go map or sql.Named argument order.
 func (e Engine) Compile(query string, args ...any) (string, []any, error) {
-	return e.compile(query, false, args...)
+	return e.compile(query, false, false, args...)
 }
 
 // CompileWrite accepts the portable INSERT/UPDATE/DELETE subset for actions.
 func (e Engine) CompileWrite(query string, args ...any) (string, []any, error) {
-	return e.compile(query, true, args...)
+	return e.compile(query, true, false, args...)
 }
 
-func (e Engine) compile(query string, write bool, args ...any) (string, []any, error) {
+// CompileActionWrite allows an explicitly named write target when the connection
+// has no default schema. All referenced tables must still share its schema.
+func (e Engine) CompileActionWrite(query string, args ...any) (string, []any, error) {
+	return e.compile(query, true, true, args...)
+}
+
+func (e Engine) compile(query string, write, action bool, args ...any) (string, []any, error) {
 	p := parser.NewParser(strings.NewReader(query))
 	n, err := p.ParseStatement()
 	if err != nil {
@@ -141,20 +147,40 @@ func (e Engine) compile(query string, write bool, args ...any) (string, []any, e
 	if next, end := p.ParseStatement(); next != nil || !errors.Is(end, io.EOF) {
 		return "", nil, errors.New("只允许单条 SELECT 语句")
 	}
+	writeSchema := e.Schema
+	if write && action && writeSchema == "" {
+		var schema *parser.Ident
+		switch x := n.(type) {
+		case *parser.InsertStatement:
+			schema = x.Schema
+		case *parser.UpdateStatement:
+			schema = x.Table.Schema
+		case *parser.DeleteStatement:
+			schema = x.Table.Schema
+		}
+		writeSchema = parser.IdentName(schema)
+		if schema != nil && !schema.Quoted {
+			writeSchema = e.fold(writeSchema)
+		}
+	}
 	if write {
 		switch x := n.(type) {
 		case *parser.InsertStatement:
 			if x.WithClause != nil || x.Replace.IsValid() || x.InsertOr.IsValid() || len(x.UpsertClauses) > 0 || x.ReturningClause != nil || x.Alias != nil {
 				return "", nil, errors.New("不支持该 INSERT 形式")
 			}
-			if x.Schema != nil && x.Schema.Name != e.Schema {
-				return "", nil, errors.New("不允许跨 schema 写入")
+			targetSchema := parser.IdentName(x.Schema)
+			if x.Schema != nil && !x.Schema.Quoted {
+				targetSchema = e.fold(targetSchema)
 			}
-			physical, err := e.Resolve(parser.IdentName(x.Schema), x.Table.Name)
+			physical, err := e.Resolve(targetSchema, x.Table.Name)
 			if err != nil {
 				return "", nil, err
 			}
 			owner, table := SplitTable(physical, e.Schema)
+			if owner != writeSchema {
+				return "", nil, errors.New("不允许跨 schema 写入")
+			}
 			x.Schema = &parser.Ident{Name: owner, Quoted: true}
 			x.Table = &parser.Ident{Name: table, Quoted: true}
 		case *parser.UpdateStatement:
@@ -223,7 +249,7 @@ func (e Engine) compile(query string, write bool, args ...any) (string, []any, e
 				return nil, err
 			}
 			owner, table := SplitTable(physical, e.Schema)
-			if write && owner != e.Schema {
+			if write && owner != writeSchema {
 				return nil, errors.New("不允许跨 schema 写入")
 			}
 			x.Schema = &parser.Ident{Name: owner, Quoted: true}

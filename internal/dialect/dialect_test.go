@@ -295,3 +295,24 @@ func TestPostgresCandidateKeywordOnNumericColumn(t *testing.T) {
 		t.Fatal(query, args, err)
 	}
 }
+
+func TestActionWriteWithExplicitSchemaAndNoDefault(t *testing.T) {
+	e := dialect.Engine{Driver: "mysql", AllowedSchemas: []string{"ops", "archive"}, Tables: map[string]string{"ops.jobs": "ops.jobs", "archive.jobs": "archive.jobs", "private.jobs": "private.jobs"}}
+	for _, q := range []string{"INSERT INTO ops.jobs(id) VALUES(1)", "UPDATE ops.jobs SET id=2 WHERE id=1", "DELETE FROM ops.jobs WHERE id=1"} {
+		if _, _, err := e.CompileActionWrite(q); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.CompileWrite(q); err == nil {
+			t.Fatal("unexpected import scope change", q)
+		}
+	}
+	for _, q := range []string{"UPDATE jobs SET id=2 WHERE id=1", "UPDATE ops.jobs SET id=2 WHERE EXISTS(SELECT 1 FROM archive.jobs)", "DELETE FROM private.jobs WHERE id=1", "INSERT INTO private.jobs(id) VALUES(1)"} {
+		if _, _, err := e.CompileActionWrite(q); err == nil {
+			t.Fatal("accepted", q)
+		}
+	}
+	e.Schema = "ops"
+	if _, _, err := e.CompileActionWrite("UPDATE archive.jobs SET id=2 WHERE id=1"); err == nil {
+		t.Fatal("allowed writing outside configured default")
+	}
+}

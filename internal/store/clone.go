@@ -34,7 +34,7 @@ func (s *Store) CheckCloneSQL(ctx context.Context, query string) error {
 		if _, selectSQL := stmt.(*parser.SelectStatement); selectSQL {
 			_, _, err = s.Prepare(query, args...)
 		} else {
-			_, _, err = s.engine.CompileWrite(query, args...)
+			_, _, err = s.engine.CompileActionWrite(query, args...)
 		}
 		return err
 	}

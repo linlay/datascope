@@ -16,6 +16,8 @@ Action 通过 API 保持数据库配置中的 `actions` 数组契约，实际保
 
 数据库的连接超时也用于建立动作写连接；增大查询超时不会延长 Action 自身的脚本/事务执行时限。动作脚本接口和事务回滚规则保持不变。
 
+网络数据源的原生 Action 可使用完整表名，例如 `flow_schema.tasks`。默认 Schema 留空时，每个物理表都须写完整表名。写操作须在允许的同一个 Schema 内完成；配置了默认 Schema 时，写入目标仍为该 Schema。
+
 ## qiuer 风格脚本
 
 新 Action 参照 qiuer-go 正式业务 JS 契约：入口为 `main(params, context)`，公共库使用 CommonJS，相对 `require` 只解析当前数据库的公共库。DataScope 仍使用自身的 Goja 执行器与事务管理，不需要部署 qiuer 服务；开放的是受限的 Action API，并非 qiuer 全部宿主能力。

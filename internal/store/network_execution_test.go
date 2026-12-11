@@ -163,3 +163,38 @@ func TestActionNetworkTransactionUsesNativeWriteBindings(t *testing.T) {
 		})
 	}
 }
+
+func TestQualifiedActionPreviewAndRuntimeAgree(t *testing.T) {
+	ctx := context.Background()
+	probe := &probeConn{}
+	st := probeStore("mysql", probe)
+	defer st.Close()
+	st.engine.Schema = ""
+	st.engine.AllowedSchemas = []string{"ops", "archive"}
+	st.engine.Tables = map[string]string{"ops.jobs": "ops.jobs", "archive.jobs": "archive.jobs"}
+	tx, err := st.BeginAction(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, q := range []string{"SELECT id FROM ops.jobs WHERE id=1", "UPDATE ops.jobs SET id=2 WHERE id=1"} {
+		if err := st.CheckCloneSQL(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(q, "SELECT") {
+			_, err = tx.Query(ctx, q, 1)
+		} else {
+			_, err = tx.Exec(ctx, q)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := "UPDATE ops.jobs SET id=2 WHERE EXISTS(SELECT 1 FROM archive.jobs)"
+	if st.CheckCloneSQL(ctx, q) == nil {
+		t.Fatal("preview accepted cross-schema write")
+	}
+	if _, err := tx.Exec(ctx, q); err == nil {
+		t.Fatal("execution accepted cross-schema write")
+	}
+}

@@ -94,9 +94,9 @@ func actionStatement(query string, write bool) (string, error) {
 	return scopedActionStatement(query, write, false)
 }
 
-// Import connections delegate network Schema scope to the dialect compiler.
-// Legacy Actions and all SQLite statements keep their original scope guard.
-func scopedActionStatement(query string, write, networkImport bool) (string, error) {
+// Network connections delegate schema scope to the dialect compiler.
+// SQLite transactions always enforce the single-file guard.
+func scopedActionStatement(query string, write, allowQualified bool) (string, error) {
 	p := parser.NewParser(strings.NewReader(query))
 	n, e := p.ParseStatement()
 	if e != nil {
@@ -130,14 +130,14 @@ func scopedActionStatement(query string, write, networkImport bool) (string, err
 	_, e = parser.Walk(parser.VisitFunc(func(n parser.Node) (parser.Node, error) {
 		switch x := n.(type) {
 		case *parser.QualifiedTableName:
-			if x.Schema != nil && !strings.EqualFold(x.Schema.Name, "main") && !networkImport {
+			if x.Schema != nil && !strings.EqualFold(x.Schema.Name, "main") && !allowQualified {
 				return nil, errors.New("禁止跨库 SQL")
 			}
 			if strings.HasPrefix(strings.ToLower(x.Name.Name), "sqlite_") {
 				return nil, errors.New("不能访问 SQLite 内部表")
 			}
 		case *parser.InsertStatement:
-			if x.Schema != nil && !strings.EqualFold(x.Schema.Name, "main") && !networkImport {
+			if x.Schema != nil && !strings.EqualFold(x.Schema.Name, "main") && !allowQualified {
 				return nil, errors.New("禁止跨库 INSERT")
 			}
 		case *parser.QualifiedTableFunctionName:
@@ -187,7 +187,7 @@ func ValidateActionTemplate(query string, count int, write bool) error {
 // ActionSQLParameters validates a literal SQL statement and returns its bind
 // expressions in occurrence order. Values are supplied separately by JS.
 func ActionSQLParameters(query string, write bool) ([]string, error) {
-	body, err := actionStatement(query, write)
+	body, err := scopedActionStatement(query, write, true)
 	if err != nil {
 		return nil, err
 	}
@@ -232,10 +232,12 @@ func (t *ActionTx) prepare(ctx context.Context, query string, write bool, args [
 			e = fmt.Errorf("一次执行最多 %d 条 SQL", limit)
 		}
 	} else {
-		query, e = scopedActionStatement(query, write, t.statementLimit > 0 && t.s.engine != nil)
+		query, e = scopedActionStatement(query, write, t.s.engine != nil)
 	}
 	if e == nil && t.s.engine != nil {
-		if write {
+		if write && t.statementLimit == 0 {
+			query, args, e = t.s.engine.CompileActionWrite(query, args...)
+		} else if write {
 			query, args, e = t.s.engine.CompileWrite(query, args...)
 		} else {
 			query, args, e = t.s.Prepare(query, args...)
