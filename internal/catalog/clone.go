@@ -430,7 +430,9 @@ func checkCloneReferences(stmt parser.Statement, actual []store.TableSchema, dri
 	}
 	tableKey := func(schema, name *parser.Ident) string {
 		owner, table := parser.IdentName(schema), parser.IdentName(name)
-		if driver == "sqlite" {
+		// Network query policies encode the registered schema.table key as
+		// one identifier under the logical main namespace.
+		if driver == "sqlite" || (strings.EqualFold(owner, "main") && strings.Contains(table, ".")) {
 			return table
 		}
 		if owner == "" {
