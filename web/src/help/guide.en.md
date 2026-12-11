@@ -164,6 +164,43 @@ On desktop, the relationship canvas fills the space between the toolbar and the 
 
 In Query configuration → Relationship graph, search for or drag in registered tables. Drag a header to move a card. Drag a source field onto a target field, or choose New relationship to select both endpoints. Give it a business name, an optional reverse name and a cardinality. Add field mapping keeps composite keys together and combines the pairs with AND. Import database foreign keys lists constraints with both tables registered. For older snapshots, check the schema and confirm changes first. Viewing configuration requires config.read; saving and disabling require config.write. Layouts are stored in this browser per user and database.
 
+Open the relationship graph in the existing target B, choose **Import from another data source**, and select a source A for which you have configuration read access. Review the relationship and card counts, then choose **Import**. First register the tables and fields referenced by the relationships in B. Matching relationship IDs are updated. Relationships unique to B and other configuration are preserved. If the current user has saved a layout for A in this browser, the target canvas shows matching registered cards at their source positions. Otherwise B keeps its layout.
+
+In **Query configuration → Relationship graph → Import from JSON**, choose **Show AI prompt and table schemas**. Copy the prompt, registered schema and existing relationships into your AI tool. Paste the returned JSON, review added or updated relationships and field mappings, then choose **Import**. Example:
+
+```json
+{
+  "relationships": [
+    {
+      "id": "orders_customer",
+      "name": "Order customer",
+      "from": "orders",
+      "to": "customers",
+      "pairs": [
+        {
+          "from": "customer_id",
+          "to": "id"
+        }
+      ],
+      "cardinality": "many_to_one",
+      "enabled": true
+    }
+  ],
+  "layout": {
+    "orders": {
+      "x": 32,
+      "y": 56
+    },
+    "customers": {
+      "x": 392,
+      "y": 56
+    }
+  }
+}
+```
+
+Use the full registered table and column names from the target. Matching IDs update existing relationships. Unlisted relationships are preserved. Put composite key mappings in the same pairs array. The defaults for cardinality and enabled are unknown and true. Omit layout to keep your current canvas, or include it to replace the card layout in this browser.
+
 A declarative bundle for a new database accepts relationships in `database.discovery.relationships`, for example `{id: reviewer, name: Reviewer, from: orders, to: employees, pairs: [{from: reviewer_id, to: id}], cardinality: many_to_one, enabled: true}`. Import validates them against the live schema. Cloning table configuration also checks target fields and referenced constraints.
 
 Select a line or a relationship below the graph to edit, disable or repair it. If a source constraint changes, review the mapping and convert it to a manual relationship if appropriate. On a concurrent edit, cancel, reload, and review before saving again. Use SQL workbench → View relationships to copy a join condition. MCP describe_table returns relationships oriented from the selected table. Both tables and every mapped field must be accessible. When aggregating parent amounts over a one-to-many relationship, account for duplicate parent rows.

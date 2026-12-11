@@ -14,10 +14,12 @@ import {
 } from 'antd';
 import { cardinalityLabels, databases, type Database, type Relationship, type TableSchema } from '../api';
 import { useI18n } from '../ui/preferences';
+import { GraphJSONDialog } from './GraphJSONDialog';
+import { GraphImportDialog } from './GraphImportDialog';
+import { graphLayoutKey, readGraphLayout, type Layout } from './graphLayout';
 import './relationships.css';
 
 type Point = { x: number; y: number };
-type Layout = Record<string, Point>;
 type Drag = { table: string; field?: string; offset?: Point };
 type Props = {
   db: Database;
@@ -44,18 +46,8 @@ function newID() {
   );
 }
 function initialLayout(key: string, tables: TableSchema[], first: string, rels: Relationship[]): Layout {
-  try {
-    const data: unknown = JSON.parse(localStorage.getItem(key) || 'null');
-    if (data && typeof data === 'object')
-      return Object.fromEntries(
-        Object.entries(data).filter(
-          ([name, p]) =>
-            tables.some((t) => t.name === name) && p && Number.isFinite(p.x) && Number.isFinite(p.y),
-        ),
-      );
-  } catch {
-    /* A blocked or obsolete local layout does not affect configuration. */
-  }
+  const saved = readGraphLayout(key, tables);
+  if (saved) return saved;
   const neighbors = rels
     .filter((r) => r.from === first || r.to === first)
     .map((r) => (r.from === first ? r.to : r.from));
@@ -69,7 +61,7 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
   const t = useI18n(),
     tables = db.discovery?.tables ?? [],
     relations = db.discovery?.relationships ?? [];
-  const key = 'datascope:relationship-layout:' + userID + ':' + db.id;
+  const key = graphLayoutKey(userID, db.id);
   const [layout, setLayout] = useState<Layout>(() =>
     initialLayout(key, tables, selected || tables[0]?.name || '', relations),
   );
@@ -91,7 +83,13 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
     setDrag(undefined);
     setTarget(undefined);
   }
-  const editing = !!draft || !!imports;
+  const [graphImport, setGraphImport] = useState<'source' | 'json'>();
+  const openImport = (mode: 'source' | 'json') => {
+    setRevision({number: db.revision, etag: db.etag});
+    setError('');
+    setGraphImport(mode);
+  };
+  const editing = !!draft || !!imports || !!graphImport;
   useEffect(() => {
     onDraft(editing);
     return () => onDraft(false);
@@ -139,13 +137,15 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
   const close = () => {
     setDraft(undefined);
     setImports(undefined);
+    setGraphImport(undefined);
     setError('');
   };
-  const save = async (changes: Relationship[]) => {
+  const save = async (changes: Relationship[], positions?: Layout) => {
     setBusy(true);
     setError('');
     try {
       const next = await databases.saveRelationships(db.id, revision.number, revision.etag, changes);
+      if (positions) setLayout(positions);
       onSaved(next);
       close();
     } catch (e) {
@@ -251,6 +251,12 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
           </Button>
           <Button disabled={!writable || editing} onClick={importKeys}>
             {t('从数据库外键导入')}
+          </Button>
+          <Button disabled={!writable || editing || !tables.length} onClick={() => openImport('source')}>
+            {t('从其他数据源导入')}
+          </Button>
+          <Button disabled={!writable || editing || !tables.length} onClick={() => openImport('json')}>
+            {t('从 JSON 导入')}
           </Button>
         </Space>
       </div>
@@ -580,6 +586,18 @@ export function RelationshipGraph({ db, selected, userID, writable, onDraft, onS
           );
         })}
       </div>
+      {graphImport === 'json' && <GraphJSONDialog db={db} busy={busy} error={error}
+        onCancel={close} onEdit={() => setError('')} onSave={g => void save(g.relationships, g.layout)} />}
+      {graphImport === 'source' && (
+        <GraphImportDialog target={db} revision={revision} userID={userID}
+          onCancel={() => setGraphImport(undefined)}
+          onImported={(next, positions) => {
+            if (positions) setLayout(positions);
+            setGraphImport(undefined);
+            if (next) onSaved(next);
+          }}
+        />
+      )}
       <Modal
         open={!!imports}
         title={t('从数据库外键导入')}
