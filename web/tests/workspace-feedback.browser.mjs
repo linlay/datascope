@@ -20,7 +20,8 @@ before(async()=>{
 after(async()=>{await browser?.close();await server?.close();});
 
 async function openWorkspace(t,hash,options={}) {
-  const page=await browser.newPage({viewport:{width:1440,height:900},...options});
+  const {space=organization,...browserOptions}=options;
+  const page=await browser.newPage({viewport:{width:1440,height:900},...browserOptions});
   t.after(()=>page.close());
   await page.route('**/api/**',async route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
@@ -30,7 +31,7 @@ async function openWorkspace(t,hash,options={}) {
     else if(path.startsWith('/api/databases/')) result=sources.find(s=>path==='/api/databases/'+s.id) || [];
     else if(path==='/api/management/call') {
       const {action,arguments:args}=request.postDataJSON();
-      if(action==='list_organizations') result=[organization];
+      if(action==='list_organizations') result=[space];
       if(action==='organization_settings') result={members:[],sources:[],permissions:[],business_accounts:[],space_authentication:{mode:'NONE'},mcp_endpoint:'/mcp'};
       if(action==='get_database') result=sources.find(s=>s.id===args.database_id);
       if(action==='get_auth_config') result={providers:[],policies:[],bindings:[]};
@@ -173,7 +174,7 @@ test('dashboard prioritizes exceptions on desktop and stacks readable panels on 
 test('reduced-motion tour provides direct chapter navigation and returns to its opener',async t=>{
   const page=await openWorkspace(t,'workspace?organization=space&database=src-01',{viewport:{width:390,height:844},reducedMotion:'reduce',colorScheme:'dark'});
   const opener=page.getByRole('button',{name:'了解 DataScope 工作流程'});
-  const chat=page.locator('.xiaojun-launch');
+  const chat=page.getByRole('button',{name:'问助手'});
   await chat.hover();
   assert.equal(await chat.evaluate(el=>getComputedStyle(el).animationName),'none');
   await opener.click();
@@ -187,4 +188,35 @@ test('reduced-motion tour provides direct chapter navigation and returns to its 
   await page.getByRole('button',{name:'退出导览'}).click();
   assert.equal(await page.locator('.workspace-tour-dialog').count(),0);
   assert.equal(await page.getByRole('button',{name:'系统导览',exact:true}).evaluate(el=>el===document.activeElement),true);
+});
+
+test('assistant entries adapt to width and explain a non-member’s personal space restriction',async t=>{
+  const page=await openWorkspace(t,'workspace?organization=space&database=src-01',{
+    space:{...organization,personal:true,owner_id:2,is_member:false},
+  });
+  const chat=page.getByRole('button',{name:'问小君',exact:true}),desktop=page.getByRole('button',{name:'问CuteJ',exact:true});
+  page.setDefaultTimeout(7000);
+  await desktop.waitFor();
+  assert(await chat.isEnabled());
+  assert(await desktop.isDisabled());
+  await desktop.focus();
+  await page.getByRole('tooltip').filter({hasText:'其他用户的个人空间'}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'问助手'}).click();
+  assert(!await desktop.isVisible());
+  assert(await page.getByRole('menuitem',{name:/问CuteJ.*其他用户的个人空间/}).isDisabled());
+  assert(await page.getByRole('menuitem',{name:/问小君.*在网页中/}).isEnabled());
+});
+
+test('narrow-screen CuteJ selection explains a membership change reported by the server',async t=>{
+  const page=await openWorkspace(t,'workspace?organization=space&database=src-01',{
+    viewport:{width:390,height:844},space:{...organization,is_member:true},
+  });
+  page.setDefaultTimeout(7000);
+  await page.route('**/api/management/call',route=>
+    route.request().postDataJSON().action==='space_cutej_connector'
+      ? route.fulfill({status:403,json:{error:'无权执行此操作'}}) : route.fallback());
+  await page.getByRole('button',{name:'问助手'}).click();
+  await page.getByRole('menuitem',{name:/问CuteJ.*桌面端/}).click();
+  await page.getByRole('dialog',{name:'问CuteJ'}).getByRole('alert').filter({hasText:'请联系空间所有者添加你'}).waitFor();
 });

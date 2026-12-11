@@ -8,7 +8,7 @@ import { SpaceCredentials } from './SpaceCredentials';
 import { useAuth } from '../Auth';
 import './space-settings.css';
 
-export interface Organization { id: string; name: string; description?:string; owner_id: number; personal: boolean; owner_username?:string; owner_name?:string }
+export interface Organization { is_member?:boolean; id: string; name: string; description?:string; owner_id: number; personal: boolean; owner_username?:string; owner_name?:string }
 interface Member {id:number; username:string; name:string}
 interface Source {creator?:string;bytes:number;id:string; name:string; grants:{user_id:number; permissions:string[]; business_user_id:number}[]}
 interface Settings extends SpaceAuthSettings {business_accounts:SpaceAccount[];mcp_endpoint:string;members:Member[]; sources:Source[]; permissions:string[]}

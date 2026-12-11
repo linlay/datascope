@@ -162,11 +162,14 @@ func TestSpaceDetailsSearchAndDeletion(t *testing.T) {
 		must(t, err)
 		return result.([]management.Organization)
 	}
+	if hits := search(ctx, "Finance"); len(hits) != 1 || hits[0].IsMember == nil || *hits[0].IsMember {
+		t.Fatalf("administrator visibility should not imply membership: %+v", hits)
+	}
 	if len(search(f.readerContext(), "forecast")) != 0 {
 		t.Fatal("search disclosed another space")
 	}
 	must(t, f.m.ChangeMember(ctx, team.ID, f.admin, f.reader.Username, "add_member"))
-	if hits := search(f.readerContext(), "FORECAST"); len(hits) != 1 || hits[0].ID != team.ID {
+	if hits := search(f.readerContext(), "FORECAST"); len(hits) != 1 || hits[0].ID != team.ID || hits[0].IsMember == nil || !*hits[0].IsMember {
 		t.Fatalf("description search: %+v", hits)
 	}
 	edit := application.Input{OrganizationID: team.ID, Name: " finance "}

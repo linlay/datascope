@@ -17,6 +17,7 @@ const LegacyOrganization = "legacy"
 const PersonalStarterRequest = "datascope-personal-starter-v1"
 
 type Organization struct {
+	IsMember      *bool  `json:"is_member,omitempty"`
 	Description   string `json:"description"`
 	ID            string `json:"id"`
 	Name          string `json:"name"`
@@ -315,9 +316,10 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 	if err := s.MigrateOrganizations(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT O.ID_,O.NAME_,O.OWNER_,O.PERSONAL_,U.USERNAME_,U.NAME_,O.DESCRIPTION_
+	rows, err := s.DB.QueryContext(ctx, `SELECT O.ID_,O.NAME_,O.OWNER_,O.PERSONAL_,U.USERNAME_,U.NAME_,O.DESCRIPTION_,
+ (O.OWNER_=? OR EXISTS(SELECT 1 FROM ORG_MEMBER M WHERE M.ORG_=O.ID_ AND M.USER_=?)) AS IS_MEMBER_
  FROM ORGANIZATION O JOIN PLATFORM_USER U ON U.ID_=O.OWNER_
- WHERE O.OWNER_=? OR EXISTS(SELECT 1 FROM ORG_MEMBER WHERE ORG_=O.ID_ AND USER_=?) OR ?
+ WHERE IS_MEMBER_ OR ?
  ORDER BY O.ID_!='legacy',O.PERSONAL_ DESC,O.NAME_,O.ID_`, user.ID, user.ID, user.SystemAdmin)
 	if err != nil {
 		return nil, err
@@ -326,7 +328,7 @@ func (s *Store) Organizations(ctx context.Context, user User) ([]Organization, e
 	out := []Organization{}
 	for rows.Next() {
 		var o Organization
-		if err = rows.Scan(&o.ID, &o.Name, &o.Owner, &o.Personal, &o.OwnerUsername, &o.OwnerName, &o.Description); err != nil {
+		if err = rows.Scan(&o.ID, &o.Name, &o.Owner, &o.Personal, &o.OwnerUsername, &o.OwnerName, &o.Description, &o.IsMember); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

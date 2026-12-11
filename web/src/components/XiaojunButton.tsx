@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Ref } from 'react';
-import { ArrowRightOutlined, RobotOutlined } from '@ant-design/icons';
-import { Button, Form, Input, Modal } from 'antd';
+import { CommentOutlined } from '@ant-design/icons';
+import { Button, Form, Input, Modal, Tooltip } from 'antd';
 import { buildConnectorZip, type ConnectorOption } from '../connectorZip';
 import { appURL, managementCall } from '../api';
 import { prepareChat, type Ask } from '../xiaojun';
@@ -91,7 +91,7 @@ export function XiaojunButton({org,buttonRef}: {buttonRef?:Ref<HTMLButtonElement
   }
 
   return <>
-    <Button ref={buttonRef} className="xiaojun-launch" type="primary" icon={<RobotOutlined/>} loading={!!status} onClick={() => void launch()}>{t(status || '问小君')}{!status && <ArrowRightOutlined/>}</Button>
+    <Tooltip trigger={['hover','focus']} title={t('在网页中询问当前空间的数据')}><Button ref={buttonRef} className="assistant-xiaojun" type="text" aria-busy={!!status} icon={<CommentOutlined aria-hidden="true"/>} loading={!!status} onClick={() => void launch()}>{t('问小君')}</Button></Tooltip>
     <Modal open={!!chatLink} title={t('问小君')} footer={null} onCancel={() => setChatLink('')}>
       <Button type="primary" href={chatLink} target="_blank" rel="noopener noreferrer"
         onClick={() => setChatLink('')}>{t('打开聊天页面')}</Button>
