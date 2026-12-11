@@ -875,7 +875,7 @@ textarea.ant-input { min-height:80px; padding:8px 10px; resize:vertical; }
 @media (max-width:760px) {
  .app-header.ant-layout-header {display:grid;grid-template-columns:minmax(0,1fr) auto}
  .workspace-nav-trigger {justify-self:start;max-width:100%;overflow:hidden}
- .app-header .xiaojun-launch {grid-column:2;grid-row:1}
+ .app-header .workspace-chat-buttons {grid-column:2;grid-row:1}
  .app-header > .workspace-selectors.ant-space {grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));width:100%}
  .workspace-selectors > .ant-space-item {min-width:0}
  .app-header .workspace-selectors .ant-select {width:100%!important;max-width:100%}

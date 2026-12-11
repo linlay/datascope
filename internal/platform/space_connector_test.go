@@ -536,3 +536,45 @@ func TestChatOAuthReusesLoginAndChecksLivePermissions(t *testing.T) {
 		t.Fatal("changed UserInfo subject accepted")
 	}
 }
+
+func TestCuteJMemberEndpoint(t *testing.T) {
+	env := setupRealms(t)
+	f := env.f
+	p, sign := oneIDFixture(t)
+	cfg := management.CuteJConfig{Enabled: true, ClientID: p.Audience, Issuer: p.Issuer, JWKSURL: p.JWKSURL}
+	input := application.Input{OrganizationID: management.LegacyOrganization, CuteJ: &cfg}
+	if _, err := f.app.Call(f.readerContext(), "save_cutej_settings", input); err == nil {
+		t.Fatal("member configured cuteJ")
+	}
+	if _, err := f.app.Call(f.readerContext(), "space_cutej_connector", input); err == nil {
+		t.Fatal("unconfigured connector available")
+	}
+	_, err := f.app.Call(f.ctx, "save_cutej_settings", input)
+	must(t, err)
+	result, err := f.app.Call(f.readerContext(), "space_cutej_connector", input)
+	must(t, err)
+	endpoint := result.(map[string]string)["mcp_endpoint"]
+	_, err = f.m.DB.Exec("INSERT INTO OIDC_ACCOUNT(ISSUER_,SUBJECT_,USER_ID_) VALUES(?,?,?)", p.Issuer, "stable-employee", f.reader.ID)
+	must(t, err)
+	token := sign(nil, "RS256")
+	if _, err = f.m.CuteJGrants(f.ctx, input.OrganizationID, f.admin.ID, token); err == nil {
+		t.Fatal("token accepted for different member")
+	}
+	if _, err = f.m.CuteJGrants(f.ctx, input.OrganizationID, f.reader.ID, sign(map[string]any{"aud": "web"}, "RS256")); err == nil {
+		t.Fatal("unexpected audience accepted")
+	}
+	session := connectMCP(t, endpoint, token)
+	defer session.Close()
+	out, err := callMCP(t, session, "query", map[string]any{"source_id": "default", "sql": "SELECT id FROM items ORDER BY id"})
+	must(t, err)
+	data, _ := json.Marshal(out)
+	if out.IsError || !strings.Contains(string(data), `"row_count":2`) {
+		t.Fatal(string(data))
+	}
+	cfg.Enabled = false
+	_, err = f.app.Call(f.ctx, "save_cutej_settings", input)
+	must(t, err)
+	if _, err = session.ListTools(f.ctx, nil); err == nil {
+		t.Fatal("disabled connector still accessible")
+	}
+}

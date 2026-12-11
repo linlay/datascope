@@ -30,6 +30,7 @@ type ActionResponse struct {
 	ConfirmationURL   string          `json:"confirmation_url,omitempty"`
 }
 type actionPayload struct {
+	CuteJMemberID         int64           `json:"cutej_member_id,omitempty"`
 	AuthSpace             string          `json:"auth_space,omitempty"`
 	TrialFailure          string          `json:"trial_failure,omitempty"`
 	Name                  string          `json:"name"`
@@ -195,6 +196,7 @@ func (s *Service) invokeAction(ctx context.Context, database, name, requestID st
 			return nil, errors.New("此动作需要个人身份确认，空间服务身份无法执行")
 		}
 		p.AuthSpace = a.AuthSpace
+		p.CuteJMemberID = a.CuteJMemberID
 	}
 	data, _ := json.Marshal(p)
 	rec, fresh, e := s.Management.ReserveAction(ctx, management.ActionRequest{DatabaseID: database, Actor: actor, RequestID: requestID, Fingerprint: fingerprint, Revision: d.Revision, State: "running", Data: string(data)})
@@ -443,11 +445,17 @@ func (s *Service) ActionResult(ctx context.Context, database, name, requestID st
 
 func (s *Service) confirmingAccount(ctx context.Context, database string, p actionPayload, password string) (management.BusinessAccount, error) {
 	if p.AuthSpace != "" {
-		provider, err := s.Management.SpaceAuthentication(ctx, p.AuthSpace)
-		if err != nil || provider == nil {
-			return management.BusinessAccount{}, management.ErrDenied
+		var accounts []management.BusinessAccount
+		var err error
+		if p.CuteJMemberID != 0 {
+			accounts, err = s.Management.CuteJGrants(ctx, p.AuthSpace, p.CuteJMemberID, password)
+		} else {
+			provider, e := s.Management.SpaceAuthentication(ctx, p.AuthSpace)
+			if e != nil {
+				return management.BusinessAccount{}, e
+			}
+			accounts, err = s.Management.SpaceConnectorGrants(ctx, p.AuthSpace, provider.MemberAuthentication(), password)
 		}
-		accounts, err := s.Management.SpaceConnectorGrants(ctx, p.AuthSpace, provider.MemberAuthentication(), password)
 		if err != nil {
 			return management.BusinessAccount{}, err
 		}

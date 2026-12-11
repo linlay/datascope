@@ -63,6 +63,24 @@ func serveConfiguredSpace(w http.ResponseWriter, r *http.Request, c *catalog.Cat
 		memberID = parsed
 	}
 	oauthMember := profile == "oauth-member" && bound
+	if profile == "cutej" && bound && org != "" && !strings.HasPrefix(r.URL.Path, "/.well-known/") {
+		w.Header().Set("Cache-Control", "private, no-store")
+		fields := strings.Fields(r.Header.Get("Authorization"))
+		if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") {
+			accounts, err := c.Management.CuteJGrants(r.Context(), org, memberID, fields[1])
+			if err == nil {
+				serveSpaceAccounts(w, r, c, opts, accounts)
+				return
+			}
+			if !errors.Is(err, management.ErrDenied) {
+				http.Error(w, "无法读取空间授权", 503)
+				return
+			}
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="DataScope"`)
+		http.Error(w, "空间认证失败", 401)
+		return
+	}
 	if (subpath && profile != "member" && !oauthMember) || org == "" {
 		http.NotFound(w, r)
 		return

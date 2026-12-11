@@ -12,6 +12,7 @@ import (
 type BusinessAccount struct {
 	ExternalSubject string   `json:"-"`
 	SharedService   bool     `json:"-"`
+	CuteJMemberID   int64    `json:"-"`
 	AuthSpace       string   `json:"-"`
 	ID              int64    `json:"id"`
 	DatabaseID      string   `json:"database_id"`

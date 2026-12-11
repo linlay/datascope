@@ -1,3 +1,4 @@
+import { CuteJSettings } from './CuteJSettings';
 import { AuthenticationSettings } from './AuthenticationSettings';
 import { PlatformOIDCSettings } from './PlatformOIDCSettings';
 import { useEffect, useState } from 'react';
@@ -31,7 +32,7 @@ export function SystemSettings({open,onClose}:{open:boolean;onClose:()=>void}){
     <Button type="primary" onClick={()=>setUsersOpen(true)}>{t('用户管理')}</Button>
    </Card>}
    {user.system_admin&&<Card size="small" title={t('全局认证')}><p>{t('配置普通账号、企业认证、演示 OAuth 与接口绑定。')}</p><Space wrap><Button onClick={()=>setAuthOpen(true)}>{t('认证配置')}</Button><Button onClick={()=>setOIDCOpen(true)}>{t('平台 OIDC 登录')}</Button></Space></Card>}
-   {user.system_admin && open && <XiaojunSettings/>}
+   {user.system_admin && open && <><XiaojunSettings/><CuteJSettings/></>}
    <Card size="small" title={t('管理连接器')}>
     <Typography.Paragraph>{t('使用平台账号授权，权限与管理后台一致。')}</Typography.Paragraph>
     <Button type="primary" href={appURL('/api/connectors/datascope-admin.zip')}>{t('下载连接器 ZIP')}</Button>

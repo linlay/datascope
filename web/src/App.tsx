@@ -6,6 +6,7 @@ import { DatabaseDocumentation } from './components/DatabaseDocumentation';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Drawer, Dropdown, Input, Layout, Menu, Modal, Result, Select, Space, Spin, type MenuProps } from 'antd';
 import { MenuOutlined, UserOutlined, MoreOutlined, LogoutOutlined, PlusOutlined, SettingOutlined, HistoryOutlined, DatabaseOutlined, FilterOutlined, CodeOutlined, BookOutlined, ConsoleSqlOutlined, TableOutlined, AuditOutlined, ApiOutlined, FileSearchOutlined, PlayCircleOutlined, LayoutOutlined, DesktopOutlined } from '@ant-design/icons';
+import { CuteJButton } from './components/CuteJButton';
 import { XiaojunButton } from './components/XiaojunButton';
 import { UserGuide } from './components/UserGuide';
 import { SystemSettings } from './components/SystemSettings';
@@ -221,7 +222,7 @@ function Workspace({route,platformPage}:{route:Route & {page:Page};platformPage?
               onChange={id=>id==='/new'?openAddDatabase():switchDB(id)}/>}
             {!mobile && databaseHelp}
           </Space>
-          {org && <XiaojunButton buttonRef={chatButton} key={org.id} org={org}/>}
+          {org && <Space className="workspace-chat-buttons" key={org.id}><XiaojunButton buttonRef={chatButton} org={org}/><CuteJButton organization={org.id}/></Space>}
         </Layout.Header>
         <Layout className="workspace-layout" style={{background:'transparent'}}>
         {mobile ? <Drawer title={t('工作区导航')} placement="left" size="min(320px, 90vw)" open={navOpen}

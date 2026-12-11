@@ -63,6 +63,7 @@ type Input struct {
 	Confirmation   string                         `json:"confirmation,omitempty"`
 	Clone          *catalog.CloneRequest          `json:"clone,omitempty"`
 	AuthConfig     *management.AuthConfig         `json:"auth_config,omitempty"`
+	CuteJ          *management.CuteJConfig        `json:"cutej,omitempty"`
 	PlatformOIDC   *management.PlatformOIDCConfig `json:"platform_oidc,omitempty"`
 	Arguments      map[string]any                 `json:"arguments,omitempty"`
 	WritePassword  string                         `json:"write_password,omitempty"`
@@ -201,6 +202,31 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		return s.Management.PlatformDirectory(ctx, u)
 	case "list_space_execution_grants":
 		return s.spaceExecutionGrants(ctx, u, in.OrganizationID)
+	case "get_cutej_settings", "save_cutej_settings":
+		if !u.SystemAdmin {
+			return nil, management.ErrDenied
+		}
+		if action == "save_cutej_settings" {
+			if in.CuteJ == nil {
+				return nil, errors.New("需要 cuteJ 配置")
+			}
+			if err := s.Management.SaveCuteJConfig(ctx, *in.CuteJ); err != nil {
+				return nil, err
+			}
+		}
+		return s.Management.CuteJConfig(ctx)
+	case "space_cutej_connector":
+		if !s.Management.Member(ctx, in.OrganizationID, u.ID) {
+			return nil, management.ErrDenied
+		}
+		cfg, err := s.Management.CuteJConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !cfg.Enabled {
+			return nil, errors.New("请联系平台管理员启用 cuteJ OneID")
+		}
+		return map[string]string{"mcp_endpoint": fmt.Sprintf("%s/spaces/%s/cutej/%d", strings.TrimRight(s.MCPBase, "/"), in.OrganizationID, u.ID)}, nil
 	case "space_chat_connector":
 		member := s.Management.Member(ctx, in.OrganizationID, u.ID)
 		if !member && !u.SystemAdmin {
