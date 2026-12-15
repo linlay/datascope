@@ -17,8 +17,8 @@ const server = spawn(process.execPath, [resolve(root, 'web/node_modules/vite/bin
   if (output) await mkdir(output,{recursive:true});
   browser = await chromium.launch({headless:true,executablePath:process.env.DATASCOPE_CHROMIUM});
   const context = await browser.newContext({viewport:{width:1440,height:1050}});
-  assert.equal((await context.request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin-test-password'}})).status(),200);
-  const getDB = async () => (await context.request.get(base+'/api/databases/default')).json();
+  assert.equal((await context.request.post(base+'/ds/api/auth/login',{data:{username:'admin',password:'admin-test-password'}})).status(),200);
+  const getDB = async () => (await context.request.get(base+'/ds/api/databases/default')).json();
   page = await context.newPage(); page.setDefaultTimeout(12000);
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/#/database');
@@ -67,7 +67,7 @@ const server = spawn(process.execPath, [resolve(root, 'web/node_modules/vite/bin
    return key;
   };
   const probe=async key=>{
-   const response=await context.request.post('http://127.0.0.1:18090/mcp/default',{headers:{'X-API-Key':key,Accept:'application/json, text/event-stream'},data:{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'api-key-ui-test',version:'1'}}}});
+   const response=await context.request.post('http://127.0.0.1:18090/ds/mcp/default',{headers:{'X-API-Key':key,Accept:'application/json, text/event-stream'},data:{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'api-key-ui-test',version:'1'}}}});
    return response.status();
   };
   const firstKey=await generate();assert.equal(await probe(firstKey),200);
@@ -89,7 +89,7 @@ const server = spawn(process.execPath, [resolve(root, 'web/node_modules/vite/bin
   await page.getByText('认证方式已保存，业务客户端需重新连接',{exact:true}).waitFor();
   db=await getDB(); assert.equal(db.access.policy.mode,'NONE');
   // Legacy ACCOUNT remains a token sub-type, without being rewritten on load.
-  const response=await context.request.post(base+'/api/management/call',{data:{action:'save_database',arguments:{database_id:'default',database:{...db,authentication:{type:'local',source:'GLOBAL',access:{id:'legacy',name:'Legacy account',mode:'ACCOUNT',provider_id:'business-account',permissions:['query']}}}}}});
+  const response=await context.request.post(base+'/ds/api/management/call',{data:{action:'save_database',arguments:{database_id:'default',database:{...db,authentication:{type:'local',source:'GLOBAL',access:{id:'legacy',name:'Legacy account',mode:'ACCOUNT',provider_id:'business-account',permissions:['query']}}}}}});
   assert.equal(response.status(),200);
   await page.reload(); await choice('Token / API Key（token）').waitFor(); assert.equal(await choice('Token / API Key（token）').isChecked(),true);
   assert.equal((await getDB()).access.policy.mode,'ACCOUNT');

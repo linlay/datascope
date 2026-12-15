@@ -125,7 +125,7 @@ func (s *externalAuth) start(w http.ResponseWriter, r *http.Request, p managemen
 	// The public origin comes from server configuration, never forwarded headers.
 	base := strings.TrimSuffix(s.app.ManagementMCPURL, "/mcp/admin")
 	if database == "" && s.app.WebURL != "" {
-		base = strings.TrimRight(s.app.WebURL, "/")
+		base = strings.TrimRight(s.app.WebURL, "/") + s.app.APIPrefix
 	}
 	baseURL, err := url.Parse(base)
 	if err != nil || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
@@ -311,7 +311,7 @@ func (s *externalAuth) callback(w http.ResponseWriter, r *http.Request, config m
 		s.mu.Lock()
 		s.identities[token] = externalIdentity{accessToken, a, current.Fingerprint(), time.Now().Add(10 * time.Minute)}
 		s.mu.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: "enterprise_action", Value: token, Path: "/actions/", HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 600})
-		http.Redirect(w, r, "/actions/confirm?token="+url.QueryEscape(flow.Token), 303)
+		http.SetCookie(w, &http.Cookie{Name: "enterprise_action", Value: token, Path: actionPath(s.app), HttpOnly: true, Secure: s.app.SecureCookies || r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 600})
+		http.Redirect(w, r, actionPath(s.app)+"confirm?token="+url.QueryEscape(flow.Token), 303)
 	}
 }

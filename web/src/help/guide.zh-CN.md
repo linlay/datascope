@@ -1,5 +1,7 @@
 # DataScope 用户手册
 
+所有 DataScope HTTP 接口统一使用 `/ds` 前缀。例如，本地查询当前用户使用 `GET http://127.0.0.1:8081/ds/api/auth/me`，健康检查使用 `/ds/healthz`。部署在子路径时，将 `/ds` 放在部署路径之后。
+
 ## 空间工作台
 
 从资产或已发布内容打开详情，再回到同一空间的工作台，会恢复离开时的搜索、筛选和页码；条目仍可见时会定位到原行。系统导览支持用「上一环节」「下一环节」直接切换，也可从菜单跳到指定章节。启用系统的减少动态效果后，导览不提供自动播放。
@@ -12,7 +14,7 @@
 
 ### 从业务工作台分享表或工作簿
 
-主站轻量页面通过 `/datascope/api/` 访问数据，携带主站的 `Authorization: Bearer <token>`。工作台使用当前主站用户的空间与工作簿权限。Token 失效时由主站处理 HTTP 401 并恢复登录前的资源；HTTP 403 表示当前用户缺少权限。DataScope 管理台可继续使用自己的会话 Cookie。有 Authorization 请求头时仅按该凭据鉴权。
+主站轻量页面通过 `/datascope/ds/api/` 访问数据，携带主站的 `Authorization: Bearer <token>`。工作台使用当前主站用户的空间与工作簿权限。Token 失效时由主站处理 HTTP 401 并恢复登录前的资源；HTTP 403 表示当前用户缺少权限。DataScope 管理台可继续使用自己的会话 Cookie。有 Authorization 请求头时仅按该凭据鉴权。
 
 1. 在「空间工作台」打开「业务工作台」，也可从本部署地址下的 `business.html` 进入。按名称搜索并打开资源。工作簿选择「协作人」查看有编辑权的空间成员及权限来源。有分配权限的编辑者可选择空间成员并点「添加」，或移除单独授予的工作簿权限。点「复制链接」将工作簿发给对方。数据表使用「分享 → 复制链接」。
 2. 同事登录后会回到该资源。数据表按接收人绑定的业务身份执行权限查询；Excel 使用接收人自己的 ONLYOFFICE 编辑会话。没有权限时，选择「申请访问」；申请已提交后可点击「检查审批结果」。
@@ -141,7 +143,7 @@ OIDC 或本地平台账号登录后会获得唯一的「个人空间」。打开
 
 主站 Bearer 接入复用已启用的平台 OIDC 签发方和用户映射。给管理 API 设置 `DATASCOPE_AUTH_BEARER_AUDIENCE` 为身份平台给 DataScope API 签发的受众值。已配置固定公钥 JWK 时直接使用该公钥，否则还需配置签发方的 `DATASCOPE_AUTH_BEARER_JWKS_URL`。重启服务后使用面向该受众的 RS256 用户 JWT。DataScope 按 `iss` 和 `sub` 绑定用户，并遵循首次创建账号设置。
 
-1. 在身份提供方为 DataScope 注册客户端，登记回调地址，例如 `https://console.example.com/datascope/api/auth/oidc/callback`。给管理 API 设置 `WEB_PUBLIC_URL=https://console.example.com/datascope` 和密钥环境变量 `DATASCOPE_AUTH_OIDC_CLIENT_SECRET`，重启管理 API 使环境变量生效。
+1. 在身份提供方为 DataScope 注册客户端，登记回调地址，例如 `https://console.example.com/datascope/ds/api/auth/oidc/callback`。给管理 API 设置 `WEB_PUBLIC_URL=https://console.example.com/datascope` 和密钥环境变量 `DATASCOPE_AUTH_OIDC_CLIENT_SECRET`，重启管理 API 使环境变量生效。
 2. 打开「启用平台 OIDC 登录」，填写 Issuer 和 Client ID。默认通过 Issuer 发现授权端点、令牌端点和 JWKS。对于使用固定端点的网关，在「手动配置端点和公钥」填写授权地址、令牌地址及 RS256 公钥 JWK。提供方需支持授权码流程，使用 RS256 签发 ID Token，并在其中回传请求的 nonce。
 3. 首次登录用已验签 ID Token 的 `sub` 作为平台用户名。若平台使用员工账号，将「平台用户名字段」设为 `staffuserid`。应选择由身份提供方管理、用户无法自行修改且不会重新分配的唯一标识。OIDC 用户与平台创建的用户共用唯一用户名。首次创建时遇到同名账号（包括已禁用账号）会拒绝创建。后续 OIDC 登录按 Issuer 和 `sub` 识别原账号。
 4. 如需让新员工直接登录，打开「首次 OIDC 登录自动创建用户」。此开关默认关闭。开启后，首次登录且没有同名账号的用户会获得普通平台账号，初始无本地密码、系统管理权限或数据库权限。管理员可在「系统设置 → 平台用户 → 用户管理 → 数据库权限」按需授权。已禁用的账号无法登录。
@@ -162,7 +164,7 @@ OIDC 或本地平台账号登录后会获得唯一的「个人空间」。打开
 
 每个空间使用一个 MCP 地址和一种生效的鉴权方式，默认使用空间个人 Token。空间所有者自动拥有本空间所有数据源的管理和业务权限，转让空间后由新所有者继承。其他成员按数据库授权访问。工具开关和行权限策略继续生效。
 
-部署在 `/datascope/` 等子路径时，MCP OAuth 登录表单、登录 Cookie 和重新授权链接均保留公开 Issuer 的路径前缀。若提交账号密码后出现 `405 Not Allowed`，且地址变成不带 `/datascope` 的 `/auth/databases/.../oauth/authorize`，请升级服务并从客户端重新发起授权。反向代理还需将根路径 `/.well-known/oauth-protected-resource/datascope/...` 和 `/.well-known/oauth-authorization-server/datascope/...` 转发至应用对应的发现接口。
+部署在 `/datascope/` 等子路径时，MCP OAuth 登录表单、登录 Cookie 和重新授权链接均保留公开 Issuer 的路径前缀。若提交账号密码后出现 `405 Not Allowed`，且地址变成不带 `/datascope` 的 `/ds/auth/databases/.../oauth/authorize`，请升级服务并从客户端重新发起授权。反向代理还需将根路径 `/.well-known/oauth-protected-resource/datascope/ds/...` 和 `/.well-known/oauth-authorization-server/datascope/ds/...` 转发至应用对应的发现接口。
 
 ### 跨环境配置发布
 
@@ -378,7 +380,7 @@ function run(args, ctx) {
 
 HTTP MCP 在单次请求内复用已校验的配置快照与认证策略，避免同一数据源反复读取全部 YAML。以数据库 ID 为路径的端点直接定位目标库；自定义路径仍校验配置中的实际路径，不会把旧 ID 自动当作别名。可变快照不跨请求共享：已开始的请求使用本次读取的配置，新请求重新校验配置文件内容、令牌和权限，保存后的停用、权限撤销及路径变更在后续请求生效；请求内发生配置写入时停用快照复用。该机制不缓存业务查询结果，也不将 HTTP 快照保留到长连接的下一次调用。
 
-平台管理连接器使用 `/mcp/admin`，与空间业务连接器分开。管理 MCP 已支持 SQLite DDL 对象查询、预览、执行与执行历史；需开启本库 DDL 管理并满足权限。先预览取得 plan_id，再执行；结果不确定时先查询执行记录。普通业务 MCP 不提供 DDL。系统管理员还可通过管理 MCP 测试并保存网络库的候选连接，或移除数据源登记；移除保留业务文件，连接编辑不允许更换目标数据库。
+平台管理连接器使用 `/ds/mcp/admin`，与空间业务连接器分开。管理 MCP 已支持 SQLite DDL 对象查询、预览、执行与执行历史；需开启本库 DDL 管理并满足权限。先预览取得 plan_id，再执行；结果不确定时先查询执行记录。普通业务 MCP 不提供 DDL。系统管理员还可通过管理 MCP 测试并保存网络库的候选连接，或移除数据源登记；移除保留业务文件，连接编辑不允许更换目标数据库。
 
 在管理 MCP 中调用 `datascope_describe({})` 可以列出工具、资源与动作。用 `{"tool":"datascope_manage","resourceType":"database","action":"import_file"}` 查询该动作的 `argsSchema`，查看必填参数、类型和嵌套字段。
 

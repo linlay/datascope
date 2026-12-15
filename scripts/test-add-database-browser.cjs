@@ -18,16 +18,16 @@ let browser;
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'zh-CN' });
   const source = {organization_id:'qa-space', id: 'source', name: 'Source', driver: 'postgresql', path: '', revision: 1, mcp_enabled: false, tools: [], connection: { host: 'source-host', port: 5432, database: 'source', schema: 'public', allowed_schemas: ['public'], username: 'reader', credential_id: 'secret-id', password_env: 'SECRET', tls_mode: 'verify-full' }, config: { version: 1, schemes: [], tables: [{ table: 'public.records', columns: ['id'] }] } };
   const items = [source]; const creates = []; const calls = []; let commitCount = 0;
-  await context.route('**/api/**', async route => {
+  await context.route('**/ds/api/**', async route => {
    const request = route.request(); const path = new URL(request.url()).pathname; let result = []; let status = 200;
-   if (path === '/api/auth/me') result = { id: 1, username: 'admin', active: true, system_admin: true };
-   else if (path === '/api/auth/method') result = { mode: 'ACCOUNT', type: 'PLATFORM_ACCOUNT' };
-   else if (path === '/api/databases' && request.method() === 'POST') {
+   if (path === '/ds/api/auth/me') result = { id: 1, username: 'admin', active: true, system_admin: true };
+   else if (path === '/ds/api/auth/method') result = { mode: 'ACCOUNT', type: 'PLATFORM_ACCOUNT' };
+   else if (path === '/ds/api/databases' && request.method() === 'POST') {
     const body = request.postDataJSON(); creates.push(body);
     result = { ...source, ...body, id: 'new_' + creates.length, config: { version: 1, schemes: [], tables: [] } }; items.push(result);
-   } else if (path === '/api/databases') result = items;
-   else if (path.startsWith('/api/databases/')) result = items.find(db => db.id === path.split('/').at(-1));
-   else if (path === '/api/management/call') {
+   } else if (path === '/ds/api/databases') result = items;
+   else if (path.startsWith('/ds/api/databases/')) result = items.find(db => db.id === path.split('/').at(-1));
+   else if (path === '/ds/api/management/call') {
     const call = request.postDataJSON(); calls.push(call); const args = call.arguments;
     if (call.action==='list_organizations') result=[{id:'qa-space',name:'QA',owner_id:1,personal:false}];
     else if (call.action==='get_auth_config') result = { revision: 1, providers: [], policies: [], bindings: [] };

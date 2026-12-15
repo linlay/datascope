@@ -26,6 +26,9 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 	m := app.Management
 	files := newDocumentHub()
 	direct := newWorkbookOffice(m)
+	if direct != nil && direct.callbackBase != "" {
+		direct.callbackBase += app.APIPrefix
+	}
 	filesEnabled := direct != nil || files.enabled()
 	limiter := rate.NewLimiter(2, 10)
 	external := newExternalAuth(app)

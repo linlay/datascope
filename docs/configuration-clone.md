@@ -23,7 +23,7 @@
 
 ## 应用/API
 
-复用 `POST /api/management/call`，当前数据库放在 `arguments.database_id`，来源及范围放入 `arguments.clone`。
+复用 `POST /ds/api/management/call`，当前数据库放在 `arguments.database_id`，来源及范围放入 `arguments.clone`。
 
 ```json
 {

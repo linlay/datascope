@@ -77,7 +77,7 @@ SQL 值仅支持 null、字符串、布尔和安全范围内的有限数字。BI
 
 ## 管理接口
 
-通过已登录的平台会话调用 `POST /api/management/call`，格式为 `{action,arguments:{database_id,...}}`。新增接口尚未发布为管理 MCP 操作。
+通过已登录的平台会话调用 `POST /ds/api/management/call`，格式为 `{action,arguments:{database_id,...}}`。新增接口尚未发布为管理 MCP 操作。
 
 | action | 附加参数 |
 | --- | --- |

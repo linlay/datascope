@@ -3,7 +3,7 @@
   const app = document.getElementById('app');
   function confirmationURL(raw) {
     const url = new URL(raw);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/actions/confirm' || !/^[a-f0-9]{64}$/.test(url.searchParams.get('token') || '')) throw new Error('确认链接无效');
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || !url.pathname.endsWith('/ds/actions/confirm') || !/^[a-f0-9]{64}$/.test(url.searchParams.get('token') || '')) throw new Error('确认链接无效');
     return url.href;
   }
   function render(data) {

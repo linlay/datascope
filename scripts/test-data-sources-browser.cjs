@@ -15,12 +15,12 @@ let browser;
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'zh-CN' });
   const db = { organization_id:'qa', id: 'target', name: 'Target database', driver: 'sqlite', revision: 1, permissions: ['config.read', 'source.write'], tools: [], config: { tables: [] } };
   const state = { connections: [], tasks: [], runs: [] }; const calls = [];
-  await context.route('**/api/**', async route => {
+  await context.route('**/ds/api/**', async route => {
    const request = route.request(); const path = new URL(request.url()).pathname; let result = {};
-   if (path === '/api/auth/me') result = { id: 1, username: 'admin', active: true, system_admin: true };
-   else if (path === '/api/auth/method') result = { mode: 'ACCOUNT', type: 'PLATFORM_ACCOUNT' };
-   else if (path === '/api/databases') result = [db];
-   else if (path === '/api/management/call') {
+   if (path === '/ds/api/auth/me') result = { id: 1, username: 'admin', active: true, system_admin: true };
+   else if (path === '/ds/api/auth/method') result = { mode: 'ACCOUNT', type: 'PLATFORM_ACCOUNT' };
+   else if (path === '/ds/api/databases') result = [db];
+   else if (path === '/ds/api/management/call') {
     const call = request.postDataJSON(); calls.push(call); const args = call.arguments;
     if (call.action !== 'list_organizations') assert.equal(args.database_id, db.id);
     if (call.action === 'list_organizations') result = [{id:'qa',name:'QA',owner_id:1,personal:false}];

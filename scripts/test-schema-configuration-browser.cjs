@@ -18,14 +18,14 @@ let browser;
   const candidates=[{name:'A.RECORDS',schema:'A'},{name:'B.RECORDS',schema:'B'},...Array.from({length:21},(_,i)=>({name:`A.TABLE_${i}`,schema:'A'}))];
   const calls=[];
   let rejectGraphSave = false;
-  await context.route('**/api/**',async route=>{
+  await context.route('**/ds/api/**',async route=>{
    const request=route.request();const path=new URL(request.url()).pathname;let result={};
-   if(path==='/api/auth/me')result={id:1,username:'admin',name:'Admin',active:true,system_admin:true};
-   else if(path==='/api/auth/method')result={mode:'ACCOUNT',type:'PLATFORM_ACCOUNT'};
+   if(path==='/ds/api/auth/me')result={id:1,username:'admin',name:'Admin',active:true,system_admin:true};
+   else if(path==='/ds/api/auth/method')result={mode:'ACCOUNT',type:'PLATFORM_ACCOUNT'};
    else if(path.endsWith('/employees'))result=[];
-   else if(path==='/api/databases')result=[db,source];
-   else if(path==='/api/databases/schema_ui')result=db;
-   else if(path==='/api/management/call'){
+   else if(path==='/ds/api/databases')result=[db,source];
+   else if(path==='/ds/api/databases/schema_ui')result=db;
+   else if(path==='/ds/api/management/call'){
     const call=request.postDataJSON();calls.push(call);const args=call.arguments;
     if (call.action==='list_organizations') result=[{id:'qa-space',name:'QA',owner_id:1,personal:false}];
     else if (call.action==='get_auth_config')result={revision:1,providers:[],policies:[],bindings:[]};
@@ -77,7 +77,7 @@ let browser;
   await page.getByRole('button',{name:'选择登记表',exact:true}).click();
   const tables=page.getByRole('dialog',{name:'选择登记表',exact:true});
   await tables.getByText('A.RECORDS',{exact:true}).waitFor();
-  await Promise.all([page.waitForResponse(r=>r.url().includes('/api/management/call')&&r.request().postDataJSON()?.arguments?.offset===20),tables.locator('.ant-pagination-next').click()]);
+  await Promise.all([page.waitForResponse(r=>r.url().includes('/ds/api/management/call')&&r.request().postDataJSON()?.arguments?.offset===20),tables.locator('.ant-pagination-next').click()]);
   assert(calls.some(c=>c.action==='list_table_candidates'&&c.arguments.offset===20));
   await tables.getByLabel('搜索候选表',{exact:true}).fill('records');
   await tables.getByText('A.RECORDS',{exact:true}).waitFor();await tables.getByText('B.RECORDS',{exact:true}).waitFor();

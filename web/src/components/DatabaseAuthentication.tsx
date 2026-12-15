@@ -86,7 +86,7 @@ export function DatabaseAuthentication({ db, onSaved }: { db: Database; onSaved:
    else message.success(t('API Key 已撤销'));
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  };
- const endpoint = new URL(db.mcp_endpoint || `/mcp/${db.mcp_path || db.id}`, window.location.origin);
+ const endpoint = new URL(db.mcp_endpoint || `/ds/mcp/${db.mcp_path || db.id}`, window.location.origin);
  const metadataURL = `${endpoint.origin}/.well-known/oauth-protected-resource${endpoint.pathname}`;
  const oneIDHelp = mode === 'ONEID' && <HelpTip label={t(source === 'DATABASE' ? '认证服务' : '认证提供方')}>{t('Platform 选择 oneid，客户端直接发送自身的 ID Token，无需为本库跳转 SSO 登录。服务端验签后直接使用业务身份字段作为员工编号；姓名默认读取 name。')}</HelpTip>;
  return <>

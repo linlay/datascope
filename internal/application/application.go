@@ -26,6 +26,7 @@ import (
 
 type Service struct {
 	Model            ai.Client
+	APIPrefix        string
 	Management       *management.Store
 	Catalog          *catalog.Catalog
 	WebURL           string

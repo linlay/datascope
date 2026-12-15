@@ -17,12 +17,12 @@ let browser;
   const network={...db,id:'network',name:'Network',driver:'mysql',connection:{host:'fixture',port:3306,username:'reader'}};
   const columns=[{name:'id',type:'INTEGER',primary_key:1,not_null:false,hidden:0,sql:'id INTEGER PRIMARY KEY'},{name:'name',type:'TEXT',primary_key:0,not_null:false,hidden:0,sql:'name TEXT'}];
   let objects=[];const calls=[];let plan;let execution;
-  await context.route('**/api/**',async route=>{
+  await context.route('**/ds/api/**',async route=>{
    const request=route.request();const path=new URL(request.url()).pathname;let result={};
-   if(path==='/api/auth/me')result={id:1,username:'admin',name:'Admin',active:true,system_admin:true};
-   else if(path==='/api/auth/method')result={mode:'ACCOUNT',type:'PLATFORM_ACCOUNT'};
-   else if(path==='/api/databases')result=[db,network];
-   else if(path==='/api/management/call'){
+   if(path==='/ds/api/auth/me')result={id:1,username:'admin',name:'Admin',active:true,system_admin:true};
+   else if(path==='/ds/api/auth/method')result={mode:'ACCOUNT',type:'PLATFORM_ACCOUNT'};
+   else if(path==='/ds/api/databases')result=[db,network];
+   else if(path==='/ds/api/management/call'){
     const call=request.postDataJSON();calls.push(call);const args=call.arguments;
     if(call.action==='update_database'){assert.equal(args.database.revision,db.revision);db={...db,...args.database,revision:db.revision+1};result=db;}
     else if(call.action==='list_ddl_objects'){const filtered=objects.filter(o=>(!args.object_type||o.object_type===args.object_type)&&o.name.includes(args.query||''));result={items:filtered,total:filtered.length};}
@@ -40,7 +40,7 @@ let browser;
     else if(call.action==='get_auth_config')result={revision:1,providers:[],policies:[],bindings:[]};
     else if(call.action==='get_database'||call.action==='get_discovery')result=db;
     else result=[];
-   }else if(path==='/api/databases/ddl_ui')result=db;
+   }else if(path==='/ds/api/databases/ddl_ui')result=db;
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
   });
   const page=await context.newPage();page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));

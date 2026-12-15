@@ -52,7 +52,7 @@
 - 库存按可见公司/地区开放；价目表按可见地区开放；商品和地理字典全体在职员工可读。
 - 联系人 phone、email 不向业务查询开放；SELECT * 也不返回这两个字段。
 - 没有 raw_query、action 权限，不启用写入。总部业务账号仍受字段规则约束。平台管理员 raw_query 为独立管理能力，不能用于演示业务行权限。
-- MCP 路径为 /mcp/regional_sales_demo，使用该库当前配置的业务认证方式；可选择本库账号、OneID 或 SSO。
+- MCP 路径为 /ds/mcp/regional_sales_demo，使用该库当前配置的业务认证方式；可选择本库账号、OneID 或 SSO。
 
 ## 复杂 SQL
 

@@ -29,8 +29,8 @@ docker run -d --name datascope \
   -p 8080:8080 \
   -v datascope-data:/app/data \
   -e ADMIN_PASSWORD='change-this-admin-password' \
-  -e OAUTH_ISSUER='http://localhost:8080' \
-  -e MCP_RESOURCE_URL='http://localhost:8080/mcp' \
+  -e OAUTH_ISSUER='http://localhost:8080/ds' \
+  -e MCP_RESOURCE_URL='http://localhost:8080/ds/mcp' \
   datascope:latest
 ```
 
@@ -51,8 +51,8 @@ docker build -f Dockerfile.internal -t datascope:latest .
 docker run -d --name datascope \
   -p 8080:8080 \
   -v datascope-data:/app/data \
-  -e OAUTH_ISSUER='https://ai.qiuer.net/datascope' \
-  -e MCP_RESOURCE_URL='https://ai.qiuer.net/datascope/mcp' \
+  -e OAUTH_ISSUER='https://ai.qiuer.net/datascope/ds' \
+  -e MCP_RESOURCE_URL='https://ai.qiuer.net/datascope/ds/mcp' \
   -e SESSION_COOKIE_SECURE=true \
   datascope:latest
 ```
@@ -73,7 +73,7 @@ docker run -d --name datascope \
 | `ONLYOFFICE_JWT_SECRET` | 直接填写 Document Server 使用的 HS256 共享密钥。建议通过部署平台的 Secret 注入。非空时优先使用此值。 |
 | `ONLYOFFICE_JWT_SECRET_FILE` | DataScope 容器中可读取的密钥文件路径。挂载与 Document Server 的编辑配置和回调共用的 HS256 密钥，如 `/run/secrets/onlyoffice_jwt_secret`。 |
 
-Document Server 应能访问回调基址下的 `/api/workbook-service/`，包括网络和 Document Server 的出站访问策略。编辑器保存或最后一个编辑者关闭后，DataScope 校验回调、取回 XLSX 并更新已存版本。
+Document Server 应能访问回调基址下的 `/ds/api/workbook-service/`，包括网络和 Document Server 的出站访问策略。编辑器保存或最后一个编辑者关闭后，DataScope 校验回调、取回 XLSX 并更新已存版本。
 
 ### 旧版个人文件链接与 document-hub
 
@@ -91,7 +91,7 @@ DataScope 将统一登录授权码换得的用户 access token 保存在对应�
 
 两个 Go 服务必须使用相同的 `MANAGEMENT_DB_PATH`、`AUDIT_DB_PATH` 和 `DATABASE_ALLOWED_ROOTS`。更改监听端口时同步修改 `MCP_RESOURCE_URL`、`MCP_SERVER_URL`、`OAUTH_ISSUER`、`ADMIN_API_URL`。外部部署使用 HTTPS；HTTPS 反向代理后设置 `SESSION_COOKIE_SECURE=true`，或使用 HTTPS `OAUTH_ISSUER` 的默认推断。
 
-可选的平台 OIDC 登录默认关闭。为管理 API 设置 `DATASCOPE_AUTH_OIDC_CLIENT_SECRET` 和包含部署前缀的 `WEB_PUBLIC_URL`，例如 `https://console.example.com/datascope`。在身份提供方登记回调 `https://console.example.com/datascope/api/auth/oidc/callback`。管理员在「系统设置 → 全局认证 → 平台 OIDC 登录」开启开关，填写 Issuer 和 Client ID 后保存。登录页会同时显示原有方式和「使用 OIDC 登录」。还可开启「首次 OIDC 登录自动创建用户」，新账号默认没有数据库权限。「用户管理」可按账号来源筛选，并查看 OIDC 绑定状态。配置步骤见[前台使用手册](web/src/help/guide.zh-CN.md)。
+可选的平台 OIDC 登录默认关闭。为管理 API 设置 `DATASCOPE_AUTH_OIDC_CLIENT_SECRET` 和包含部署前缀的 `WEB_PUBLIC_URL`，例如 `https://console.example.com/datascope`。在身份提供方登记回调 `https://console.example.com/datascope/ds/api/auth/oidc/callback`。管理员在「系统设置 → 全局认证 → 平台 OIDC 登录」开启开关，填写 Issuer 和 Client ID 后保存。登录页会同时显示原有方式和「使用 OIDC 登录」。还可开启「首次 OIDC 登录自动创建用户」，新账号默认没有数据库权限。「用户管理」可按账号来源筛选，并查看 OIDC 绑定状态。配置步骤见[前台使用手册](web/src/help/guide.zh-CN.md)。
 
 可使用 `SQLITE_PATH` 指定初始 SQLite 业务数据库；仅接入网络数据库时设为显式空值，允许空数据源启动，再从控制台添加。多数据库配置、SQL 子集、达梦平台说明、Linux 构建与真实库验收见 [多数据库接入说明](docs/databases.md)。
 
@@ -230,7 +230,7 @@ OneID 验签支持 JWKS 地址或直接导入／粘贴 RSA `publickey.pem`，两
 
 ### 管理 MCP
 
-默认端点：`http://127.0.0.1:8081/mcp/admin`，使用平台账号完成 OAuth 授权。
+默认端点：`http://127.0.0.1:8081/ds/mcp/admin`，使用平台账号完成 OAuth 授权。
 
 用 `datascope_describe({})` 列出支持的管理动作。传入 `{"tool":"datascope_manage","resourceType":"database","action":"import_file"}` 可获取文件导入参数的 JSON Schema。其余三个工具使用 `{action,args}`，由 `args.resourceType` 指定资源。
 
@@ -246,7 +246,7 @@ OneID 验签支持 JWKS 地址或直接导入／粘贴 RSA `publickey.pem`，两
 {"action":"get","args":{"resourceType":"database","database_id":"default"}}
 ```
 
-`deploy/connectors/datascope-admin/` 提供独立管理连接器，附带 `datascope-admin` skill 和数据库、策略、用户授权、知识、审计操作参考。在管理界面的“右上角齿轮设置 → 管理连接器”点击“下载连接器 ZIP”，下载包中的 MCP 地址由部署的 `OAUTH_ISSUER` 配置生成；通过完整连接器包导入并挂载到 Agent，完成管理端 OAuth 授权后使用。下载接口 `GET /api/connectors/datascope-admin.zip` 需要登录，不包含任何账号凭据。使用源码目录打包时，需按实际部署地址修改包内 `mcp.json`。只导入 MCP 地址不会携带 skill。打包可在仓库根运行 `(cd deploy/connectors && zip -r /tmp/datascope-admin.zip datascope-admin)`。
+`deploy/connectors/datascope-admin/` 提供独立管理连接器，附带 `datascope-admin` skill 和数据库、策略、用户授权、知识、审计操作参考。在管理界面的“右上角齿轮设置 → 管理连接器”点击“下载连接器 ZIP”，下载包中的 MCP 地址由部署的 `OAUTH_ISSUER` 配置生成；通过完整连接器包导入并挂载到 Agent，完成管理端 OAuth 授权后使用。下载接口 `GET /ds/api/connectors/datascope-admin.zip` 需要登录，不包含任何账号凭据。使用源码目录打包时，需按实际部署地址修改包内 `mcp.json`。只导入 MCP 地址不会携带 skill。打包可在仓库根运行 `(cd deploy/connectors && zip -r /tmp/datascope-admin.zip datascope-admin)`。
 
 管理工具列表保留简短的动作和资源枚举。客户端可按需调用 `datascope_describe` 获取合法组合、必填参数和嵌套字段类型。配套 skill 提供权限说明与完整操作示例。服务端按动作校验参数并检查当前用户权限。使用旧版 25 个独立管理工具的客户端需要改用上述调用结构。Web 管理端继续使用原业务动作接口。
 
@@ -254,7 +254,7 @@ OneID 验签支持 JWKS 地址或直接导入／粘贴 RSA `publickey.pem`，两
 
 ### 数据库 MCP
 
-默认地址为 `http://127.0.0.1:8080/mcp/{mcp_path}`，保留原有分库地址及默认库 `/mcp` 入口。`admin` 为保留路径后缀。
+默认地址为 `http://127.0.0.1:8080/ds/mcp/{mcp_path}`，保留原有分库地址及默认库 `/ds/mcp` 入口。`admin` 为保留路径后缀。
 
 每个数据库独立配置基础工具：`list_tables`、`describe_table`、`query`、`raw_query`、`customer_scope`、`list_actions`、`describe_action`、`invoke_action`。前五个沿用已有工具，其中 `customer_scope` 仅适用于证券演示数据库。
 

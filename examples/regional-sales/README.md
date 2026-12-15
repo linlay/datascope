@@ -94,7 +94,7 @@ python3 examples/regional-sales/generate.py --db /tmp/regional-small.sqlite3 --o
 - 库存按可见公司/地区开放；价目表按可见地区开放；商品和地理字典全体在职员工可读。
 - 联系人 phone、email 不向业务查询开放；SELECT * 也不返回这两个字段。
 - 没有 raw_query、action 权限，不启用写入。总部业务账号仍受字段规则约束。平台管理员 raw_query 为独立管理能力，不能用于演示业务行权限。
-- MCP 路径为 /mcp/regional_sales_demo。首次安装创建独立员工账号；已安装库可在管理控制台配置 OneID、SSO 等认证方式，重复安装保留当前配置。
+- MCP 路径为 /ds/mcp/regional_sales_demo。首次安装创建独立员工账号；已安装库可在管理控制台配置 OneID、SSO 等认证方式，重复安装保留当前配置。
 
 ## 复杂 SQL
 

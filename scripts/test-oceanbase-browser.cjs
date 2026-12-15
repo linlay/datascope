@@ -15,15 +15,15 @@ let browser;
   const context = await browser.newContext({viewport:{width:1440,height:1000},locale:'zh-CN'});
   let db = {organization_id:'qa-space',id:'ob_ui',name:'OceanBase UI',driver:'oceanbase',revision:1,mcp_enabled:false,connection:{host:'fixture',port:2883,database:'business',schema:'business',allowed_schemas:['business','sales'],username:'reader@tenant#cluster'},config:{version:1,schemes:[],tables:[]},discovery:{tables:[],reports:[],annotations:{}}};
   const calls=[];let created;
-  await context.route('**/api/**', async route => {
+  await context.route('**/ds/api/**', async route => {
    const req=route.request(); const path=new URL(req.url()).pathname; let result=[];
-   if(path==='/api/auth/me') result={id:1,username:'admin',name:'Admin',active:true,system_admin:true};
-   else if(path==='/api/auth/method') result={mode:'ACCOUNT',type:'PLATFORM_ACCOUNT'};
-   else if(path==='/api/databases'&&req.method()==='POST') { created=req.postDataJSON(); result={...db,...created,id:'ob_new',revision:1}; }
-   else if(path==='/api/databases') result=created?[db,{...db,...created,id:'ob_new',revision:1}]:[db];
-   else if(path==='/api/databases/ob_new') result={...db,...created,id:'ob_new',revision:1};
-   else if(path==='/api/databases/ob_ui') result=db;
-   else if(path==='/api/management/call') {
+   if(path==='/ds/api/auth/me') result={id:1,username:'admin',name:'Admin',active:true,system_admin:true};
+   else if(path==='/ds/api/auth/method') result={mode:'ACCOUNT',type:'PLATFORM_ACCOUNT'};
+   else if(path==='/ds/api/databases'&&req.method()==='POST') { created=req.postDataJSON(); result={...db,...created,id:'ob_new',revision:1}; }
+   else if(path==='/ds/api/databases') result=created?[db,{...db,...created,id:'ob_new',revision:1}]:[db];
+   else if(path==='/ds/api/databases/ob_new') result={...db,...created,id:'ob_new',revision:1};
+   else if(path==='/ds/api/databases/ob_ui') result=db;
+   else if(path==='/ds/api/management/call') {
     const call=req.postDataJSON(); calls.push(call);
     if (call.action==='list_organizations') result=[{id:'qa-space',name:'QA',owner_id:1,personal:false}];
     else if (call.action==='get_auth_config') result={revision:1,providers:[],policies:[],bindings:[]};

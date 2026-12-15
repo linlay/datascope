@@ -40,7 +40,7 @@ export function ViewFrame({ html, data, onCall, style }: { html: string; data?: 
     } else if (m.method === 'openLink') {
      if (!links.current.has(m.params?.url)) throw new Error('只能打开当前业务响应中的本人确认链接');
      const url = new URL(m.params.url, window.location.origin);
-     if (!['https:', 'http:'].includes(url.protocol) || url.pathname !== '/actions/confirm') throw new Error('确认链接无效');
+     if (!['https:', 'http:'].includes(url.protocol) || !url.pathname.endsWith('/ds/actions/confirm')) throw new Error('确认链接无效');
      const opened = window.open(url.href, '_blank', 'noopener,noreferrer');
      // Some browsers return null even after opening a noopener window.
      if (opened) opened.opener = null;

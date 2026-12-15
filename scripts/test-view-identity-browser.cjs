@@ -25,16 +25,16 @@ const assert = require('node:assert/strict');
    document.getElementById('receipt').onclick=()=>show('invoke_action',{name:'example',request_id:'test-request',result_only:true});
   </script>`;
   const db = { id: 'default', name: 'Test', driver: 'sqlite', path: 'test', revision: 1, permissions: ['config.read','view.write','query','action.write'], business_user_id: 1, config: { schemes: [], tables: [] }, views: [{ id: 'test', name: 'Test view', html, published: true }] };
-  await page.route('**/api/**', async route => {
+  await page.route('**/ds/api/**', async route => {
    const path = new URL(route.request().url()).pathname;
    const body = route.request().postDataJSON();
    calls.push({ path, body }); let data = {};
-   if (path === '/api/auth/me') data = { id: 1, username: 'admin', system_admin: admin };
-   else if (path === '/api/auth/method') data = { mode: 'ACCOUNT' };
-   else if (path === '/api/databases') data = [db];
+   if (path === '/ds/api/auth/me') data = { id: 1, username: 'admin', system_admin: admin };
+   else if (path === '/ds/api/auth/method') data = { mode: 'ACCOUNT' };
+   else if (path === '/ds/api/databases') data = [db];
    else if (path.endsWith('/employees')) data = [{ id:1,emp_no:'E1',name:'Alice',status:'active' },{ id:2,emp_no:'E2',name:'Bob',status:'active' }];
    else if (path.endsWith('/rewrite')) data = { identity: body.user_id, columns: ['id'], rows: [{id:body.user_id}] };
-   else if (path === '/api/management/call') { assert.equal(body.action, 'try_action'); data = {status:'preview',preview:{writes:[]}}; }
+   else if (path === '/ds/api/management/call') { assert.equal(body.action, 'try_action'); data = {status:'preview',preview:{writes:[]}}; }
    else if (path.endsWith('/business-mcp')) data = {mode:'OAUTH',provider_type:'DEMO_OAUTH'};
    await route.fulfill({ json: data });
   });

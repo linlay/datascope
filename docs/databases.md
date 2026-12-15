@@ -44,13 +44,13 @@ DDL 预览在一致性副本上执行，校验数据约束、视图与触发器�
 
 服务端执行后触发结构侦查，在查询配置中审核应用；新表默认关闭，新字段不自动加入白名单。执行状态和备份持久保存在 `data/databases/<ID>/ddl/`（相对全局管理库目录），重启后可查；同一计划不会重复执行。结构成功但侦查失败时单独重试侦查，不能重放 DDL。备份恢复为独立运维操作，应停写、协调连接并核对备份之后的业务数据。普通查询连接仍保持只读，Action 仍仅运行 DML。
 
-API 新建示例：`POST /api/databases`，参数 `{"name":"业务库","driver":"sqlite","path":"business.sqlite3","create_sqlite":true}`。DDL 使用 `/api/management/call` 的 `list_ddl_objects`、`get_ddl_object`、`preview_ddl`、`apply_ddl`、`get_ddl_execution`、`list_ddl_executions`；旧 `edit_sqlite_schema` 入口停止执行。admin MCP 的 `ddl.list/get/preview/apply/execution/history` 完整对齐，参数见 [DDL 管理参考](../deploy/connectors/datascope-admin/skills/datascope-admin/references/ddl.md)。
+API 新建示例：`POST /ds/api/databases`，参数 `{"name":"业务库","driver":"sqlite","path":"business.sqlite3","create_sqlite":true}`。DDL 使用 `/ds/api/management/call` 的 `list_ddl_objects`、`get_ddl_object`、`preview_ddl`、`apply_ddl`、`get_ddl_execution`、`list_ddl_executions`；旧 `edit_sqlite_schema` 入口停止执行。admin MCP 的 `ddl.list/get/preview/apply/execution/history` 完整对齐，参数见 [DDL 管理参考](../deploy/connectors/datascope-admin/skills/datascope-admin/references/ddl.md)。
 
 每个网络数据源通过 `connection.allowed_schemas` 登记允许范围，`connection.schema` 是可选默认 Schema。MySQL、OceanBase（MySQL 模式）、Oracle、PostgreSQL、达梦均支持同一连接、允许范围内的跨 Schema JOIN；不扩展到其他实例、连接、Oracle Service/PDB 或 DB Link，也不隐式登记视图和同义词。逻辑表名不区分大小写；同一个 Schema 中存在仅大小写不同的表时，登记会被拒绝。字段白名单使用结构读取返回的精确字段名。未加引号的字段和别名按目标库规则折叠大小写；带引号的字段和别名保留大小写。
 
 MySQL/OceanBase 的 database 和 schema 表示同一个可选默认数据库，留空时两者均为空；PostgreSQL 的 database 仍必填，schema 可选；Oracle 的 service_name 仍必填（不使用 SID），schema 为可选默认 owner；达梦 schema 同样可选。默认 Schema 必须属于允许范围。
 
-例：通过管理 API `POST /api/databases` 登记达梦（需要已登录的系统管理员）：
+例：通过管理 API `POST /ds/api/databases` 登记达梦（需要已登录的系统管理员）：
 
 ```json
 {

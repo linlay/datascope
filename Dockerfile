@@ -46,15 +46,15 @@ ENV MANAGEMENT_DB_PATH=/app/data/management.sqlite \
     OAUTH_STATE_PATH=/app/data/oauth/state.sqlite3 \
     SERVER_ADDR=127.0.0.1:18080 \
     ADMIN_API_ADDR=127.0.0.1:18081 \
-    MCP_SERVER_URL=http://127.0.0.1:18080/mcp \
-    MCP_RESOURCE_URL=http://localhost:8080/mcp \
-    OAUTH_ISSUER=http://localhost:8080 \
+    MCP_SERVER_URL=http://127.0.0.1:18080/ds/mcp \
+    MCP_RESOURCE_URL=http://localhost:8080/ds/mcp \
+    OAUTH_ISSUER=http://localhost:8080/ds \
     SESSION_COOKIE_SECURE=false
 
 VOLUME ["/app/data"]
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/ds/healthz || exit 1
 
 ENTRYPOINT ["/bin/sh", "/usr/local/bin/docker-entrypoint.sh"]

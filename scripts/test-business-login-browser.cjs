@@ -17,16 +17,16 @@ const server = spawn(process.execPath, [resolve(root, 'web/node_modules/vite/bin
   if(output) await mkdir(output,{recursive:true});
   browser = await chromium.launch({headless:true,executablePath:process.env.DATASCOPE_CHROMIUM});
   const admin = await browser.newContext();
-  assert.equal((await admin.request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin-test-password'}})).status(),200);
-  const db=await (await admin.request.get(base+'/api/databases/default')).json();
-  assert.equal((await admin.request.put(base+'/api/databases/default',{data:{...db,discovery:undefined,authentication:{type:'local',source:'GLOBAL',access:{id:'login',name:'Login test',mode:'ACCOUNT',provider_id:'business-account',permissions:['query']}}}})).status(),200);
+  assert.equal((await admin.request.post(base+'/ds/api/auth/login',{data:{username:'admin',password:'admin-test-password'}})).status(),200);
+  const db=await (await admin.request.get(base+'/ds/api/databases/default')).json();
+  assert.equal((await admin.request.put(base+'/ds/api/databases/default',{data:{...db,discovery:undefined,authentication:{type:'local',source:'GLOBAL',access:{id:'login',name:'Login test',mode:'ACCOUNT',provider_id:'business-account',permissions:['query']}}}})).status(),200);
   const context = await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write']});
   page = await context.newPage(); page.setDefaultTimeout(12000);
   const errors=[],requests=[]; page.on('pageerror',e=>errors.push(e.message)); page.on('request',r=>requests.push(r.url()));
   const url=base+'/#/business-login?database=default';
   await page.goto(url);
   await page.getByRole('button',{name:'登录并获取 Token',exact:true}).waitFor();
-  assert.ok(!requests.some(url=>url.includes('/api/auth/')),'public login used platform auth');
+  assert.ok(!requests.some(url=>url.includes('/ds/api/auth/')),'public login used platform auth');
   await page.getByLabel('用户名',{exact:true}).fill('E1');
   await page.getByLabel('密码',{exact:true}).fill('wrong-password');
   await page.getByRole('button',{name:'登录并获取 Token',exact:true}).click();
@@ -37,7 +37,7 @@ const server = spawn(process.execPath, [resolve(root, 'web/node_modules/vite/bin
   await page.getByText('登录成功',{exact:true}).waitFor();
   const token=await page.getByLabel('个人 Token',{exact:true}).inputValue();
   assert.ok(token.length>100);
-  const reply=await context.request.post('http://127.0.0.1:18090/mcp/default',{headers:{Authorization:'Bearer '+token,Accept:'application/json, text/event-stream'},data:{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'login-ui-test',version:'1'}}}});
+  const reply=await context.request.post('http://127.0.0.1:18090/ds/mcp/default',{headers:{Authorization:'Bearer '+token,Accept:'application/json, text/event-stream'},data:{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'login-ui-test',version:'1'}}}});
   assert.equal(reply.status(),200);
   await page.getByRole('button',{name:'复制 Token',exact:true}).click();
   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),token);
@@ -51,7 +51,7 @@ const server = spawn(process.execPath, [resolve(root, 'web/node_modules/vite/bin
   await page.getByRole('button',{name:'登录并获取 Token',exact:true}).waitFor();
   assert.equal(await page.getByLabel('个人 Token',{exact:true}).count(),0);
   // A short UI lifetime lets this test verify expiry without waiting one hour.
-  await page.route('**/auth/databases/default/token',async route=>{
+  await page.route('**/ds/auth/databases/default/token',async route=>{
    const response=await route.fetch(); const body=await response.json();
    await route.fulfill({response,json:{...body,expires_in:2}});
   });
@@ -60,7 +60,7 @@ const server = spawn(process.execPath, [resolve(root, 'web/node_modules/vite/bin
   await page.getByText('登录成功',{exact:true}).waitFor();
   await page.getByText('Token 已过期，请重新登录',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('个人 Token',{exact:true}).count(),0);
-  await page.unroute('**/auth/databases/default/token');
+  await page.unroute('**/ds/auth/databases/default/token');
   await page.getByLabel('密码',{exact:true}).fill('business-password');
   await page.getByRole('button',{name:'登录并获取 Token',exact:true}).click();
   await page.getByText('登录成功',{exact:true}).waitFor();

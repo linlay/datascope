@@ -169,12 +169,12 @@ SQLite 已有事务、权限、幂等、确认和并发端到端回归；网络�
 动作工作台提供“试运行（回滚）”与“真实业务调用”。前者使用平台 action.write + impersonate 权限，始终回滚；后者仅允许平台动作编辑者使用本人业务认证访问真实业务 MCP，平台身份不会变成业务身份。
 
 - NONE：使用库配置的匿名身份和能力，不能凭空获得 action；人工确认也不能冒充本地账号。
-- ACCOUNT：复用既有 /auth/databases/{id}/token 端点，账号密码换取当前库 Token；也可粘贴本人已有 Token。
+- ACCOUNT：复用既有 /ds/auth/databases/{id}/token 端点，账号密码换取当前库 Token；也可粘贴本人已有 Token。
 - OAUTH：内置 OAuth 复用既有注册、PKCE 授权码和 Token 端点，独立窗口由本人登录；企业 OAuth 使用本人已取得的业务 Bearer Token，不新增企业认证协议。
 
 Token 仅保留在当前页面内存，不进入 localStorage、配置、请求追踪展示或日志。离开页签销毁认证状态。平台会话只控制工作台入口，业务 MCP 每次独立验证 Token、数据库、工具开关和 action 能力。
 
-通过工作台代理 `POST /api/databases/{db}/business-mcp` 调用时，平台身份由 DataScope Cookie 或平台 `Authorization: Bearer <token>` 确定。调用方在 `X-DataScope-Business-Authorization: Bearer <业务凭据>` 中传递本人的业务认证，代理仅将业务凭据交给下游 MCP。
+通过工作台代理 `POST /ds/api/databases/{db}/business-mcp` 调用时，平台身份由 DataScope Cookie 或平台 `Authorization: Bearer <token>` 确定。调用方在 `X-DataScope-Business-Authorization: Bearer <业务凭据>` 中传递本人的业务认证，代理仅将业务凭据交给下游 MCP。
 
 正式调用需要明确点击并确认。confirm_required 展示回滚 preview 和现有确认页链接，由本人打开确认页登录执行；工作台不调用确认接口。查询结果使用同一 request_id 调用 invoke_action，并指定 result_only:true；只查询当前业务身份的内存回执。网络故障或 MCP 重启后缺失回执返回 unknown，用户应核对审计和业务数据，工作台不自动重试写入。
 

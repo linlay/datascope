@@ -23,13 +23,13 @@ async function openWorkspace(t,hash,options={}) {
   const {space=organization,...browserOptions}=options;
   const page=await browser.newPage({viewport:{width:1440,height:900},...browserOptions});
   t.after(()=>page.close());
-  await page.route('**/api/**',async route=>{
+  await page.route('**/ds/api/**',async route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
     let result=[];
-    if(path==='/api/auth/me') result={id:1,username:'test',name:'测试管理员',system_admin:true};
-    else if(path==='/api/databases') result=sources;
-    else if(path.startsWith('/api/databases/')) result=sources.find(s=>path==='/api/databases/'+s.id) || [];
-    else if(path==='/api/management/call') {
+    if(path==='/ds/api/auth/me') result={id:1,username:'test',name:'测试管理员',system_admin:true};
+    else if(path==='/ds/api/databases') result=sources;
+    else if(path.startsWith('/ds/api/databases/')) result=sources.find(s=>path==='/ds/api/databases/'+s.id) || [];
+    else if(path==='/ds/api/management/call') {
       const {action,arguments:args}=request.postDataJSON();
       if(action==='list_organizations') result=[space];
       if(action==='organization_settings') result={members:[],sources:[],permissions:[],business_accounts:[],space_authentication:{mode:'NONE'},mcp_endpoint:'/mcp'};
@@ -66,7 +66,7 @@ test('database upload exposes one picker and lists the selected files',async t=>
 
 test('release package picker follows the interface language and accepts a corrected file with the same name',async t=>{
   const page=await openWorkspace(t,'database-configuration?organization=space&database=src-01',{locale:'en-US'});
-  await page.route('**/api/management/release',route=>route.fulfill({json:{changes:[],issues:[],applied:false}}));
+  await page.route('**/ds/api/management/release',route=>route.fulfill({json:{changes:[],issues:[],applied:false}}));
   for (const en of [false,true]) {
     if (en) {
       await page.evaluate(()=>localStorage.setItem('datascope-language','en'));
@@ -115,7 +115,7 @@ test('mobile workspace navigation and failed checks lead to the selected databas
   await drawer.getByRole('menuitem',{name:'空间工作台'}).click();
   await page.locator('.ws-assets').first().waitFor();
   assert.equal(await page.getByRole('button',{name:/筛选检查失败/}).count(),0);
-  await page.route('**/api/databases',route=>route.fulfill({json:sources.map((db,i)=>i===10
+  await page.route('**/ds/api/databases',route=>route.fulfill({json:sources.map((db,i)=>i===10
     ? {...db,last_check:{failed:true,at:'2026-12-09T08:00:00Z'}} : db)}));
   await page.getByRole('button',{name:/刷新/}).click();
   const search=page.getByRole('textbox',{name:'搜索资产名称'});
@@ -213,7 +213,7 @@ test('narrow-screen CuteJ selection explains a membership change reported by the
     viewport:{width:390,height:844},space:{...organization,is_member:true},
   });
   page.setDefaultTimeout(7000);
-  await page.route('**/api/management/call',route=>
+  await page.route('**/ds/api/management/call',route=>
     route.request().postDataJSON().action==='space_cutej_connector'
       ? route.fulfill({status:403,json:{error:'无权执行此操作'}}) : route.fallback());
   await page.getByRole('button',{name:'问助手'}).click();

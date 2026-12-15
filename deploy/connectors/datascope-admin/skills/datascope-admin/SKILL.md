@@ -3,7 +3,7 @@ name: datascope-admin
 description: 管理 DataScope 数据库登记、SQLite DDL、访问策略、MCP 配置、用户授权和业务知识，诊断 SQL 权限改写并查询审计。用于 DataScope 管理任务；业务数据查询使用对应数据库连接器。
 ---
 
-调用 `datascope_describe({})` 列出管理动作。传入 `{tool,resourceType,action}` 可取得对应的 `argsSchema`，包括参数类型和必填字段。下列三个操作工具使用 `{action,args}`，其中 `args.resourceType` 选择资源。管理连接器使用 `/mcp/admin` 的 OAuth 授权。
+调用 `datascope_describe({})` 列出管理动作。传入 `{tool,resourceType,action}` 可取得对应的 `argsSchema`，包括参数类型和必填字段。下列三个操作工具使用 `{action,args}`，其中 `args.resourceType` 选择资源。管理连接器使用 `/ds/mcp/admin` 的 OAuth 授权。
 
 | 工具 | 用途 | 资源 |
 | --- | --- | --- |

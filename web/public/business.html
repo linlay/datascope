@@ -26,7 +26,7 @@ const tables={
 };
 sources.find(s=>s.id==='warehouse').tableNames=['sales','targets'];
 let space='ops',source=null,active=null,phase=false,request='',history=[],draft,dirty=false;
-const path=()=>'/api/databases/'+source.id, list=()=>'/api/databases?organization_id='+space;
+const path=()=>'/ds/api/databases/'+source.id, list=()=>'/ds/api/databases?organization_id='+space;
 function node(tag,txt,cls){const n=document.createElement(tag);n.textContent=txt;if(cls)n.className=cls;return n}
 function button(txt,fn){const n=node('button',txt);n.onclick=fn;return n}
 function leave(){return !dirty||confirm('离开会放弃本次未保存的单元格修改。继续吗？')}
@@ -228,7 +228,7 @@ async function businessWorkspace(){
  const base=new URL('./',location.href);
  const dbPath=id=>'api/databases/'+encodeURIComponent(id);
  async function api(path,body){
-  const response=await fetch(new URL(path,base),{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body instanceof FormData?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});
+  const response=await fetch(new URL('ds/'+path,base),{credentials:'same-origin',method:body===undefined?'GET':'POST',headers:body instanceof FormData?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});
   if(response.status===401){sessionStorage.setItem('datascope-business-return',location.search);location.replace(base.href);throw Error('请先登录')}
   const payload=await response.json().catch(()=>({}));if(!response.ok)throw Error(payload.error||'请求失败（'+response.status+'）');return payload;
  }

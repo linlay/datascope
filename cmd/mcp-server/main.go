@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -48,9 +47,10 @@ func run() error {
 	rewriteConfig := flag.String("rewrite-config", envflag.String("REWRITE_CONFIG", ""), "SQL 改写规则配置文件")
 	asOf := flag.String("as-of", envflag.String("REWRITE_AS_OF", store.DefaultAsOf.Format(time.RFC3339)), "授权过期判断的参考时间（RFC 3339）")
 	authMode := envflag.String("MCP_AUTH_MODE", "oauth")
-	issuer := envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081")
-	resource := envflag.String("MCP_RESOURCE_URL", "http://127.0.0.1:8080/mcp")
+	issuer := platform.Issuer(envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081"))
 	flag.Parse()
+	*path = platform.MCPRoute(*path)
+	resource := platform.MCPURL(envflag.String("MCP_RESOURCE_URL", "http://127.0.0.1:8080"+*path), *path)
 	if *queryTimeout <= 0 || *queryTimeout > 120*time.Second {
 		return fmt.Errorf("query-timeout 必须大于 0 且不超过 120s")
 	}
@@ -100,7 +100,7 @@ func run() error {
 	catalogue.ConnectionTimeout = *connectTimeout
 	defer catalogue.CloseQueryCache()
 
-	app := &application.Service{ManagementMCPURL: strings.TrimRight(envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081"), "/") + "/mcp/admin", Management: manager, Catalog: catalogue, MCPBase: envflag.String("MCP_RESOURCE_URL", "http://127.0.0.1:8080/mcp")}
+	app := &application.Service{ManagementMCPURL: issuer + "/mcp/admin", Management: manager, Catalog: catalogue, MCPBase: resource}
 	opts := mcpserver.Options{Management: manager, Application: app, AuthMode: authMode, UserHeader: *userHeader, DefaultUserID: *defaultUserID, Debug: *debug, IdentityStore: st}
 	if !*stateless {
 		logger.Warn("managed HTTP uses stateless requests so policy changes apply immediately")
@@ -131,7 +131,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return serveHTTP(ctx, logger, handler, st, *addr, *path)
+		return serveHTTP(ctx, logger, platform.Mount(handler, "", resource), st, *addr, platform.APIPrefix+*path)
 	default:
 		return fmt.Errorf("未知传输方式 %q，可选 http 或 stdio", *transport)
 	}

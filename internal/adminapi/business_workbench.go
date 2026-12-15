@@ -76,7 +76,7 @@ func businessWorkbench(app *application.Service, w http.ResponseWriter, r *http.
 	}
 	base := strings.TrimSuffix(app.ManagementMCPURL, "/mcp/admin")
 	issuer := d.AuthorizationIssuer(base)
-	redirect := strings.TrimRight(app.WebURL, "/") + "/api/action-oauth/callback"
+	redirect := strings.TrimRight(app.WebURL, "/") + app.APIPrefix + "/api/action-oauth/callback"
 	if r.Method == "GET" {
 		writeJSON(w, 200, map[string]any{"mode": p.Policy.Mode, "provider_type": p.Provider.Type, "authorization_url": issuer + "/oauth/authorize", "redirect_uri": redirect, "resource": resource, "space_token": spaceLocal})
 		return

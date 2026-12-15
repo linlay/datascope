@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -40,7 +41,8 @@ func main() {
 func run() error {
 	dbPath := flag.String("db", envflag.StringAllowEmpty("SQLITE_PATH", ""), "可选初始 SQLite 路径；空值禁用演示库导入")
 	addr := flag.String("addr", envflag.String("ADMIN_API_ADDR", "127.0.0.1:8081"), "HTTP 监听地址")
-	mcpURL := flag.String("mcp-url", envflag.String("MCP_SERVER_URL", "http://127.0.0.1:8080/mcp"), "被检查的 MCP server 端点")
+	mcpRoute := platform.MCPRoute(envflag.String("MCP_PATH", "/mcp"))
+	mcpURL := flag.String("mcp-url", envflag.String("MCP_SERVER_URL", "http://127.0.0.1:8080"+mcpRoute), "被检查的 MCP server 端点")
 	fixtures := flag.String("fixtures-dir", envflag.String("FIXTURES_DIR", ""), "权限与改写验收案例目录，用于校验 MCP")
 	userHeader := flag.String("mcp-user-header", envflag.String("MCP_USER_HEADER", mcpserver.DefaultUserHeader), "MCP server 信任的用户身份请求头")
 	connectTimeout := flag.Duration("connect-timeout", envflag.Duration("CONNECT_TIMEOUT", store.DefaultConnectTimeout), "数据库连接初始化超时（不含查询执行）")
@@ -48,6 +50,9 @@ func run() error {
 	rewriteConfig := flag.String("rewrite-config", envflag.String("REWRITE_CONFIG", ""), "SQL 改写规则配置文件")
 	asOf := flag.String("as-of", envflag.String("REWRITE_AS_OF", store.DefaultAsOf.Format(time.RFC3339)), "授权过期判断的参考时间（RFC 3339），需与 MCP server 一致")
 	flag.Parse()
+	issuer := platform.Issuer(envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081"))
+	*mcpURL = platform.MCPURL(*mcpURL, mcpRoute)
+	resourceBase := platform.MCPURL(envflag.String("MCP_RESOURCE_URL", *mcpURL), mcpRoute)
 	if *queryTimeout <= 0 || *queryTimeout > 120*time.Second {
 		return fmt.Errorf("query-timeout 必须大于 0 且不超过 120s")
 	}
@@ -95,8 +100,8 @@ func run() error {
 		HTTPClient:  &http.Client{Timeout: 60 * time.Second},
 	}
 
-	adminResource := strings.TrimRight(envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081"), "/") + "/mcp/admin"
-	app := &application.Service{Model: ai.FromEnv(), WebURL: envflag.String("WEB_PUBLIC_URL", "http://127.0.0.1:8082"), ManagementMCPURL: adminResource, Management: manager, Catalog: catalogue, MCPBase: envflag.String("MCP_RESOURCE_URL", "http://127.0.0.1:8080/mcp"), SecureCookies: envflag.Bool("SESSION_COOKIE_SECURE", strings.HasPrefix(envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081"), "https://"))}
+	adminResource := issuer + "/mcp/admin"
+	app := &application.Service{APIPrefix: platform.APIPrefix, Model: ai.FromEnv(), WebURL: envflag.String("WEB_PUBLIC_URL", "http://127.0.0.1:8082"), ManagementMCPURL: adminResource, Management: manager, Catalog: catalogue, MCPBase: resourceBase, SecureCookies: envflag.Bool("SESSION_COOKIE_SECURE", strings.HasPrefix(issuer, "https://"))}
 	handler := adminapi.PlatformHandler(app, adminapi.ManagedHandler(catalogue, inspector))
 	mode := envflag.String("MCP_AUTH_MODE", "oauth")
 	inspector.AuthMode = mode
@@ -104,10 +109,9 @@ func run() error {
 		return fmt.Errorf("invalid MCP_AUTH_MODE %q", mode)
 	}
 	if mode == "oauth" {
-		resourceBase := envflag.String("MCP_RESOURCE_URL", *mcpURL)
 		as, err := oauth.New(oauth.Config{
 			Catalog:    catalogue,
-			Issuer:     envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081"),
+			Issuer:     issuer,
 			Resource:   resourceBase,
 			Management: manager,
 			ResourceAllowed: func(resource string) bool {
@@ -137,19 +141,24 @@ func run() error {
 			return err
 		}
 		defer as.Close()
-		adminMCP, e := mcpserver.HTTPHandlerWithManagement(managementmcp.New(app), nil, "oauth", envflag.String("OAUTH_ISSUER", "http://127.0.0.1:8081"), adminResource, "/mcp/admin", true, manager, "")
+		adminMCP, e := mcpserver.HTTPHandlerWithManagement(managementmcp.New(app), nil, "oauth", issuer, adminResource, "/mcp/admin", true, manager, "")
 		if e != nil {
 			return e
 		}
 		routes := http.NewServeMux()
 		routes.Handle("/mcp/admin", audit.HTTPHandler(manager.Audit, "management-mcp", adminMCP))
 		routes.Handle("/.well-known/oauth-protected-resource/mcp/admin", adminMCP)
+		publicAdmin, err := url.Parse(adminResource)
+		if err != nil {
+			return err
+		}
+		routes.Handle("/.well-known/oauth-protected-resource"+publicAdmin.EscapedPath(), adminMCP)
 		routes.Handle("/", handler)
 		handler = as.Handler(routes)
 	}
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           handler,
+		Handler:           platform.Mount(handler, issuer, adminResource),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -171,7 +180,7 @@ func run() error {
 	defer func() { stop(); <-outboxDone }()
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("serving admin API", "url", "http://"+*addr+"/api", "db", st.Path(), "mcp", *mcpURL)
+		logger.Info("serving admin API", "url", "http://"+*addr+platform.APIPrefix+"/api", "db", st.Path(), "mcp", *mcpURL)
 		errCh <- srv.ListenAndServe()
 	}()
 	select {

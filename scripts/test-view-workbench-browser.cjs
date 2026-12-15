@@ -23,19 +23,19 @@ document.getElementById('call').onclick=()=>parent.postMessage({type:'datascope:
   if (output) await mkdir(output, { recursive: true });
   browser = await chromium.launch({ headless: true, executablePath: process.env.DATASCOPE_CHROMIUM });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  const login = await context.request.post(base + '/api/auth/login', { data: { username: 'admin', password: 'admin-test-password' } });
+  const login = await context.request.post(base + '/ds/api/auth/login', { data: { username: 'admin', password: 'admin-test-password' } });
   assert.equal(login.status(), 200);
   const call = async (action, args) => {
-   const response = await context.request.post(base + '/api/management/call', { data: { action, arguments: { database_id: 'default', ...args } } });
+   const response = await context.request.post(base + '/ds/api/management/call', { data: { action, arguments: { database_id: 'default', ...args } } });
    const body = await response.json(); assert.equal(response.status(), 200, JSON.stringify(body)); return body;
   };
-  let db = await (await context.request.get(base + '/api/databases/default')).json();
+  let db = await (await context.request.get(base + '/ds/api/databases/default')).json();
   await call('configure_views', { database: { ...db, discovery: undefined, views: [
    { id: 'first', name: 'First View', type: 'view', description: 'Published preview', html: html('First HTML'), published: true },
    { id: 'draft', name: 'Draft View', type: 'view', description: 'Unpublished preview', html: html('Draft HTML'), published: false },
    { id: 'second', name: 'Second View', type: 'view', description: 'Second published view', html: html('Second HTML'), published: true },
   ] } });
-  db = await (await context.request.get(base + '/api/databases/default')).json();
+  db = await (await context.request.get(base + '/ds/api/databases/default')).json();
   await call('save_database', { database: { ...db, discovery: undefined, authentication: { type: 'local', source: 'GLOBAL', access: { id: 'workbench', name: 'Workbench test', mode: 'ACCOUNT', provider_id: 'business-account', permissions: ['query', 'knowledge.read', 'action'], business_user_id: 10 } } } });
   page = await context.newPage(); page.setDefaultTimeout(15000);
   const errors = [], operations = [];
@@ -117,7 +117,7 @@ document.getElementById('call').onclick=()=>parent.postMessage({type:'datascope:
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   if (output) await page.screenshot({ path: resolve(output, 'view-workbench-narrow.png'), fullPage: true });
   const reader = await browser.newContext();
-  assert.equal((await reader.request.post(base + '/api/auth/login', { data: { username: 'reader', password: 'reader-test-password' } })).status(), 200);
+  assert.equal((await reader.request.post(base + '/ds/api/auth/login', { data: { username: 'reader', password: 'reader-test-password' } })).status(), 200);
   const readerPage = await reader.newPage();
   await readerPage.goto(url());
   await readerPage.getByRole('menuitem', { name: /知识工作台/ }).waitFor();

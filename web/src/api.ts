@@ -1,9 +1,9 @@
-// Typed client for the Go admin API (proxied at /api by the dev server).
+// Typed client for the Go admin API (proxied at /ds/api by the dev server).
 
 const appBase = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 export function appURL(path: string): string {
-  return `${appBase}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${appBase}/ds${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 export type Scheme = string;

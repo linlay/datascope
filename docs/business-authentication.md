@@ -15,7 +15,7 @@
 
 ## 导出 gen-agent 连接器
 
-在「空间设置」配置空间鉴权、下载连接器。个人 Token、企业 SSO 和 OneID 使用空间成员的数据库授权。匿名或共享 API Key 使用空间服务身份的显式授权。空间端点为 `/mcp/spaces/<空间ID>`。客户端通过 `list_sources` 发现可访问的数据源，再通过 `source_id` 指定目标。
+在「空间设置」配置空间鉴权、下载连接器。个人 Token、企业 SSO 和 OneID 使用空间成员的数据库授权。匿名或共享 API Key 使用空间服务身份的显式授权。空间端点为 `/ds/mcp/spaces/<空间ID>`。客户端通过 `list_sources` 发现可访问的数据源，再通过 `source_id` 指定目标。
 
 ## SSO 跳转登录
 
@@ -96,7 +96,7 @@ authentication:
     headerName: X-API-Key
 ```
 
-普通 API Key 是随机共享秘密，使用摘要比较，不依赖公私钥。登录签发的个人 JWT 则使用 RSA 私钥签名与公钥验签。业务库的密钥对保存在各自 `data/databases/<ID>/auth/signing.pem` 和 `public.pem`，公钥通过 `/auth/databases/<ID>/oauth/jwks.json` 发布；平台管理令牌继续使用平台自己的签名密钥。升级到逐库密钥后，旧业务 Token 需重新登录获取。
+普通 API Key 是随机共享秘密，使用摘要比较，不依赖公私钥。登录签发的个人 JWT 则使用 RSA 私钥签名与公钥验签。业务库的密钥对保存在各自 `data/databases/<ID>/auth/signing.pem` 和 `public.pem`，公钥通过 `/ds/auth/databases/<ID>/oauth/jwks.json` 发布；平台管理令牌继续使用平台自己的签名密钥。升级到逐库密钥后，旧业务 Token 需重新登录获取。
 
 账号密码子方式沿用 企业账号接口 ENTERPRISE_ACCOUNT_API；Platform 可选择 `token` 的 Basic 类型，填写账号密码。也可先从本库账号接口获取短期业务 Token，再手动填入 Platform Bearer 表单。
 
