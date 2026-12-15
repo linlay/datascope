@@ -31,7 +31,7 @@ export function ShareReviews({database}:{database:string}){
    <p>{t(book?'仅编辑此工作簿，不增加整库权限。':'批准后可查询此数据源内已开放的表，行列策略继续生效。')}</p>
    <small>{r.requested}{r.reviewed&&' → '+r.reviewed+' (#'+r.reviewer+')'}</small>
    {r.state==='pending'&&<div><Space wrap>
-    {!book&&<InputNumber min={1} precision={0} placeholder={t('未绑定时填写业务身份编号')} aria-label={t('业务身份编号')} onChange={v=>setIdentities(old=>({...old,[r.id]:Number(v)||0}))}/>}
+    {!book&&<InputNumber min={1} precision={0} placeholder={r.username} aria-label={t('业务身份编号')} onChange={v=>setIdentities(old=>({...old,[r.id]:Number(v)||0}))}/>}
     <Button type="primary" disabled={busy} onClick={()=>void decide(r,'approve')}>{t('批准')}</Button>
     <Button disabled={busy} onClick={()=>void decide(r,'reject')}>{t('拒绝')}</Button></Space></div>}
    {book&&r.state==='approved'&&<Button disabled={busy} onClick={()=>void decide(r,'revoke')}>{t('撤销此工作簿授权')}</Button>}

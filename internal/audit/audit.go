@@ -20,13 +20,14 @@ import (
 )
 
 type Metadata struct {
-	RequestID     string `json:"request_id"`
-	ActorID       int64  `json:"actor_id"`
-	SubjectID     int64  `json:"subject_id"`
-	DatabaseID    string `json:"database_id"`
-	Source        string `json:"source"`
-	Tool          string `json:"tool"`
-	PolicyVersion int    `json:"policy_version"`
+	RequestID       string `json:"request_id"`
+	ActorID         int64  `json:"actor_id"`
+	SubjectUsername string `json:"subject_username,omitempty"`
+	SubjectID       int64  `json:"subject_id"`
+	DatabaseID      string `json:"database_id"`
+	Source          string `json:"source"`
+	Tool            string `json:"tool"`
+	PolicyVersion   int    `json:"policy_version"`
 }
 type Event struct {
 	BusinessAccountID string `json:"business_account_id,omitempty"`

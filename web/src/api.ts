@@ -89,7 +89,7 @@ export interface RewritePreview {
 export interface RewriteResult extends QueryResult, RewritePreview {}
 
 export interface UserSummary {
-  id: number;
+  id: number | string;
   emp_no: string;
   name: string;
   role_code: string;
@@ -268,7 +268,7 @@ export interface Database {
  discovery?:Discovery;
  connection?:DatabaseConnection;
  authentication?: {type:"local";label?:string;employee_directory?:boolean;access?:AuthPolicy;source?:'GLOBAL'|'DATABASE';provider?:AuthProvider};
- permissions?: string[]; business_user_id?: number;
+ permissions?: string[]; business_user_id?: number; business_username?: string;
  id: string; name: string; driver: string; path: string; mcp_enabled: boolean; knowledge_enabled?:boolean; mcp_path?: string; mcp_endpoint?: string; tools: string[]; revision: number; etag?: string;
  config: { version: number; schemes: SchemeInfo[]; tables: PolicyView[] };
 }
@@ -355,10 +355,10 @@ export const api = {
   })),
   policies: () => request<PoliciesResponse>('/api/policies'),
   rawQuery: (sql: string, maxRows: number, parameters: Record<string, unknown> = {}) => post<QueryResult>('/api/query', { sql, max_rows: maxRows, parameters }),
-  rewrite: (sql: string, userId: number, maxRows: number, parameters: Record<string, unknown> = {}) =>
-    post<RewriteResult>('/api/rewrite', { sql, user_id: userId, max_rows: maxRows, parameters }),
-  previewRewrite: (sql: string, userId: number, parameters: Record<string, unknown> = {}) =>
-    post<RewritePreview>('/api/rewrite', { sql, user_id: userId, preview_only: true, parameters }),
+  rewrite: (sql: string, userId: number | string, maxRows: number, parameters: Record<string, unknown> = {}) =>
+    post<RewriteResult>('/api/rewrite', { sql, ...(typeof userId === 'string' ? {business_username:userId} : {user_id:userId}), max_rows: maxRows, parameters }),
+  previewRewrite: (sql: string, userId: number | string, parameters: Record<string, unknown> = {}) =>
+    post<RewritePreview>('/api/rewrite', { sql, ...(typeof userId === 'string' ? {business_username:userId} : {user_id:userId}), preview_only: true, parameters }),
   mcpInfo: () => request<ServerInfo>('/api/mcp/info'),
   mcpCall: (name: string, args: Record<string, unknown>, _userId: number) =>
     post<CallResult>('/api/mcp/call', { name, arguments: args }),
@@ -369,7 +369,7 @@ export interface KnowledgeEntry {id:string;name:string;description:string}
 export interface KnowledgeSearch {items:KnowledgeEntry[];next_cursor?:string}
 export interface Knowledge {id:string;database_id:string;name:string;description:string;content?:string;published:boolean;revision:number}
 
-export interface AuditEvent {business_username?:string;business_account_id?:string;id:string;request_id:string;actor_id:number;subject_id:number;database_id:string;source:string;tool:string;kind:string;status:string;original_sql?:string;rewritten_sql?:string;executed_sql?:string;binds?:unknown;error?:string;started_at:string;finished_at?:string;rows:number;rows_kind?:'returned'|'affected';truncated:boolean;detail?:unknown;policy_version:number}
+export interface AuditEvent {business_username?:string;business_account_id?:string;id:string;request_id:string;actor_id:number;subject_id:number;subject_username?:string;database_id:string;source:string;tool:string;kind:string;status:string;original_sql?:string;rewritten_sql?:string;executed_sql?:string;binds?:unknown;error?:string;started_at:string;finished_at?:string;rows:number;rows_kind?:'returned'|'affected';truncated:boolean;detail?:unknown;policy_version:number}
 export interface AuditFilters {database_id?:string;platform_only?:boolean;request_id?:string;actor_id?:number;kind?:string;source?:string;status?:string;tool?:string;query?:string;started_from?:string;started_to?:string;min_duration_ms?:number;sort?:'time_desc'|'duration_desc'|'duration_asc'}
 export interface AuditResult {items:AuditEvent[];total:number;limit:number;offset:number;kinds:string[];sources:string[];actors:number[];actor_names:Record<string,string>}
 

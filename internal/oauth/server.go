@@ -736,12 +736,12 @@ func (v *Verifier) Verify(ctx context.Context, token string, r *http.Request) (*
 			return nil, bad
 		}
 		audit.UpdateRequest(ctx, v.DatabaseID, 0)
-		audit.SetRequestBusinessIdentity(ctx, a.ID, a.BusinessUserID, a.Username)
+		audit.SetRequestBusinessIdentity(ctx, a.ID, a.BusinessUserID, a.Username, a.Subject().Username)
 		expiration := time.Time{}
 		if !permanent {
 			expiration = time.Unix(c.Exp, 0)
 		}
-		return &auth.TokenInfo{UserID: strconv.FormatInt(a.ID, 10), Expiration: expiration, Scopes: scopes, Extra: map[string]any{"identity": "database", "database_id": a.DatabaseID, "username": a.Username, "business_user_id": a.BusinessUserID, "business_account": a}}, nil
+		return &auth.TokenInfo{UserID: strconv.FormatInt(a.ID, 10), Expiration: expiration, Scopes: scopes, Extra: map[string]any{"identity": "database", "database_id": a.DatabaseID, "username": a.Username, "business_user_id": a.Subject().Value(), "business_account": a}}, nil
 	}
 	if databaseIdentity(c.Identity) {
 		return nil, bad
@@ -772,7 +772,7 @@ func (v *Verifier) Verify(ctx context.Context, token string, r *http.Request) (*
 			if slices.Contains(scopes, "sql:debug") && u.RoleCode != "ADMIN" {
 				return nil, bad
 			}
-			audit.SetRequestBusinessIdentity(ctx, u.ID, u.ID, u.EmpNo)
+			audit.SetRequestBusinessIdentity(ctx, u.ID, u.ID, u.EmpNo, "")
 			return &auth.TokenInfo{UserID: strconv.FormatInt(u.ID, 10), Expiration: time.Unix(c.Exp, 0), Scopes: scopes, Extra: map[string]any{"emp_no": c.Sub}}, nil
 		}
 	}

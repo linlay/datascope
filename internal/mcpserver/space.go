@@ -245,9 +245,9 @@ func registerBusinessTool[I interface{ selectedSource() string }, O any](server 
 		selected := h
 		selected.opts.DatabaseID = src.ID
 		audit.UpdateRequest(ctx, src.ID, 0)
-		audit.SetRequestBusinessIdentity(ctx, src.account.ID, src.account.BusinessUserID, src.account.Username)
+		audit.SetRequestBusinessIdentity(ctx, src.account.ID, src.account.BusinessUserID, src.account.Username, src.account.Subject().Username)
 		ctx = guard.WithBusiness(ctx, src.account)
-		ctx = audit.With(ctx, audit.Metadata{RequestID: audit.From(ctx).RequestID, Source: "space-mcp", DatabaseID: src.ID, SubjectID: src.account.BusinessUserID, Tool: tool.Name})
+		ctx = audit.With(ctx, audit.Metadata{RequestID: audit.From(ctx).RequestID, Source: "space-mcp", DatabaseID: src.ID, SubjectID: src.account.BusinessUserID, SubjectUsername: src.account.Subject().Username, Tool: tool.Name})
 		var result *mcp.CallToolResult
 		_, err := sourceMiddleware(h.opts.Catalog, src.ID)(func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
 			var err error

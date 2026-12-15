@@ -161,7 +161,7 @@ func (s *Server) accountToken(w http.ResponseWriter, r *http.Request) {
 	}
 	result = nil
 	if ev != nil {
-		ev.SubjectID = a.BusinessUserID
+		ev.SubjectID, ev.SubjectUsername = a.BusinessUserID, a.Subject().Username
 	}
 	jsonOut(w, 200, map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": expiresIn})
 }

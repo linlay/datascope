@@ -1,3 +1,4 @@
+import { trialIdentity } from '../businessIdentity';
 import { RequestTrace } from '../components/QueryStatus';
 import { QueryRelationships } from '../components/QueryRelationships';
 import { useI18n } from '../ui/preferences';
@@ -41,7 +42,7 @@ function ResultSummary({ outcome }: { outcome?: Outcome<QueryResult> }) {
   </div> : null;
 }
 
-export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examples = []}:{databaseID:string;driver:string;permissions:string[];businessUserID:number;examples?:SQLExample[]}) {
+export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examples = []}:{databaseID:string;driver:string;permissions:string[];businessUserID:number|string;examples?:SQLExample[]}) {
  const t=useI18n();
  const route=useRoute();
  const exampleParam=route.params.get('example');
@@ -52,8 +53,7 @@ export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examp
   // Execution and formatting always read the live editor; never fall back to
   // a cached state value or a previous rewrite when the editor is unavailable.
   const readSql = () => editor.current?.resizableTextArea?.textArea?.value ?? '';
-  const requestedIdentity=Number(route.params.get('identity'));
-  const userId=canImpersonate&&Number.isSafeInteger(requestedIdentity)&&requestedIdentity>0?requestedIdentity:businessUserID;
+  const userId = canImpersonate ? trialIdentity(route.params.get('identity'), businessUserID, route.params.get('identityType') === 'username') : businessUserID;
   const [rowLimit,setRowLimit]=useRouteChoice('limit','200',['50','200','1000']);
   const maxRows=Number(rowLimit);
   const [action, setAction] = useState<'raw' | 'preview' | 'execute'>();
@@ -139,7 +139,7 @@ export function SqlWorkbench({databaseID,driver,permissions,businessUserID,examp
             <div className="sql-context">
               <Text type="secondary">{t("权限身份")}</Text>
               <div className="sql-user-picker">
-                <UserPicker size="small" disabled={disabled||!canImpersonate} value={userId} onChange={(id) => { if (busy.current) return; setRouteParams({identity:String(id)},false,true); setRewritten(undefined); setResult(undefined); }} style={{ minWidth: 0, width: '100%' }} />
+                <UserPicker size="small" disabled={disabled||!canImpersonate} value={userId} onChange={(id) => { if (busy.current) return; setRouteParams({identity:String(id),identityType:typeof id==='string'?'username':undefined},false,true); setRewritten(undefined); setResult(undefined); }} style={{ minWidth: 0, width: '100%' }} />
               </div>
               <Segmented size="small" value={view} onChange={setView} options={[{ value: 'diff', label: 'Git diff' }, { value: 'sql', label: t("完整 SQL") }]} />
             </div>

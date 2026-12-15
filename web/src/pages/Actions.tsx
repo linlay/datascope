@@ -1,7 +1,8 @@
+import { identityArgument, trialIdentity } from '../businessIdentity';
 import { CapabilitySwitch } from '../components/CapabilitySwitch';
 import { useEffect, useRef, useState } from 'react';
 import { CopyOutlined, DeleteOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Form, Input, Modal, Select, Space, Switch, Tag, Tooltip, Typography, message } from 'antd';
 import { databases, managementCall, type Database, type ActionDefinition } from '../api';
 import { ActionLibraries } from '../components/ActionLibraries';
 import { DraftAssistant } from '../components/ActionAssistant';
@@ -39,7 +40,7 @@ export function Actions({ db, onSaved }: { db: Database; onSaved: () => void }) 
  const [trialName, setTrialName] = useState<string>();
  const [trialBusy, setTrialBusy] = useState(false);
  const [trialError, setTrialError] = useState('');
- const [identity, setIdentity] = useState(db.business_user_id || 1);
+ const [identity, setIdentity] = useState(db.business_user_id || db.business_username || '');
  const [args, setArgs] = useState('{}');
  const [result, setResult] = useState<unknown>();
  const [form] = Form.useForm<ActionFields>();
@@ -132,7 +133,7 @@ export function Actions({ db, onSaved }: { db: Database; onSaved: () => void }) 
   try {
    const arguments_ = JSON.parse(args);
    if (!arguments_ || Array.isArray(arguments_) || typeof arguments_ !== 'object') throw new Error(t('调用参数必须是 JSON 对象'));
-   setResult(await managementCall('try_action', { database_id: currentDB.id, name: trialName, business_user_id: identity, arguments: arguments_, request_id: crypto.randomUUID() }));
+   setResult(await managementCall('try_action', { database_id: currentDB.id, name: trialName, ...identityArgument(identity), arguments: arguments_, request_id: crypto.randomUUID() }));
   } catch (e) { setTrialError((e as Error).message); } finally { setTrialBusy(false); }
  };
  const visible = items.filter(action => `${action.name} ${action.title} ${action.description}`.toLowerCase().includes(search.toLowerCase()));
@@ -187,7 +188,7 @@ export function Actions({ db, onSaved }: { db: Database; onSaved: () => void }) 
    {trialError && <Alert type="error" title={trialError} style={{ marginBottom: 12 }} />}
    <Space orientation="vertical" style={{ width: '100%' }}>
     <Typography.Text strong>{items.find(action => action.name === trialName)?.title}</Typography.Text>
-    <div><Typography.Text>{t('业务身份编号')}</Typography.Text><InputNumber aria-label={t('业务身份编号')} style={{ marginLeft: 12 }} min={1} precision={0} value={identity} disabled={trialBusy} onChange={value => setIdentity(value || 1)} /></div>
+    <div><Typography.Text>{t('业务身份编号')}</Typography.Text><Input aria-label={t('业务身份编号')} style={{ marginLeft: 12 }} value={identity} disabled={trialBusy} onChange={event => setIdentity(trialIdentity(event.target.value, db.business_user_id || db.business_username || ''))} /></div>
     <Typography.Text>{t('调用参数 JSON')}</Typography.Text><CodeEditor language="json" height="180px" value={args} onChange={setArgs} readOnly={trialBusy} />
     {result !== undefined && <pre className="audit-detail">{JSON.stringify(result, null, 2)}</pre>}
    </Space>

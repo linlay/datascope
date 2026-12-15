@@ -29,8 +29,8 @@ func shareAccess(app *application.Service, r *http.Request, u management.User, d
 	m := app.Management
 	ctx := r.Context()
 	if kind == "table" {
-		bid, e := m.BusinessID(ctx, u.ID, db)
-		return e == nil && bid > 0 && m.Can(ctx, u.ID, db, "query")
+		_, e := m.BusinessID(ctx, u.ID, db)
+		return e == nil && m.Can(ctx, u.ID, db, "query")
 	}
 	return kind == "workbook" && (m.SharedBook(ctx, u.ID, db, key) || m.Can(ctx, u.ID, db, "raw_query") && m.Can(ctx, u.ID, db, "config.write"))
 }

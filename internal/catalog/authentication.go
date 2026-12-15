@@ -78,8 +78,12 @@ func (c *Catalog) CheckSourceIdentity(ctx context.Context, d *Database, a manage
 		if e != nil {
 			return a, e
 		}
+		subject := a.Subject()
 		for _, u := range users {
-			if u.ID == a.BusinessUserID && u.EmpNo == a.Username && u.Status == "active" {
+			if u.EmpNo != a.Username || u.Status != "active" {
+				continue
+			}
+			if subject.Username == u.EmpNo && subject.Username != "" || subject.Username == "" && subject.Number == u.ID {
 				return a, nil
 			}
 		}

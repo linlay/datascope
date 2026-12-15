@@ -48,6 +48,39 @@ func definition(script string) action.Definition {
 
 const updateScript = "function run(args,ctx){const row=my.one`SELECT id FROM records WHERE id=${args.id}`;if(!row)deny('invisible');const n=db.exec`UPDATE records SET value=${args.value} WHERE id=${args.id} AND owner=${ctx.userId}`;if(n!==1)deny('changed');return {id:args.id,value:args.value};}"
 
+func TestActionBusinessIdentityPrecision(t *testing.T) {
+	r, db := setup(t)
+	args := map[string]any{"id": 1, "value": "updated"}
+	for _, tc := range []struct {
+		id     int64
+		jsType string
+	}{
+		{9007199254740991, "number"},
+		{9007199254740992, "string"},
+		{9007199254740993, "string"},
+		{9223372036854775807, "string"},
+	} {
+		r.UserID = tc.id
+		if _, err := db.Exec("UPDATE records SET owner=? WHERE id=1", tc.id); err != nil {
+			t.Fatal(err)
+		}
+		script := fmt.Sprintf(`function main(params, context) {
+			if (typeof context.userId !== %q || String(context.userId) !== "%d") throw Error("wrong identity");
+			return db.session().update("UPDATE records SET value=:value WHERE owner=:owner", {value:params.value, owner:context.userId});
+		}`, tc.jsType, tc.id)
+		out, err := r.Run(context.Background(), definition(script), args, true, nil)
+		if err != nil || len(out.Writes) != 1 || out.Writes[0].Rows != 1 {
+			t.Fatalf("identity %d: preview %v, error %v", tc.id, out, err)
+		}
+	}
+	for _, id := range []int64{0, -1} {
+		r.UserID = id
+		if _, err := r.Run(context.Background(), definition(updateScript), args, true, nil); err == nil {
+			t.Fatalf("accepted invalid identity %d", id)
+		}
+	}
+}
+
 func TestActionTemplatesPermissionsAndPreview(t *testing.T) {
 	r, db := setup(t)
 	ctx := context.Background()

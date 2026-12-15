@@ -184,9 +184,10 @@ func SetManagementCall(ctx context.Context, tool, action string, args map[string
 	requesttiming.Method(ctx, "tools/call")
 }
 
-func SetRequestBusinessIdentity(ctx context.Context, accountID, subjectID int64, username string) {
+func SetRequestBusinessIdentity(ctx context.Context, accountID, subjectID int64, username string, subjectUsername string) {
 	if event, ok := ctx.Value(httpEventKey{}).(*Event); ok {
 		event.SubjectID = subjectID
+		event.SubjectUsername = subjectUsername
 		event.BusinessUsername = username
 		if accountID != 0 {
 			event.BusinessAccountID = strconv.FormatInt(accountID, 10)

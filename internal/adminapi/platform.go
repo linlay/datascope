@@ -514,16 +514,16 @@ func PlatformHandler(app *application.Service, next http.Handler) http.Handler {
 			}
 			out := []map[string]any{}
 			for _, g := range grants {
-				if g.BusinessUserID <= 0 || !m.Member(ctx, org, g.UserID) {
+				if !m.Member(ctx, org, g.UserID) {
 					continue
 				}
 				u, e := m.User(ctx, g.UserID)
 				if e != nil || !u.Active {
 					continue
 				}
-				a := management.BusinessAccount{DatabaseID: id, Username: u.Username, Active: true, BusinessUserID: g.BusinessUserID}
+				a := management.BusinessAccount{DatabaseID: id, Username: u.Username, Active: true, BusinessUserID: g.BusinessUserID, BusinessUsername: u.Username}
 				if _, e = app.Catalog.CheckSourceIdentity(ctx, d, a); e == nil {
-					out = append(out, map[string]any{"id": g.BusinessUserID, "emp_no": u.Username, "name": u.Name, "status": "active", "role_code": "", "roles": "空间成员"})
+					out = append(out, map[string]any{"id": a.Subject().Value(), "emp_no": u.Username, "name": u.Name, "status": "active", "role_code": "", "roles": "空间成员"})
 				}
 			}
 			writeJSON(w, 200, out)

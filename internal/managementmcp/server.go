@@ -105,12 +105,12 @@ var operations = map[string][]operation{
 		{"source_connection", "inspect", "inspect_source_connection", "database_id", "id source_connection password table"},
 		{"ddl", "preview", "preview_ddl", "database_id", "sql changes"},
 		{"database", "preview_clone_configuration", "preview_clone_configuration", "database_id clone", ""},
-		{"action", "try", "try_action", "database_id name arguments request_id business_user_id", ""},
+		{"action", "try", "try_action", "database_id name arguments request_id", "business_user_id business_username"},
 		{"connection", "test", "test_database_connection", "database", "password"},
 		{"database", "test_connection", "test_connection", "database_id", ""},
 		{"database", "test_edited_connection", "test_edited_database_connection", "database_id database", "password"},
 		{"policy", "validate", "validate_policy", "database_id database", ""},
-		{"policy", "preview_rewrite", "preview_rewrite", "database_id sql", "business_user_id parameters"},
+		{"policy", "preview_rewrite", "preview_rewrite", "database_id sql", "business_user_id business_username parameters"},
 	},
 }
 

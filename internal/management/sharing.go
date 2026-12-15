@@ -158,9 +158,7 @@ func (s *Store) DecideShare(ctx context.Context, db, id, decision string, actor 
 						if !canQuery {
 							return ErrDenied
 						}
-						if err := st.addQueryAccess(db, r.UserID, manageIdentity, business); err != nil {
-							return err
-						}
+						st.addQueryAccess(db, r.UserID, manageIdentity, business)
 					}
 					r.State = "approved"
 				default:
@@ -176,7 +174,7 @@ func (s *Store) DecideShare(ctx context.Context, db, id, decision string, actor 
 }
 
 // addQueryAccess modifies only the query permission and an unbound business identity.
-func (st *sourceState) addQueryAccess(db string, user int64, manageIdentity bool, business int64) error {
+func (st *sourceState) addQueryAccess(db string, user int64, manageIdentity bool, business int64) {
 	index := slices.IndexFunc(st.Grants, func(g Grant) bool { return g.UserID == user })
 	if index < 0 {
 		index = len(st.Grants)
@@ -186,13 +184,10 @@ func (st *sourceState) addQueryAccess(db string, user int64, manageIdentity bool
 	if grant.BusinessUserID == 0 && manageIdentity && business > 0 {
 		grant.BusinessUserID = business
 	}
-	if grant.BusinessUserID <= 0 {
-		return errors.New("需要空间所有者或系统管理员绑定申请人的业务身份")
-	}
+
 	if !slices.Contains(grant.Permissions, "query") {
 		grant.Permissions = append(grant.Permissions, "query")
 	}
-	return nil
 }
 
 // SharedWorkbookKeys returns only file grants for a current space member.

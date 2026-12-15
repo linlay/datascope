@@ -33,14 +33,15 @@ func (d Denial) Error() string { return string(d) }
 var ErrOutcomeUnknown = errors.New("事务结果未知，请核对审计，禁止自动重试")
 
 type Runner struct {
-	Libraries    []Library
-	DatabaseID   string
-	BeforeCommit func(*Preview) error
-	Store        *store.Store
-	Rewriter     *rewrite.Rewriter
-	Bindings     map[string]any
-	UserID       int64
-	Now          time.Time
+	Libraries        []Library
+	DatabaseID       string
+	BeforeCommit     func(*Preview) error
+	Store            *store.Store
+	Rewriter         *rewrite.Rewriter
+	Bindings         map[string]any
+	BusinessUsername string
+	UserID           int64
+	Now              time.Time
 	// Timeout can shorten the fixed production limit for tests.
 	Timeout time.Duration
 }
@@ -48,8 +49,8 @@ type Runner struct {
 // Run owns one transaction. Preview executes the same script and always rolls
 // back. Any SQL error/deny is sticky, even if JavaScript catches the exception.
 func (r Runner) Run(ctx context.Context, d Definition, args map[string]any, preview bool, expected *Preview) (out *Preview, err error) {
-	if r.UserID <= 0 || r.UserID > 9007199254740991 {
-		return nil, errors.New("业务身份超出 JavaScript 安全整数范围")
+	if r.UserID < 0 || r.UserID == 0 && r.BusinessUsername == "" {
+		return nil, errors.New("需要正整数业务身份")
 	}
 	args, e := d.Arguments(args)
 	if e != nil {
@@ -313,7 +314,13 @@ func (r Runner) Run(ctx context.Context, d Definition, args map[string]any, prev
 	}
 	// Capture JSON intrinsics before untrusted script can replace them.
 	stringify, _ := goja.AssertFunction(vm.Get("JSON").ToObject(vm).Get("stringify"))
-	raw, _ := json.Marshal(map[string]any{"args": args, "ctx": map[string]any{"userId": r.UserID, "databaseId": r.DatabaseID, "now": r.Now.UTC().Format(time.RFC3339Nano)}})
+	var userID any = r.UserID
+	if r.UserID == 0 {
+		userID = r.BusinessUsername
+	} else if r.UserID > 9007199254740991 {
+		userID = strconv.FormatInt(r.UserID, 10)
+	}
+	raw, _ := json.Marshal(map[string]any{"args": args, "ctx": map[string]any{"userId": userID, "databaseId": r.DatabaseID, "now": r.Now.UTC().Format(time.RFC3339Nano)}})
 	setup := `(function(){const x=JSON.parse(` + strconv.Quote(string(raw)) + `);function freeze(v){if(v&&typeof v==='object'){Object.keys(v).forEach(k=>freeze(v[k]));Object.freeze(v)}return v}Object.defineProperty(globalThis,'__input',{value:freeze(x),writable:false,configurable:false});})();`
 	if _, e = vm.RunString(setup); e != nil {
 		return nil, e

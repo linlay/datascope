@@ -5,6 +5,7 @@
 package adminapi
 
 import (
+	"datascope-server/internal/identity"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,16 +172,18 @@ func (a apiHandlers) query(w http.ResponseWriter, r *http.Request) {
 // rewrite previews the rewrite for a user and, unless rejected, executes it.
 func (a apiHandlers) rewrite(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Parameters  map[string]any `json:"parameters,omitempty"`
-		SQL         string         `json:"sql"`
-		UserID      int64          `json:"user_id"`
-		MaxRows     int            `json:"max_rows"`
-		PreviewOnly bool           `json:"preview_only"`
+		Parameters       map[string]any `json:"parameters,omitempty"`
+		SQL              string         `json:"sql"`
+		UserID           int64          `json:"user_id"`
+		MaxRows          int            `json:"max_rows"`
+		BusinessUsername string         `json:"business_username,omitempty"`
+		PreviewOnly      bool           `json:"preview_only"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	ctx := r.Context()
+	subject := identity.Resolve(in.UserID, in.BusinessUsername)
 	if a.management != nil {
 		u, ok := guard.User(ctx)
 		if !ok {
@@ -192,23 +195,23 @@ func (a apiHandlers) rewrite(w http.ResponseWriter, r *http.Request) {
 			platformError(w, e)
 			return
 		}
-		if in.UserID != 0 && in.UserID != bid {
+		if subject != (identity.Subject{}) && subject != bid {
 			if e := guard.Require(ctx, a.management, a.svc.DatabaseID, "impersonate"); e != nil {
 				platformError(w, e)
 				return
 			}
 		} else {
-			in.UserID = bid
+			subject = bid
 		}
-		if in.UserID <= 0 {
+		if subject.Number <= 0 && subject.Username == "" {
 			platformError(w, fmt.Errorf("请选择或绑定业务身份"))
 			return
 		}
 	}
 	meta := audit.From(ctx)
-	meta.SubjectID = in.UserID
+	meta.SubjectID, meta.SubjectUsername = subject.Number, subject.Username
 	ctx = audit.With(ctx, meta)
-	res, err := a.svc.RewriteWithParameters(ctx, in.SQL, in.UserID, in.Parameters)
+	res, err := a.svc.RewriteForSubject(ctx, in.SQL, subject, in.Parameters)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "denied": rewrite.IsDenied(err)})
 		return

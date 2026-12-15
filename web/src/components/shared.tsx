@@ -102,8 +102,8 @@ export function UserPicker({
   disabled,
   size,
 }: {
-  value: number;
-  onChange: (id: number) => void;
+  value: number | string;
+  onChange: (id: number | string) => void;
   style?: React.CSSProperties;
   disabled?: boolean;
   size?: 'small' | 'middle' | 'large';

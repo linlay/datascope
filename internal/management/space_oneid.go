@@ -270,6 +270,9 @@ func (s *Store) directoryGrants(ctx context.Context, org string, user User, iden
 			a := identity
 			if !signedRow {
 				a.BusinessUserID = grant.BusinessUserID
+				if grant.BusinessUserID == 0 {
+					a.BusinessUsername = user.Username
+				}
 			}
 			a.DatabaseID = src.ID
 			a.Permissions = permissions

@@ -1,3 +1,4 @@
+import { identityArgument, trialIdentity } from '../businessIdentity';
 import { useEffect, useRef, useState } from 'react';
 import { EditOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Card, Empty, Input, Space, Tabs, Tag, Typography } from 'antd';
@@ -31,8 +32,7 @@ function ViewPreview({ db, onSaved, simulate = false }: { db: Database; onSaved:
  const t = useI18n(), route = useRoute();
  const { user } = useAuth();
  const canSimulate = user.system_admin || !!db.permissions?.includes('impersonate');
- const requestedIdentity = Number(route.params.get('identity'));
- const identity = Number.isSafeInteger(requestedIdentity) && requestedIdentity > 0 ? requestedIdentity : db.business_user_id || 1;
+ const identity = trialIdentity(route.params.get('identity'), db.business_user_id || db.business_username || user.username, route.params.get('identityType') === 'username');
  const startingData = simulate ? JSON.stringify({ input: {} }, null, 2) : initialData;
  const receipts = useRef(new Map<string, Promise<unknown>>());
  const [current, setCurrent] = useState(db), [search, setSearch] = useState('');
@@ -56,7 +56,7 @@ function ViewPreview({ db, onSaved, simulate = false }: { db: Database; onSaved:
    const previous = receipts.current.get(key);
    if (previous) return previous;
    if (args.result_only) throw new Error(t('当前预览没有此请求的回执，请核对操作日志。'));
-   const pending = managementCall('try_action', { database_id: db.id, name: args.name, arguments: args.arguments || {}, request_id: args.request_id, business_user_id: identity });
+   const pending = managementCall('try_action', { database_id: db.id, name: args.name, arguments: args.arguments || {}, request_id: args.request_id, ...identityArgument(identity) });
    receipts.current.set(key, pending);
    return pending;
   }
@@ -86,7 +86,7 @@ function ViewPreview({ db, onSaved, simulate = false }: { db: Database; onSaved:
   <Card className="action-editor-panel" title={<Space>{selected?.name || t('选择视图')}<HelpTip label={t(simulate ? '身份预览' : '模拟数据预览')}>{t(simulate ? '使用管理台权限预览所选身份的数据，动作始终回滚，无需业务账号登录。' : '使用已保存的 HTML 和模拟数据预览，支持草稿。业务工具调用请切换到身份预览或真实业务预览。')}</HelpTip></Space>}>
    {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 12 }} />}
    {selected ? <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-    {simulate && <Space wrap><Typography.Text>{t('权限身份')}</Typography.Text><UserPicker value={identity} disabled={!canSimulate} onChange={id => setRouteParams({ identity: String(id) }, false, true)} /></Space>}
+    {simulate && <Space wrap><Typography.Text>{t('权限身份')}</Typography.Text><UserPicker value={identity} disabled={!canSimulate} onChange={id => setRouteParams({ identity: String(id), identityType:typeof id==='string'?'username':undefined }, false, true)} /></Space>}
     {selected.description && <Typography.Paragraph type="secondary">{selected.description}</Typography.Paragraph>}
     <div style={{ width: '100%' }}>
      <div className="content-field-header"><Space size={4}>{t(simulate ? '视图输入 JSON' : '视图数据 JSON')}<HelpTip label={t('视图数据 JSON')}>{t(simulate ? 'input 为视图输入；查询使用所选身份，动作仅回滚试运行。' : 'input 为视图输入，result 为模拟的查询或动作结果。数据仅保留在当前页面，不会保存到视图配置。')}</HelpTip></Space><IconButton label={t('渲染预览')} icon={<PlayCircleOutlined />} type="primary" onClick={preview} /></div>
