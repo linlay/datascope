@@ -2,11 +2,13 @@ package platform_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -420,5 +422,78 @@ func TestActionCommitsWithUnavailableAudit(t *testing.T) {
 	must(t, e)
 	if rec.State != "done" {
 		t.Fatal(rec.State)
+	}
+}
+
+func TestUsernameIdentityAcrossQueriesAndConfirmedActions(t *testing.T) {
+	f, _ := setupAction(t, true)
+	org, err := f.m.SourceOrganization(f.ctx, "default")
+	must(t, err)
+	d, err := f.c.Get("default")
+	must(t, err)
+	d.Config.Tables[0].SQL = "SELECT * FROM main.items WHERE secret=${userId}"
+	d.Actions[0].Script = "function run(args,ctx){if(!my.one`SELECT id FROM items WHERE id=${args.id}`)deny('invisible');const n=db.exec`UPDATE items SET name=${args.name} WHERE id=${args.id} AND secret=${ctx.userId}`;if(n!==1)deny('wrong owner');return {owner:ctx.userId}}"
+	must(t, f.c.Save(f.ctx, *d))
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, "business.sqlite"))
+	must(t, err)
+	defer db.Close()
+	_, err = db.Exec("UPDATE items SET secret=CASE id WHEN 1 THEN 'A007' WHEN 2 THEN '00123' ELSE '123' END")
+	must(t, err)
+	server := api(t, f)
+	for index, username := range []string{"A007", "00123", "123"} {
+		t.Run(username, func(t *testing.T) {
+			user, err := f.m.CreateUser(f.ctx, username, username, "test-password")
+			must(t, err)
+			must(t, f.m.ChangeMember(f.ctx, org, f.admin, username, "add_member"))
+			must(t, f.m.SaveGrant(f.ctx, f.admin.ID, management.Grant{UserID: user.ID, DatabaseID: "default", Permissions: []string{"query", "action.execute"}}))
+			subject, err := f.m.BusinessID(f.ctx, user.ID, "default")
+			must(t, err)
+			if subject.Value() != username {
+				t.Fatalf("unexpected identity %#v", subject)
+			}
+			client := login(t, server.URL, username, "test-password")
+			endpoint := server.URL + "/api/databases/default/rewrite"
+			status, body := request(t, client, "POST", endpoint, map[string]any{"sql": "SELECT id FROM items"})
+			var rows struct {
+				Rows []struct {
+					ID int `json:"id"`
+				} `json:"rows"`
+			}
+			if status != 200 {
+				t.Fatalf("query: %d %s", status, body)
+			}
+			must(t, json.Unmarshal(body, &rows))
+			if len(rows.Rows) != 1 || rows.Rows[0].ID != index+1 {
+				t.Fatalf("username scope: %s", body)
+			}
+			status, _ = request(t, client, "POST", endpoint, map[string]any{"sql": "SELECT id FROM items", "business_username": "other"})
+			if status != 403 {
+				t.Fatalf("impersonation: %d", status)
+			}
+			token, err := f.m.IssueDirectoryToken(f.ctx, org, user, "test", 3600)
+			must(t, err)
+			accounts, err := f.m.DirectoryTokenGrants(f.ctx, org, token)
+			must(t, err)
+			if len(accounts) != 1 || accounts[0].Subject() != subject {
+				t.Fatalf("token identity: %+v", accounts)
+			}
+			ctx := guard.WithBusiness(context.Background(), accounts[0])
+			denied, err := f.app.InvokeAction(ctx, "default", "rename_item", "wrong-owner", map[string]any{"id": (index+1)%3 + 1, "name": "forbidden"})
+			must(t, err)
+			if denied.Status != "denied" || denied.Message != "invisible" {
+				t.Fatalf("wrong owner: %+v", denied)
+			}
+			args := map[string]any{"id": index + 1, "name": "updated"}
+			out, err := f.app.InvokeAction(ctx, "default", "rename_item", "own-record", args)
+			must(t, err)
+			if out.Status != "confirm_required" {
+				t.Fatal(out.Status)
+			}
+			result, err := f.app.ConfirmAction(context.Background(), out.ConfirmationToken, token)
+			must(t, err)
+			if result.Status != "done" || result.Result.(map[string]any)["owner"] != username {
+				t.Fatal(result.Result)
+			}
+		})
 	}
 }

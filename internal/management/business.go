@@ -3,6 +3,7 @@ package management
 import (
 	"context"
 	"database/sql"
+	"datascope-server/internal/identity"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -10,19 +11,24 @@ import (
 
 // BusinessAccount is a space identity projected onto a single source grant.
 type BusinessAccount struct {
-	ExternalSubject string   `json:"-"`
-	SharedService   bool     `json:"-"`
-	CuteJMemberID   int64    `json:"-"`
-	AuthSpace       string   `json:"-"`
-	ID              int64    `json:"id"`
-	DatabaseID      string   `json:"database_id"`
-	Username        string   `json:"username"`
-	Name            string   `json:"name"`
-	BusinessUserID  int64    `json:"business_user_id"`
-	Permissions     []string `json:"permissions"`
+	BusinessUsername string   `json:"business_username,omitempty"`
+	ExternalSubject  string   `json:"-"`
+	SharedService    bool     `json:"-"`
+	CuteJMemberID    int64    `json:"-"`
+	AuthSpace        string   `json:"-"`
+	ID               int64    `json:"id"`
+	DatabaseID       string   `json:"database_id"`
+	Username         string   `json:"username"`
+	Name             string   `json:"name"`
+	BusinessUserID   int64    `json:"business_user_id"`
+	Permissions      []string `json:"permissions"`
 
 	Active      bool  `json:"active"`
 	AuthVersion int64 `json:"revision"`
+}
+
+func (a BusinessAccount) Subject() identity.Subject {
+	return identity.Resolve(a.BusinessUserID, a.BusinessUsername)
 }
 
 var BusinessPermissions = []string{"query", "knowledge.read", "raw_query", "action", "workbook.write"}
@@ -63,6 +69,9 @@ func scanGrant(row interface{ Scan(...any) error }) (BusinessAccount, error) {
 	var permissions string
 	err := row.Scan(&a.ID, &a.DatabaseID, &a.Username, &a.Name, &a.BusinessUserID, &permissions, &a.Active, &a.AuthVersion)
 	if err == nil {
+		if a.BusinessUserID == 0 {
+			a.BusinessUsername = a.Username
+		}
 		err = json.Unmarshal([]byte(permissions), &a.Permissions)
 	}
 	return a, err

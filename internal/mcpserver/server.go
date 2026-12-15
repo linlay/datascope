@@ -301,7 +301,7 @@ type queryOutput struct {
 	*store.QueryResult
 	Tables []rewrite.TableRef `json:"tables"`
 	// Only in debug mode.
-	UserID       int64          `json:"user_id,omitempty"`
+	UserID       any            `json:"user_id,omitempty"`
 	RewrittenSQL string         `json:"rewritten_sql,omitempty"`
 	Binds        map[string]any `json:"binds,omitempty"`
 }
@@ -336,13 +336,13 @@ func (h handlers) query(ctx context.Context, req *mcp.CallToolRequest, in queryI
 	} else if viewID != "" {
 		return nil, nil, fmt.Errorf("此服务不支持视图")
 	}
-	res, err := h.svc.QueryWithParameters(ctx, in.SQL, uid, in.MaxRows, in.Parameters)
+	res, err := h.svc.QueryForSubject(ctx, in.SQL, uid, in.MaxRows, in.Parameters)
 	if err != nil {
 		return nil, nil, err
 	}
 	out := &queryOutput{QueryResult: res.QueryResult, Tables: res.Tables}
 	if h.opts.Debug {
-		out.UserID, out.RewrittenSQL, out.Binds = uid, res.RewrittenSQL, res.Binds
+		out.UserID, out.RewrittenSQL, out.Binds = uid.Value(), res.RewrittenSQL, res.Binds
 	}
 	return viewResult(h.opts.DatabaseID, viewID), out, nil
 }

@@ -1,5 +1,6 @@
+import { identityArgument, trialIdentity } from '../businessIdentity';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Empty, Input, InputNumber, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Input, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
 import type { ActionDescription, ActionPreview, ActionSchema, Database } from '../api';
 import { useAuth } from '../Auth';
 import { CodeEditor } from '../components/CodeEditor';
@@ -37,8 +38,7 @@ function ActionWorkflow({ db }: { db: Database }) {
  const [filter, setFilter] = useState('');
  const [args, setArgs] = useState('{}');
  const [expected,setExpected]=useState('');
- const requestedIdentity=Number(route.params.get('identity'));
- const identity=Number.isSafeInteger(requestedIdentity)&&requestedIdentity>0?requestedIdentity:db.business_user_id||1;
+ const identity = trialIdentity(route.params.get('identity'), db.business_user_id || db.business_username || user.username, route.params.get('identityType') === 'username');
  const [requestID, setRequestID] = useState('');
  const [validation, setValidation] = useState('');
  const [listing, setListing] = useState(false);
@@ -85,12 +85,12 @@ function ActionWorkflow({ db }: { db: Database }) {
   try {
    arguments_ = JSON.parse(args);
    if (!arguments_ || typeof arguments_ !== 'object' || Array.isArray(arguments_)) throw new Error(t('调用参数必须是 JSON 对象'));
-   if (!identity || !Number.isSafeInteger(identity) || identity <= 0) throw new Error(t('需要正整数业务身份'));
+   if (!identity) throw new Error(t('请选择或绑定业务身份'));
    if (!requestID.trim() || requestID.length > 128 || requestID !== requestID.trim()) throw new Error(t('request_id 必填且最多 128 字符'));
   } catch (error) { setValidation((error as Error).message); return; }
   const request = ++runSequence.current;
   setValidation(''); setTrial(undefined); setRunning(true); setResultTab('preview',true);
-  const result = await invoke<ActionPreview>(db.id, 'try_action', { name: detail.data.name, arguments: arguments_, business_user_id: identity, request_id: requestID });
+  const result = await invoke<ActionPreview>(db.id, 'try_action', { name: detail.data.name, arguments: arguments_, ...identityArgument(identity), request_id: requestID });
   if (request !== runSequence.current) return;
   setTrial(result); setRunning(false);
  };
@@ -135,7 +135,7 @@ function ActionWorkflow({ db }: { db: Database }) {
       {!db.write_enabled && <Alert type="info" showIcon title={t('当前数据库未允许执行动作，请在 MCP 配置中启用执行业务操作。')} />}
       {!canImpersonate && <Alert type="info" showIcon title={t('当前账号没有模拟业务身份权限，可查看参数，不能试运行。')} />}
       <div className="action-trial-inputs">
-       <label><span>{t('业务身份编号')}</span><InputNumber aria-label={t('业务身份编号')} value={identity} min={1} max={Number.MAX_SAFE_INTEGER} precision={0} disabled={running} onChange={value => { setRouteParams({identity:value===null?undefined:String(value)},false,true); resetTrial(); }} /></label>
+       <label><span>{t('业务身份编号')}</span><Input aria-label={t('业务身份编号')} value={identity} disabled={running} onChange={event => { setRouteParams({identity:event.target.value||undefined, identityType:undefined},false,true); resetTrial(); }} /></label>
        <label><span>request_id</span><Space.Compact block><Input aria-label="request_id" value={requestID} maxLength={128} disabled={running} onChange={event => { setRequestID(event.target.value); setTrial(undefined); setValidation(''); }} /><Button disabled={running} onClick={resetTrial}>{t('新请求')}</Button></Space.Compact></label>
       </div>
       <div className="action-trial-arguments"><div className="action-trial-arguments-heading"><Typography.Text>{t('调用参数 JSON')}</Typography.Text><Button size="small" disabled={running} onClick={() => { setArgs(argumentTemplate(schema)); resetTrial(); }}>{t('填入参数模板')}</Button></div><CodeEditor language="json" height="200px" value={args} onChange={value => { setArgs(value); resetTrial(); }} readOnly={running} /></div>

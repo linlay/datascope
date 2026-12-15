@@ -149,7 +149,7 @@ function Comparison({before,after}:{before:string;after:string}){
 }
 
 export function TrialAssistant({db,name,trial,args,identity,requestID,running,applyArgs,expected,setExpected}:Scope & {
- trial?:Invocation<ActionPreview>; args:string; identity:number; requestID:string; running:boolean;
+ trial?:Invocation<ActionPreview>; args:string; identity:number|string; requestID:string; running:boolean;
  applyArgs:(value:string)=>void; expected:string;setExpected:(s:string)=>void;
 }) {
  const t=useI18n();

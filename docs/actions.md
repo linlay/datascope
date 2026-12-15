@@ -56,7 +56,7 @@ actions:
 | `conn.query(sql, params?)` | SELECT，返回行对象数组 |
 | `conn.queryOne(sql, params?)` | SELECT，返回首行或 null |
 | `conn.update(sql, params?)` | 单条 INSERT/UPDATE/DELETE，返回 `{rowsAffected,lastInsertId}`；部分驱动不提供 lastInsertId |
-| `context.userId / databaseId / now` | 可信业务身份、当前数据库 ID、本次操作固定 UTC 时间 |
+| `context.userId / databaseId / now` | 可信业务身份、当前数据库 ID、本次操作固定 UTC 时间。平台账号默认使用原样的用户名字符串，例如 `A007`、`00123`。显式绑定的数字编号在 JavaScript 安全整数范围内为数字，超过 9007199254740991 时为十进制字符串。SQL 中直接绑定原值。 |
 | `throw new HttpError(status,message,details?)` | 拒绝操作；未捕获异常使整次事务回滚 |
 | `list/map/string/coalesce/typeOf/contains/nil` | 与 qiuer 同名的普通值处理助手；contains 默认读取当前入参 |
 
@@ -156,7 +156,7 @@ MCP 进程持有唯一内存缓存，API 的确认页和平台试运行通过权
 
 每条 SQL 的内容、绑定参数、影响行数及错误继续异步进入 audit.db。审计不可写不阻止业务提交；它只用于追踪，不承担幂等控制。旧版本 ACTION_RECEIPT 表不再读取或写入，新库不创建该表；已有逐库表保留作历史备份。
 
-控制台「试运行」始终回滚，包括 confirm:false 的操作，显示 SQL 审计和执行预览。管理 MCP 使用 `datascope_manage` 的 `{action:"save",args:{resourceType:"action",database_id,database,write_password?}}` 保存 action、写连接和启用状态；使用 `datascope_inspect` 的 `{action:"try",args:{resourceType:"action",database_id,name,arguments,request_id,business_user_id}}` 试运行，始终回滚。读取当前配置与 revision 后再保存。
+控制台「试运行」始终回滚，包括 confirm:false 的操作，显示 SQL 审计和执行预览。管理 MCP 使用 `datascope_manage` 的 `{action:"save",args:{resourceType:"action",database_id,database,write_password?}}` 保存 action、写连接和启用状态；使用 `datascope_inspect` 的 `{action:"try",args:{resourceType:"action",database_id,name,arguments,request_id,business_user_id}}` 试运行，始终回滚。模拟用户名时用 `business_username:"00123"` 替代 `business_user_id`。读取当前配置与 revision 后再保存。
 
 工具区的「动作工作台」独立于代码编辑。在回滚试运行页签，先手动获取动作列表，再选择动作查看完整参数 JSON Schema、约束和人工确认标志，填写 JSON 参数与业务身份后试运行。列表、说明和试运行分别展示实际请求参数、返回 JSON 与耗时；结果展示返回值及 SQL 写入计划。`request_id` 可编辑，同一 ID 重用历史预览，修改参数或身份会自动生成新 ID，也可点击“新请求”重新预览。列表与说明分别通过平台 `list_actions` / `describe_action(name)` 返回与业务 MCP 相同格式的元数据，不返回脚本；需要 `action.write`，未开启 MCP 或写入时仍可查看。试运行沿用 `try_action`，另外要求 `impersonate` 和已启用写入，任何 confirm 设置均回滚；真实业务调用页签通过本人业务认证和业务 MCP 的 `invoke_action` 发起正式操作并处理人工确认，见下文。管理 MCP 可用 `datascope_query({action:"list",args:{resourceType:"action",database_id}})` 获取列表，再用 `datascope_query({action:"describe",args:{resourceType:"action",database_id,name}})` 读取参数说明。
 

@@ -52,13 +52,13 @@ export function PlatformDatabasePermissions({ user, onClose }: { user?: Platform
  }, [user?.id]);
  const edit = (entry: Entry) => {
   setError(''); setEditing(entry);
-  form.setFieldsValue({ business_user_id: entry.grant?.business_user_id || 0, permissions: entry.grant?.permissions || [] });
+  form.setFieldsValue({ business_user_id: entry.grant?.business_user_id || null, permissions: entry.grant?.permissions || [] });
  };
  const save = async () => {
   if (!user || !editing) return;
   try {
    const values = await form.validateFields(); setSaving(true); setError('');
-   const grant: Grant = { ...values, user_id: user.id, database_id: editing.database.id };
+   const grant: Grant = { ...values, business_user_id: values.business_user_id || 0, user_id: user.id, database_id: editing.database.id };
    await managementCall('grant_database_permissions', grant as unknown as Record<string, unknown>);
    setEntries(old => old.map(row => row.database.id === grant.database_id ? { ...row, grant } : row));
    setEditing(undefined); message.success(t('已保存'));
@@ -71,7 +71,7 @@ export function PlatformDatabasePermissions({ user, onClose }: { user?: Platform
     {user?.system_admin && <Alert type="info" showIcon title={t('系统管理权限用于控制台；空间个人身份按显式数据库授权访问。')} />}
     <Table rowKey={row => row.database.id} loading={loading} dataSource={entries} scroll={{ x: 760 }} columns={[
      { title: t('数据库'), render: (_, row: Entry) => row.database.name, width: 200 },
-     { title: t('业务身份'), render: (_, row: Entry) => row.error ? '—' : row.grant?.business_user_id || '—', width: 120 },
+     { title: t('业务身份'), render: (_, row: Entry) => row.error ? '—' : row.grant ? row.grant.business_user_id || user?.username : '—', width: 120 },
      { title: t('已授予权限'), render: (_, row: Entry) => row.error ? <Typography.Text type="danger">{row.error}</Typography.Text> : row.grant?.permissions.length
       ? <Space size={[2,4]} wrap>{row.grant.permissions.map(permission => <Tag key={permission}>{t(permissionLabels[permission] || permission)}</Tag>)}</Space>
       : <Typography.Text type="secondary">{t('未授权')}</Typography.Text> },
@@ -87,7 +87,7 @@ export function PlatformDatabasePermissions({ user, onClose }: { user?: Platform
   <Modal {...saveModalProps} title={t('设置权限 · {0}', { '0': editing?.database.name || '' })} open={!!editing} onCancel={() => setEditing(undefined)} onOk={() => void save()} confirmLoading={saving} width={640}>
    {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
    <Form className="configuration-form" form={form} layout="horizontal" labelAlign="left" labelWrap>
-    <Form.Item name="business_user_id" label={<span className="configuration-label-text">{t('业务身份编号（0 表示未绑定）')}</span>}><InputNumber min={0} precision={0} /></Form.Item>
+    <Form.Item name="business_user_id" label={<span className="configuration-label-text">{t('业务身份')}</span>}><InputNumber placeholder={user?.username} min={1} precision={0} /></Form.Item>
     <Form.Item name="permissions" label={<span className="configuration-label-text">{t('授予能力')}</span>}><Checkbox.Group options={Object.entries(permissionLabels).map(([value, label]) => ({ value, label: t(label) }))} /></Form.Item>
    </Form>
   </Modal>

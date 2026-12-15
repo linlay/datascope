@@ -5,6 +5,7 @@ import (
 	"context"
 	"datascope-server/internal/ai"
 	"datascope-server/internal/audit"
+	"datascope-server/internal/identity"
 
 	"datascope-server/internal/catalog"
 	"datascope-server/internal/datasource"
@@ -25,8 +26,8 @@ import (
 )
 
 type Service struct {
-	Model            ai.Client
 	APIPrefix        string
+	Model            ai.Client
 	Management       *management.Store
 	Catalog          *catalog.Catalog
 	WebURL           string
@@ -38,6 +39,8 @@ type Service struct {
 }
 type Input struct {
 	ExpiresIn int `json:"expires_in,omitempty"`
+
+	BusinessUsername string `json:"business_username,omitempty"`
 
 	SpaceAuthentication *management.SpaceAuthentication `json:"space_authentication,omitempty"`
 
@@ -441,10 +444,18 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 		if e := require("impersonate"); e != nil {
 			return nil, e
 		}
-		if in.BusinessUserID <= 0 {
-			return nil, errors.New("需要正整数业务身份")
+		subject := identity.Resolve(in.BusinessUserID, in.BusinessUsername)
+		if subject.Number < 0 {
+			return nil, errors.New("业务身份编号必须为正整数")
 		}
-		return s.invokeAction(ctx, in.DatabaseID, in.Name, in.RequestID, in.Arguments, fmt.Sprintf("platform:%d", u.ID), in.BusinessUserID, "", 0, true)
+		if subject == (identity.Subject{}) {
+			var err error
+			subject, err = s.Management.BusinessID(ctx, u.ID, in.DatabaseID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return s.invokeAction(ctx, in.DatabaseID, in.Name, in.RequestID, in.Arguments, fmt.Sprintf("platform:%d", u.ID), subject, "", 0, true)
 	case "configure_actions":
 		if e := require("action.write"); e != nil {
 			return nil, e
@@ -991,11 +1002,11 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			return nil, e
 		}
 		bid, e := s.Management.BusinessID(ctx, u.ID, in.DatabaseID)
-		if in.BusinessUserID != 0 {
+		if in.BusinessUserID != 0 || in.BusinessUsername != "" {
 			if e := require("impersonate"); e != nil {
 				return nil, e
 			}
-			bid = in.BusinessUserID
+			bid = identity.Resolve(in.BusinessUserID, in.BusinessUsername)
 			e = nil
 		}
 		if e != nil {
@@ -1010,7 +1021,7 @@ func (s *Service) Call(ctx context.Context, action string, in Input) (out any, e
 			return nil, e
 		}
 		defer svc.Store.Close()
-		return svc.RewriteWithParameters(ctx, in.SQL, bid, in.Parameters)
+		return svc.RewriteForSubject(ctx, in.SQL, bid, in.Parameters)
 	case "search_audit_events", "get_audit_page":
 		if (in.DatabaseID == "" || in.PlatformOnly) && !u.SystemAdmin {
 			return nil, management.ErrDenied
@@ -1172,8 +1183,9 @@ type DatabaseView struct {
 	Access                         *management.ResolvedAuth `json:"access,omitempty"`
 	MCPEndpoint                    string                   `json:"mcp_endpoint"`
 	catalog.Database
-	Permissions    []string `json:"permissions"`
-	BusinessUserID int64    `json:"business_user_id"`
+	Permissions      []string `json:"permissions"`
+	BusinessUserID   int64    `json:"business_user_id"`
+	BusinessUsername string   `json:"business_username,omitempty"`
 }
 
 func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) DatabaseView {
@@ -1202,7 +1214,7 @@ func (s *Service) DatabaseView(ctx context.Context, d catalog.Database) Database
 		d.WriteEnabled = false
 		d.Tools = nil
 	}
-	view := DatabaseView{EffectiveQueryTimeoutSeconds: s.Catalog.QueryTimeout(&d).Seconds(), EffectiveConnectTimeoutSeconds: s.Catalog.ConnectTimeout(&d).Seconds(), Capabilities: capabilities, SchemaEditable: s.Management.Can(ctx, u.ID, d.ID, "ddl.write") && s.Catalog.CanEditSchema(&d), MCPEndpoint: strings.TrimRight(s.MCPBase, "/") + "/" + d.MCPRoute(), Database: d, Permissions: p, BusinessUserID: g.BusinessUserID}
+	view := DatabaseView{EffectiveQueryTimeoutSeconds: s.Catalog.QueryTimeout(&d).Seconds(), EffectiveConnectTimeoutSeconds: s.Catalog.ConnectTimeout(&d).Seconds(), Capabilities: capabilities, SchemaEditable: s.Management.Can(ctx, u.ID, d.ID, "ddl.write") && s.Catalog.CanEditSchema(&d), MCPEndpoint: strings.TrimRight(s.MCPBase, "/") + "/" + d.MCPRoute(), Database: d, Permissions: p, BusinessUserID: g.BusinessUserID, BusinessUsername: identity.Resolve(g.BusinessUserID, u.Username).Username}
 	if s.Management.Can(ctx, u.ID, d.ID, "config.read") {
 		if source, e := s.Management.Source(ctx, d.ID); e == nil {
 			view.ManagementPath = source.Path

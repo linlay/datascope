@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"datascope-server/internal/identity"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ type ActionResponse struct {
 	ConfirmationURL   string          `json:"confirmation_url,omitempty"`
 }
 type actionPayload struct {
+	BusinessUsername      string          `json:"business_username,omitempty"`
 	CuteJMemberID         int64           `json:"cutej_member_id,omitempty"`
 	AuthSpace             string          `json:"auth_space,omitempty"`
 	TrialFailure          string          `json:"trial_failure,omitempty"`
@@ -174,9 +176,9 @@ func (s *Service) InvokeAction(ctx context.Context, database, name, requestID st
 	if !ok || a.DatabaseID != database {
 		return nil, management.ErrDenied
 	}
-	return s.invokeAction(ctx, database, name, requestID, args, fmt.Sprintf("business:%d", a.ID), a.BusinessUserID, a.Username, a.AuthVersion, false)
+	return s.invokeAction(ctx, database, name, requestID, args, fmt.Sprintf("business:%d", a.ID), a.Subject(), a.Username, a.AuthVersion, false)
 }
-func (s *Service) invokeAction(ctx context.Context, database, name, requestID string, args map[string]any, actor string, userID int64, username string, accountRevision int64, dryRun bool) (*ActionResponse, error) {
+func (s *Service) invokeAction(ctx context.Context, database, name, requestID string, args map[string]any, actor string, subject identity.Subject, username string, accountRevision int64, dryRun bool) (*ActionResponse, error) {
 	if len(requestID) < 1 || len(requestID) > 128 || strings.TrimSpace(requestID) != requestID {
 		return nil, errors.New("request_id 必填且最多 128 字符")
 	}
@@ -188,9 +190,9 @@ func (s *Service) invokeAction(ctx context.Context, database, name, requestID st
 	if e != nil {
 		return nil, e
 	}
-	raw, _ := json.Marshal(map[string]any{"name": name, "arguments": args, "user_id": userID, "dry_run": dryRun})
+	raw, _ := json.Marshal(map[string]any{"name": name, "arguments": args, "user_id": subject.Value(), "dry_run": dryRun})
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
-	p := actionPayload{Name: name, Arguments: args, UserID: userID, Username: username, AccountRevision: accountRevision, AuthenticationVersion: d.AuthenticationVersion(), CodeFingerprint: actionCodeFingerprint(d, def), Now: time.Now().UTC()}
+	p := actionPayload{Name: name, Arguments: args, UserID: subject.Number, BusinessUsername: subject.Username, Username: username, AccountRevision: accountRevision, AuthenticationVersion: d.AuthenticationVersion(), CodeFingerprint: actionCodeFingerprint(d, def), Now: time.Now().UTC()}
 	if a, ok := guard.Business(ctx); ok {
 		if !dryRun && def.Confirm && a.SharedService {
 			return nil, errors.New("此动作需要个人身份确认，空间服务身份无法执行")
@@ -278,7 +280,7 @@ func (s *Service) confirmResponse(rec management.ActionRequest, p *actionPayload
 func (s *Service) runAction(ctx context.Context, d *catalog.Database, def action.Definition, p actionPayload, preview bool, expected *action.Preview) (out *action.Preview, err error) {
 	meta := audit.From(ctx)
 	meta.DatabaseID = d.ID
-	meta.SubjectID = p.UserID
+	meta.SubjectID, meta.SubjectUsername = p.UserID, p.BusinessUsername
 	meta.PolicyVersion = d.Revision
 	meta.Tool = def.Name
 	ctx = audit.With(ctx, meta)
@@ -308,7 +310,7 @@ func (s *Service) runAction(ctx context.Context, d *catalog.Database, def action
 		return nil, e
 	}
 	defer writer.Close()
-	bindings := svc.Bindings(p.UserID)
+	bindings := svc.Bindings(identity.Resolve(p.UserID, p.BusinessUsername))
 	ready := func(result *action.Preview) error {
 		if ev == nil {
 			return nil
@@ -316,7 +318,7 @@ func (s *Service) runAction(ctx context.Context, d *catalog.Database, def action
 		ev.Detail = map[string]any{"preview": false, "arguments": p.Arguments, "output": result}
 		return s.Management.Audit.Put(ctx, *ev)
 	}
-	return (action.Runner{Libraries: d.ActionLibraries, DatabaseID: d.ID, BeforeCommit: ready, Store: writer, Rewriter: svc.Rewriter, Bindings: bindings, UserID: p.UserID, Now: p.Now}).Run(ctx, def, p.Arguments, preview, expected)
+	return (action.Runner{Libraries: d.ActionLibraries, DatabaseID: d.ID, BeforeCommit: ready, Store: writer, Rewriter: svc.Rewriter, Bindings: bindings, UserID: p.UserID, BusinessUsername: p.BusinessUsername, Now: p.Now}).Run(ctx, def, p.Arguments, preview, expected)
 }
 
 // ConfirmationInfo reveals only the preview for an unguessable, short-lived
@@ -355,7 +357,7 @@ func (s *Service) ConfirmAction(ctx context.Context, token, password string) (*A
 		return nil, management.ErrDenied
 	}
 
-	if fmt.Sprintf("business:%d", a.ID) != rec.Actor || a.AuthVersion != p.AccountRevision || a.BusinessUserID != p.UserID {
+	if fmt.Sprintf("business:%d", a.ID) != rec.Actor || a.AuthVersion != p.AccountRevision || a.Subject() != identity.Resolve(p.UserID, p.BusinessUsername) {
 		return nil, management.ErrDenied
 	}
 	ctx = guard.WithBusiness(ctx, a)
@@ -428,7 +430,7 @@ func (s *Service) ActionResult(ctx context.Context, database, name, requestID st
 	if err = json.Unmarshal([]byte(rec.Data), &payload); err != nil {
 		return nil, err
 	}
-	if payload.Name != name || payload.AccountRevision != a.AuthVersion || payload.UserID != a.BusinessUserID || payload.AuthenticationVersion != d.AuthenticationVersion() {
+	if payload.Name != name || payload.AccountRevision != a.AuthVersion || identity.Resolve(payload.UserID, payload.BusinessUsername) != a.Subject() || payload.AuthenticationVersion != d.AuthenticationVersion() {
 		return nil, management.ErrDenied
 	}
 	if payload.Response != nil {

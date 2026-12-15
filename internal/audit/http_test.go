@@ -77,7 +77,7 @@ func TestMCPRequestAuditIdentityAndArguments(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		SetRequestBusinessIdentity(r.Context(), 17, 25, "employee")
+		SetRequestBusinessIdentity(r.Context(), 17, 25, "employee", "")
 	}))
 	for _, authenticated := range []bool{true, false} {
 		body := `{"method":"tools/call","params":{"name":"query","arguments":{"sql":"select :arg_x","user_id":777,"max_rows":12,"password":"secret-value","parameters":{"arg_x":"secret-value"}}}}`

@@ -70,7 +70,7 @@ func policyAuthentication(next http.Handler, c *catalog.Catalog, d *catalog.Data
 			http.Error(w, "身份认证失败", 401)
 			return
 		}
-		audit.SetRequestBusinessIdentity(r.Context(), a.ID, a.BusinessUserID, a.Username)
+		audit.SetRequestBusinessIdentity(r.Context(), a.ID, a.BusinessUserID, a.Username, a.Subject().Username)
 		next.ServeHTTP(w, r.WithContext(guard.WithBusiness(r.Context(), a)))
 	})
 }

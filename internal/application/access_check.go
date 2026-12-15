@@ -76,12 +76,13 @@ func (s *Service) checkSpaceAccess(ctx context.Context, in Input) ([]string, err
 		}
 		row = in.BusinessUserID
 	}
-	_, err = s.Catalog.CheckSourceIdentity(ctx, d, management.BusinessAccount{Username: u.Username, Active: true, DatabaseID: d.ID, BusinessUserID: row})
+	account := management.BusinessAccount{Username: u.Username, Active: true, DatabaseID: d.ID, BusinessUserID: row, BusinessUsername: u.Username}
+	_, err = s.Catalog.CheckSourceIdentity(ctx, d, account)
 	if errors.Is(err, management.ErrDenied) {
 		return append(notes, "数据源身份校验未通过"), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return append(notes, fmt.Sprintf("可列出数据源。业务身份 %d，授权能力 %v；实际工具还受数据源工具开关控制", row, permissions)), nil
+	return append(notes, fmt.Sprintf("可列出数据源。业务身份 %v，授权能力 %v；实际工具还受数据源工具开关控制", account.Subject().Value(), permissions)), nil
 }

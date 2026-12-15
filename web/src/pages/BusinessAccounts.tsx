@@ -184,7 +184,7 @@ function ServiceGrants({org,sources,service}:{org:Item;sources:Item[];service:Sp
                 min={1}
                 precision={0}
                 aria-label={t('业务身份')}
-                placeholder={t('行权限身份编号（可选）')}
+                placeholder={selected}
                 value={subject}
                 onChange={setSubject}
                 style={{ width: '100%' }}

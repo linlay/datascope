@@ -4,6 +4,7 @@ import (
 	"context"
 	"datascope-server/internal/audit"
 	"datascope-server/internal/guard"
+	"datascope-server/internal/identity"
 	"datascope-server/internal/management"
 	"datascope-server/internal/requesttiming"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,7 +37,7 @@ func businessMiddleware(server *mcp.Server, h handlers) {
 			if method == "tools/call" {
 				tool = req.(*mcp.CallToolRequest).Params.Name
 			}
-			ctx = audit.With(ctx, audit.Metadata{RequestID: audit.From(ctx).RequestID, DatabaseID: d.ID, SubjectID: a.BusinessUserID, Source: "business-mcp", Tool: tool, PolicyVersion: d.Revision})
+			ctx = audit.With(ctx, audit.Metadata{RequestID: audit.From(ctx).RequestID, DatabaseID: d.ID, SubjectID: a.BusinessUserID, SubjectUsername: a.Subject().Username, Source: "business-mcp", Tool: tool, PolicyVersion: d.Revision})
 			permission := "query"
 			if tool == "search_knowledge" || tool == "read_knowledge" {
 				permission = "knowledge.read"
@@ -93,16 +94,16 @@ func businessMiddleware(server *mcp.Server, h handlers) {
 	})
 }
 
-func (h handlers) businessID(ctx context.Context, req *mcp.CallToolRequest) (int64, error) {
+func (h handlers) businessID(ctx context.Context, req *mcp.CallToolRequest) (identity.Subject, error) {
 	if a, ok := guard.Business(ctx); ok && a.DatabaseID == h.opts.DatabaseID {
-		return a.BusinessUserID, nil
+		return a.Subject(), nil
 	}
 	id, e := h.userID(req)
 	if e != nil {
-		return 0, e
+		return identity.Subject{}, e
 	}
 	if h.opts.Management != nil {
-		return 0, management.ErrDenied
+		return identity.Subject{}, management.ErrDenied
 	}
-	return id, nil
+	return identity.Resolve(id, ""), nil
 }

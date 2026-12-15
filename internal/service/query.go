@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"datascope-server/internal/identity"
 	"fmt"
 	"slices"
 	"strings"
@@ -113,13 +114,13 @@ func New(ctx context.Context, st *store.Store, cfg *rewrite.Config, asOf time.Ti
 func (s *QueryService) Config() *rewrite.Config { return s.Rewriter.Config() }
 
 // Bindings returns the trusted values for every template variable.
-func (s *QueryService) Bindings(userID int64) map[string]any {
+func (s *QueryService) Bindings(subject identity.Subject) map[string]any {
 	var asOf any = s.AsOf.UTC().Format("2006-01-02T15:04:05Z")
 	if s.Store.Driver() != "sqlite" {
 		asOf = s.AsOf.UTC()
 	}
 	return map[string]any{
-		rewrite.VarUserID: userID,
+		rewrite.VarUserID: subject.Value(),
 		rewrite.VarAsOf:   asOf,
 	}
 }
@@ -134,9 +135,9 @@ func namedArgs(values map[string]any, names []string) []any {
 
 // Rewritten is a rewritten statement plus the bind values for one user.
 type Rewritten struct {
-	diagnostic     *sqlinspect.Command
-	OriginalSQL    string `json:"-"`
-	BusinessUserID int64  `json:"-"`
+	diagnostic  *sqlinspect.Command
+	OriginalSQL string           `json:"-"`
+	Subject     identity.Subject `json:"-"`
 	*rewrite.Result
 	Binds map[string]any `json:"binds"`
 	args  []any
@@ -147,13 +148,16 @@ type Rewritten struct {
 func (s *QueryService) Rewrite(ctx context.Context, query string, userID int64) (*Rewritten, error) {
 	return s.RewriteWithParameters(ctx, query, userID, nil)
 }
-func (s *QueryService) RewriteWithParameters(ctx context.Context, query string, userID int64, parameters map[string]any) (out *Rewritten, err error) {
+func (s *QueryService) RewriteWithParameters(ctx context.Context, query string, userID int64, parameters map[string]any) (*Rewritten, error) {
+	return s.RewriteForSubject(ctx, query, identity.Resolve(userID, ""), parameters)
+}
+func (s *QueryService) RewriteForSubject(ctx context.Context, query string, subject identity.Subject, parameters map[string]any) (out *Rewritten, err error) {
 	if err := queryparams.Validate(parameters); err != nil {
 		return nil, err
 	}
 	m := audit.From(ctx)
 	m.DatabaseID = s.DatabaseID
-	m.SubjectID = userID
+	m.SubjectID, m.SubjectUsername = subject.Number, subject.Username
 	m.PolicyVersion = s.PolicyVersion
 	ctx = audit.With(ctx, m)
 	event, err := s.Audit.Start(ctx, "sql.rewrite", query)
@@ -188,7 +192,7 @@ func (s *QueryService) RewriteWithParameters(ctx context.Context, query string, 
 					return nil, &rewrite.DeniedError{Reason: "表不可访问"}
 				}
 			}
-			return &Rewritten{BusinessUserID: userID, OriginalSQL: query, Result: &rewrite.Result{RewrittenSQL: query}, diagnostic: diagnostic}, nil
+			return &Rewritten{Subject: subject, OriginalSQL: query, Result: &rewrite.Result{RewrittenSQL: query}, diagnostic: diagnostic}, nil
 		}
 		inner = diagnostic.Query
 	}
@@ -202,7 +206,7 @@ func (s *QueryService) RewriteWithParameters(ctx context.Context, query string, 
 	if event != nil {
 		event.RewrittenSQL = res.RewrittenSQL
 	}
-	values := s.Bindings(userID)
+	values := s.Bindings(subject)
 	for name, value := range parameters {
 		values[name] = value
 	}
@@ -222,7 +226,7 @@ func (s *QueryService) RewriteWithParameters(ctx context.Context, query string, 
 	if diagnostic != nil {
 		res.RewrittenSQL = diagnostic.Prefix + res.RewrittenSQL
 	}
-	return &Rewritten{BusinessUserID: userID, OriginalSQL: query, Result: res, Binds: binds, args: namedArgs(values, res.Params)}, nil
+	return &Rewritten{Subject: subject, OriginalSQL: query, Result: res, Binds: binds, args: namedArgs(values, res.Params)}, nil
 }
 
 // Result is a rewritten statement plus its rows.
@@ -233,20 +237,7 @@ type Result struct {
 
 // Query rewrites sql for userID and runs the rewritten statement.
 func (s *QueryService) Query(ctx context.Context, query string, userID int64, maxRows int) (*Result, error) {
-	m := audit.From(ctx)
-	m.SubjectID = userID
-	m.DatabaseID = s.DatabaseID
-	m.PolicyVersion = s.PolicyVersion
-	ctx = audit.With(ctx, m)
-	rewritten, err := s.Rewrite(ctx, query, userID)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.Execute(ctx, rewritten, maxRows)
-	if err != nil {
-		return nil, err
-	}
-	return &Result{Rewritten: rewritten, QueryResult: rows}, nil
+	return s.QueryWithParameters(ctx, query, userID, maxRows, nil)
 }
 
 // Execute runs an already rewritten statement with its binds.
@@ -262,7 +253,7 @@ func (s *QueryService) Execute(ctx context.Context, r *Rewritten, maxRows int) (
 	}
 	m := audit.From(ctx)
 	m.DatabaseID = s.DatabaseID
-	m.SubjectID = r.BusinessUserID
+	m.SubjectID, m.SubjectUsername = r.Subject.Number, r.Subject.Username
 	m.PolicyVersion = s.PolicyVersion
 	ctx = audit.With(ctx, m)
 	ctx = audit.WithSQL(ctx, r.OriginalSQL, r.RewrittenSQL)
@@ -292,12 +283,15 @@ func (s *QueryService) Execute(ctx context.Context, r *Rewritten, maxRows int) (
 
 // QueryWithParameters executes direct SELECT with explicit bound values.
 func (s *QueryService) QueryWithParameters(ctx context.Context, query string, userID int64, maxRows int, parameters map[string]any) (*Result, error) {
+	return s.QueryForSubject(ctx, query, identity.Resolve(userID, ""), maxRows, parameters)
+}
+func (s *QueryService) QueryForSubject(ctx context.Context, query string, subject identity.Subject, maxRows int, parameters map[string]any) (*Result, error) {
 	m := audit.From(ctx)
-	m.SubjectID = userID
+	m.SubjectID, m.SubjectUsername = subject.Number, subject.Username
 	m.DatabaseID = s.DatabaseID
 	m.PolicyVersion = s.PolicyVersion
 	ctx = audit.With(ctx, m)
-	r, e := s.RewriteWithParameters(ctx, query, userID, parameters)
+	r, e := s.RewriteForSubject(ctx, query, subject, parameters)
 	if e != nil {
 		return nil, e
 	}

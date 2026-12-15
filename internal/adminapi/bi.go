@@ -1014,7 +1014,7 @@ func biExecute(ctx context.Context, app *application.Service, d *catalog.Databas
 		return nil, err
 	}
 	defer release()
-	return svc.QueryWithParameters(ctx, query, bid, limit, params)
+	return svc.QueryForSubject(ctx, query, bid, limit, params)
 }
 
 type biBoardEntry struct {

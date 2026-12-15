@@ -89,6 +89,7 @@ export function AuditPage({databases}:{databases:Pick<Database,'id'|'name'|'perm
  const advancedCount=([query.filters.actor_id,query.filters.kind,query.filters.source,query.filters.tool,query.filters.request_id,query.filters.min_duration_ms] as unknown[]).filter(value=>value!==undefined&&value!=='').length;
  const actorName=(id:number)=>id===0?t('系统任务'):(result?.actor_names[String(id)]||`${t('用户')} #${id}`);
  const eventActor=(event:AuditEvent)=>{
+  if(event.subject_username)return event.subject_username;
   if(event.business_username)return event.subject_id?`${event.business_username} · #${event.subject_id}`:event.business_username;
   if(event.actor_id)return actorName(event.actor_id);
   if(event.subject_id)return `${t('业务身份')} #${event.subject_id}`;
@@ -106,7 +107,7 @@ export function AuditPage({databases}:{databases:Pick<Database,'id'|'name'|'perm
    {key:'database',label:t('数据库'),children:dbName(event.database_id)},
    {key:'actor',label:t('操作用户'),children:eventActor(event)},
    ...(event.business_account_id?[{key:'account',label:t('业务账号 ID'),children:event.business_account_id}]:[]),
-   {key:'subject',label:t('业务身份'),children:event.subject_id||'—'},
+   {key:'subject',label:t('业务身份'),children:event.subject_username||event.subject_id||'—'},
    {key:'tool',label:t('工具'),children:event.tool||'—'},
    {key:'version',label:t('策略版本'),children:event.policy_version||'—'},
    {key:'rows',label:t('返回 / 影响行数'),children:rowCount(event)},

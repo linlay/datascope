@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"datascope-server/internal/audit"
+	"datascope-server/internal/identity"
 	"datascope-server/internal/metaschema"
 	"encoding/base64"
 	"errors"
@@ -525,15 +526,22 @@ func (s *Store) saveGrant(ctx context.Context, actor int64, g Grant) error {
 		return nil
 	})
 }
-func (s *Store) BusinessID(ctx context.Context, id int64, database string) (int64, error) {
-	g, e := s.Grant(ctx, id, database)
-	if e != nil {
-		return 0, errors.New("尚未绑定此数据库的业务身份")
+func (s *Store) BusinessID(ctx context.Context, id int64, database string) (identity.Subject, error) {
+	grant, err := s.Grant(ctx, id, database)
+	if err == nil && grant.BusinessUserID != 0 {
+		return identity.Resolve(grant.BusinessUserID, ""), nil
 	}
-	if g.BusinessUserID <= 0 {
-		return 0, errors.New("尚未绑定此数据库的业务身份")
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return identity.Subject{}, err
 	}
-	return g.BusinessUserID, nil
+	user, userErr := s.User(ctx, id)
+	if userErr != nil {
+		return identity.Subject{}, userErr
+	}
+	if !user.Active || err != nil && !user.SystemAdmin && !s.OwnsSource(ctx, id, database) {
+		return identity.Subject{}, errors.New("尚未获得此数据库的业务身份")
+	}
+	return identity.Resolve(0, user.Username), nil
 }
 func (s *Store) Records(ctx context.Context, bucket string) ([]Record, error) {
 	return s.records(ctx, bucket)
